@@ -19,8 +19,15 @@ import 'audio_visualizer.dart';
 
 class AuroraNowPlaying extends ConsumerStatefulWidget {
   final VoidCallback onClose;
+  final VoidCallback? onOpenAudioStudio;
+  final VoidCallback? onEnterMiniPlayer;
 
-  const AuroraNowPlaying({super.key, required this.onClose});
+  const AuroraNowPlaying({
+    super.key,
+    required this.onClose,
+    this.onOpenAudioStudio,
+    this.onEnterMiniPlayer,
+  });
 
   @override
   ConsumerState<AuroraNowPlaying> createState() => _AuroraNowPlayingState();
@@ -184,6 +191,53 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
               decoration: isDark
                   ? MuxisGradients.darkAmbientBackground()
                   : MuxisGradients.lightAmbientBackground(),
+            ),
+          ),
+          // Blurred album-art atmospheric color wash (smoothly crossfaded)
+          if (track?.artworkUrl != null && track!.artworkUrl!.isNotEmpty)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 550),
+                  child: SizedBox.expand(
+                    key: ValueKey(track.artworkUrl),
+                    child: Opacity(
+                      opacity: isDark ? 0.30 : 0.18,
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(sigmaX: 72, sigmaY: 72),
+                        child: Image.network(
+                          track.artworkUrl!,
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                          height: double.infinity,
+                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // Contrast-preserving radial vignette veil over blurred artwork
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(0.0, -0.15),
+                    radius: 1.15,
+                    colors: isDark
+                        ? [
+                            Colors.transparent,
+                            MuxisColors.obsidian.withValues(alpha: 0.56),
+                          ]
+                        : [
+                            Colors.white.withValues(alpha: 0.24),
+                            MuxisColors.porcelain.withValues(alpha: 0.68),
+                          ],
+                  ),
+                ),
+              ),
             ),
           ),
           // Animated breathing ambient aurora light orbs matching active platform/track
@@ -464,33 +518,33 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
       child: Container(
         padding: const EdgeInsets.all(1.2),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(28),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              stageAccent.withValues(alpha: 0.48),
-              Colors.white.withValues(alpha: isDark ? 0.22 : 0.90),
-              stageSecondary.withValues(alpha: 0.38),
+              stageAccent.withValues(alpha: 0.44),
+              Colors.white.withValues(alpha: isDark ? 0.20 : 0.92),
+              stageSecondary.withValues(alpha: 0.34),
             ],
           ),
           boxShadow: [
             BoxShadow(
-              color: stageAccent.withValues(alpha: isDark ? 0.14 : 0.10),
-              blurRadius: 26,
+              color: stageAccent.withValues(alpha: isDark ? 0.16 : 0.10),
+              blurRadius: 28,
               offset: const Offset(0, 8),
             ),
             BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.12),
-              blurRadius: 28,
+              color: Colors.black.withValues(alpha: isDark ? 0.40 : 0.12),
+              blurRadius: 30,
               offset: const Offset(0, 12),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(24.8),
+          borderRadius: BorderRadius.circular(26.8),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+            filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
             child: Container(
               padding: EdgeInsets.symmetric(
                 horizontal: isCompactWidth ? 18 : 26,
@@ -502,12 +556,12 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                   end: Alignment.bottomRight,
                   colors: isDark
                       ? [
-                          MuxisColors.elevatedSurface.withValues(alpha: 0.62),
-                          MuxisColors.obsidian.withValues(alpha: 0.72),
+                          MuxisColors.elevatedSurface.withValues(alpha: 0.42),
+                          MuxisColors.obsidian.withValues(alpha: 0.54),
                         ]
                       : [
-                          Colors.white.withValues(alpha: 0.80),
-                          MuxisColors.secondarySurface.withValues(alpha: 0.76),
+                          Colors.white.withValues(alpha: 0.76),
+                          MuxisColors.secondarySurface.withValues(alpha: 0.68),
                         ],
                 ),
               ),
@@ -652,16 +706,33 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                         Expanded(
                           child: Align(
                             alignment: Alignment.centerLeft,
-                            child: Text(
-                              playback.queue.isNotEmpty
-                                  ? 'QUEUE ${(playback.currentIndex + 1).clamp(1, playback.queue.length)}/${playback.queue.length}'
-                                  : 'READY',
-                              style: TextStyle(
-                                fontFamily: 'JetBrains Mono',
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.9,
-                                color: textMuted,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.06)
+                                    : Colors.black.withValues(alpha: 0.045),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: Colors.white.withValues(
+                                    alpha: isDark ? 0.10 : 0.60,
+                                  ),
+                                ),
+                              ),
+                              child: Text(
+                                playback.queue.isNotEmpty
+                                    ? 'QUEUE ${(playback.currentIndex + 1).clamp(1, playback.queue.length)}/${playback.queue.length}'
+                                    : 'READY',
+                                style: TextStyle(
+                                  fontFamily: 'JetBrains Mono',
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.9,
+                                  color: textMuted,
+                                ),
                               ),
                             ),
                           ),
@@ -670,7 +741,28 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                         Expanded(
                           child: Align(
                             alignment: Alignment.centerRight,
-                            child: volumeControls,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.06)
+                                      : Colors.black.withValues(alpha: 0.045),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(
+                                      alpha: isDark ? 0.10 : 0.60,
+                                    ),
+                                  ),
+                                ),
+                                child: volumeControls,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -746,131 +838,196 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     required Track? track,
   }) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Container(
+          width: 40,
+          height: 40,
           decoration: BoxDecoration(
             color: isDark
-                ? Colors.white.withValues(alpha: 0.06)
+                ? Colors.white.withValues(alpha: 0.07)
                 : Colors.black.withValues(alpha: 0.05),
             shape: BoxShape.circle,
             border: Border.all(
-              color: Colors.white.withValues(alpha: isDark ? 0.14 : 0.65),
+              color: Colors.white.withValues(alpha: isDark ? 0.15 : 0.70),
             ),
           ),
           child: IconButton(
+            padding: EdgeInsets.zero,
             icon: Icon(
               Icons.keyboard_arrow_down_rounded,
-              size: 28,
+              size: 26,
               color: textPrimary,
             ),
-            tooltip: 'Collapse',
+            tooltip: 'Collapse Fullscreen Player',
             onPressed: widget.onClose,
           ),
         ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 7,
+              ),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? MuxisColors.elevatedSurface.withValues(alpha: 0.50)
+                    : Colors.white.withValues(alpha: 0.76),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: accent.withValues(alpha: isDark ? 0.36 : 0.42),
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: accent.withValues(alpha: 0.14),
+                    blurRadius: 16,
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    showLyricsPane
+                        ? Icons.auto_awesome_rounded
+                        : Icons.graphic_eq_rounded,
+                    size: 14,
+                    color: accent,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      showLyricsPane
+                          ? 'AURORA NOW PLAYING'
+                          : 'STUDIO SPECTRUM STAGE',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'JetBrains Mono',
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.3,
+                        color: accent,
+                      ),
+                    ),
+                  ),
+                  if (track != null) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 4,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: textSecondary.withValues(alpha: 0.5),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      eq.isEnabled ? eq.activePreset.toUpperCase() : 'DIRECT',
+                      style: TextStyle(
+                        fontFamily: 'JetBrains Mono',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           decoration: BoxDecoration(
             color: isDark
-                ? MuxisColors.elevatedSurface.withValues(alpha: 0.58)
-                : Colors.white.withValues(alpha: 0.78),
+                ? MuxisColors.elevatedSurface.withValues(alpha: 0.50)
+                : Colors.white.withValues(alpha: 0.76),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: accent.withValues(alpha: isDark ? 0.35 : 0.42),
+              color: Colors.white.withValues(alpha: isDark ? 0.14 : 0.72),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: accent.withValues(alpha: 0.16),
-                blurRadius: 16,
-              ),
-            ],
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                showLyricsPane
-                    ? Icons.auto_awesome_rounded
-                    : Icons.graphic_eq_rounded,
-                size: 14,
-                color: accent,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                showLyricsPane ? 'AURORA NOW PLAYING' : 'STUDIO SPECTRUM STAGE',
-                style: TextStyle(
-                  fontFamily: 'JetBrains Mono',
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.4,
-                  color: accent,
-                ),
-              ),
-              if (track != null) ...[
-                const SizedBox(width: 8),
-                Container(
-                  width: 4,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: textSecondary.withValues(alpha: 0.5),
-                    shape: BoxShape.circle,
+              if (widget.onOpenAudioStudio != null)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 32,
+                    height: 32,
                   ),
+                  icon: Icon(
+                    Icons.tune_rounded,
+                    size: 19,
+                    color: eq.isEnabled ? accent : textSecondary,
+                  ),
+                  tooltip: 'Audio Studio (DSP & EQ)',
+                  onPressed: widget.onOpenAudioStudio,
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  eq.isEnabled ? eq.activePreset.toUpperCase() : 'DIRECT',
-                  style: TextStyle(
-                    fontFamily: 'JetBrains Mono',
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
+              if (widget.onEnterMiniPlayer != null)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 32,
+                    height: 32,
+                  ),
+                  icon: Icon(
+                    Icons.picture_in_picture_alt_rounded,
+                    size: 19,
                     color: textSecondary,
                   ),
+                  tooltip: 'Floating Mini-Player',
+                  onPressed: widget.onEnterMiniPlayer,
                 ),
-              ],
+              if (hasLyrics)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 32,
+                    height: 32,
+                  ),
+                  icon: Icon(
+                    _showLyrics
+                        ? Icons.lyrics_rounded
+                        : Icons.graphic_eq_rounded,
+                    size: 19,
+                    color: accent,
+                  ),
+                  tooltip: _showLyrics
+                      ? 'Switch to Studio Spectrum'
+                      : 'Show Synced Lyrics',
+                  onPressed: () => setState(() => _showLyrics = !_showLyrics),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    _loadingLyrics
+                        ? 'SYNCING...'
+                        : (eq.isEnabled
+                              ? 'DSP ${eq.activePreset.toUpperCase()}'
+                              : 'DSP BYPASS'),
+                    style: TextStyle(
+                      fontFamily: 'JetBrains Mono',
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: accent,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
-        if (hasLyrics)
-          Container(
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: isDark ? 0.14 : 0.12),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: accent.withValues(alpha: 0.38)),
-            ),
-            child: IconButton(
-              icon: Icon(
-                _showLyrics ? Icons.lyrics_rounded : Icons.graphic_eq_rounded,
-                size: 21,
-                color: accent,
-              ),
-              tooltip: _showLyrics
-                  ? 'Switch to Studio Spectrum'
-                  : 'Show Synced Lyrics',
-              onPressed: () => setState(() => _showLyrics = !_showLyrics),
-            ),
-          )
-        else
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: accent.withValues(alpha: 0.35)),
-            ),
-            child: Text(
-              _loadingLyrics
-                  ? 'SYNCING...'
-                  : (eq.isEnabled
-                        ? 'DSP ${eq.activePreset.toUpperCase()}'
-                        : 'DSP BYPASS'),
-              style: TextStyle(
-                fontFamily: 'JetBrains Mono',
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: accent,
-              ),
-            ),
-          ),
       ],
     );
   }

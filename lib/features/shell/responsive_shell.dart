@@ -287,6 +287,13 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell>
     if (_isNowPlayingExpanded) {
       return AuroraNowPlaying(
         onClose: () => setState(() => _isNowPlayingExpanded = false),
+        onOpenAudioStudio: _openAudioStudio,
+        onEnterMiniPlayer: _isDesktopOS
+            ? () {
+                setState(() => _isNowPlayingExpanded = false);
+                _enterMiniPlayerMode(fromMinimizeEvent: false);
+              }
+            : null,
       );
     }
 
