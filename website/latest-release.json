@@ -1,7 +1,7 @@
 {
   "tag_name": "v1.2.14",
   "name": "MUXIS v1.2.14 — Prismatic Aura",
-  "published_at": "2026-11-28T20:00:00Z",
+  "published_at": "2026-11-28T20:07:01Z",
   "draft": false,
   "prerelease": false,
   "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.14",
@@ -10,42 +10,42 @@
     {
       "name": "Muxis-Windows-x64-Setup.exe",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Windows-x64-Setup.exe",
-      "size": 13082490
+      "size": 13108207
     },
     {
       "name": "Muxis-Windows-x64.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Windows-x64.zip",
-      "size": 15470498
+      "size": 15526922
     },
     {
       "name": "Muxis-macOS-Universal.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-macOS-Universal.zip",
-      "size": 27192084
+      "size": 23939416
     },
     {
       "name": "Muxis-Linux-x64.tar.gz",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Linux-x64.tar.gz",
-      "size": 12842653
+      "size": 12866127
     },
     {
       "name": "Muxis-Android.apk",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Android.apk",
-      "size": 29807121
+      "size": 29847282
     },
     {
       "name": "Muxis-Android.aab",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Android.aab",
-      "size": 30594777
+      "size": 30634941
     },
     {
       "name": "Muxis-iOS.ipa",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-iOS.ipa",
-      "size": 13059059
+      "size": 13073585
     },
     {
       "name": "Muxis-iOS-Unsigned.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-iOS-Unsigned.zip",
-      "size": 13055411
+      "size": 13069937
     },
     {
       "name": "checksums-sha256.txt",
