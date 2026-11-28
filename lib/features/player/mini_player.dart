@@ -748,7 +748,7 @@ class _MiniScrubber extends StatelessWidget {
 class _MiniTransportCluster extends StatelessWidget {
   final Track? track;
   final PlaybackState playback;
-  final PlaybackNotifier audioService;
+  final AudioPlaybackService audioService;
   final Color primaryAccent;
   final Color secondaryAccent;
   final bool isDark;
