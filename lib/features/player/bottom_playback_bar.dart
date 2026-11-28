@@ -296,9 +296,11 @@ class BottomPlaybackBar extends ConsumerWidget {
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: MuxisSlider(
+                          child: MuxisWaveProgressBar(
                             value: playback.progressFraction,
                             bufferedValue: playback.bufferedFraction,
+                            isPlaying: playback.isPlaying,
+                            height: 18,
                             onChanged: (fraction) {
                               final targetMs =
                                   (fraction * playback.duration.inMilliseconds)

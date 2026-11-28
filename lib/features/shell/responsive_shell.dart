@@ -48,7 +48,7 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell>
   bool _isNowPlayingExpanded = false;
   bool _isMiniPlayerMode = false;
   bool _bypassNextMinimizeMorph = false;
-  Size _savedWindowSize = const Size(1240, 820);
+  Size _savedWindowSize = DesktopWindowFx.desktopDefaultSize;
   Offset? _savedWindowPos;
 
   final FocusNode _keyboardFocusNode = FocusNode();

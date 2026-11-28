@@ -10,6 +10,9 @@ import 'package:window_manager/window_manager.dart';
 class DesktopWindowFx {
   DesktopWindowFx._();
 
+  static const Size desktopDefaultSize = Size(1180, 750);
+  static const Size desktopMinSize = Size(920, 650);
+
   static bool _acrylicReady = false;
 
   static bool get isDesktopOS =>
@@ -80,12 +83,20 @@ class DesktopWindowFx {
       await windowManager.setResizable(true);
       await windowManager.setBackgroundColor(restoreBackground);
       await windowManager.setHasShadow(true);
-      await windowManager.setMinimumSize(const Size(420, 600));
+      await windowManager.setMinimumSize(desktopMinSize);
       await windowManager.setTitleBarStyle(
         TitleBarStyle.normal,
         windowButtonVisibility: true,
       );
-      await windowManager.setSize(savedSize);
+      final restoredSize = Size(
+        savedSize.width < desktopMinSize.width
+            ? desktopMinSize.width
+            : savedSize.width,
+        savedSize.height < desktopMinSize.height
+            ? desktopMinSize.height
+            : savedSize.height,
+      );
+      await windowManager.setSize(restoredSize);
       if (savedPos != null) {
         await windowManager.setPosition(savedPos);
       } else {

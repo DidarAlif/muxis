@@ -21,7 +21,8 @@ void main(List<String> args) async {
       await windowManager.ensureInitialized();
       await DesktopWindowFx.init();
       const windowOptions = WindowOptions(
-        minimumSize: Size(420, 600),
+        size: DesktopWindowFx.desktopDefaultSize,
+        minimumSize: DesktopWindowFx.desktopMinSize,
         center: true,
         backgroundColor: Colors.transparent,
         title: 'MUXIS',
