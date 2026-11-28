@@ -23,6 +23,7 @@ void main(List<String> args) async {
       const windowOptions = WindowOptions(
         minimumSize: Size(420, 600),
         center: true,
+        backgroundColor: Colors.transparent,
         title: 'MUXIS',
       );
       await windowManager.waitUntilReadyToShow(windowOptions, () async {

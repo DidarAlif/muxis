@@ -28,29 +28,33 @@ class DesktopWindowFx {
     if (!_acrylicReady) {
       await init();
     }
-    try {
-      await windowManager.setHasShadow(false);
-    } catch (_) {}
+    // Apply native per-pixel transparent DWM / NSWindow backing BEFORE
+    // stripping frame chrome so Windows does not latch a black backing rectangle.
     try {
       await windowManager.setBackgroundColor(Colors.transparent);
-      await windowManager.setTitleBarStyle(
-        TitleBarStyle.hidden,
-        windowButtonVisibility: false,
-      );
-      await windowManager.setAsFrameless();
-    } catch (_) {}
-    try {
       await acrylic.Window.setEffect(
         effect: acrylic.WindowEffect.transparent,
         color: Colors.transparent,
       );
     } catch (_) {}
     try {
-      await windowManager.setMinimumSize(const Size(376, 138));
-      await windowManager.setSize(const Size(432, 162));
+      await windowManager.setHasShadow(false);
+      await windowManager.setTitleBarStyle(
+        TitleBarStyle.hidden,
+        windowButtonVisibility: false,
+      );
+      await windowManager.setAsFrameless();
+    } catch (_) {}
+    // Brief delay + resize after WindowEffect.transparent ensures Windows DWM
+    // processes WM_SIZE with extended transparent client margins cleanly.
+    await Future<void>.delayed(const Duration(milliseconds: 24));
+    try {
+      await windowManager.setMinimumSize(const Size(392, 146));
+      await windowManager.setSize(const Size(446, 168));
       await windowManager.setResizable(false);
       await windowManager.setAlwaysOnTop(true);
       await windowManager.setAlignment(Alignment.bottomRight);
+      await windowManager.setBackgroundColor(Colors.transparent);
     } catch (_) {}
   }
 
@@ -71,6 +75,7 @@ class DesktopWindowFx {
       );
     } catch (_) {}
     try {
+      await windowManager.setOpacity(1.0);
       await windowManager.setAlwaysOnTop(false);
       await windowManager.setResizable(true);
       await windowManager.setBackgroundColor(restoreBackground);

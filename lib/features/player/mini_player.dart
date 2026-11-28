@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -10,7 +11,7 @@ import '../../core/audio/audio_playback_service.dart';
 import '../../core/audio/playback_state.dart';
 import '../../shared/models/track.dart';
 
-/// Compact, translucent floating liquid-glass Mini-Player for Windows & macOS.
+/// Compact, translucent crystal-glass floating Mini-Player for Windows & macOS.
 class MuxisMiniPlayer extends ConsumerStatefulWidget {
   final VoidCallback? onExpandFull;
   final VoidCallback? onMinimizeToTaskbar;
@@ -26,7 +27,7 @@ class MuxisMiniPlayer extends ConsumerStatefulWidget {
 }
 
 class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
-  // 0 = Crystal Ultra-Transparent, 1 = Frosted Translucent (default), 2 = Smoked
+  // 0 = Crystal Ultra-Transparent (14%), 1 = Sheer Frost (24%, default), 2 = Smoked (48%)
   int _glassTier = 1;
   bool _isHovered = false;
   bool _alwaysOnTop = true;
@@ -87,22 +88,22 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
   double _glassAlpha(bool isDark) {
     switch (_glassTier) {
       case 0:
-        return isDark ? 0.22 : 0.28;
+        return isDark ? 0.14 : 0.18;
       case 2:
-        return isDark ? 0.62 : 0.68;
+        return isDark ? 0.48 : 0.56;
       default:
-        return isDark ? 0.36 : 0.44;
+        return isDark ? 0.24 : 0.30;
     }
   }
 
   String get _glassLabel {
     switch (_glassTier) {
       case 0:
-        return 'Glass: Crystal (Ultra Transparent)';
+        return 'Transparency: Ultra Crystal (14%)';
       case 2:
-        return 'Glass: Smoked';
+        return 'Transparency: Smoked Glass (48%)';
       default:
-        return 'Glass: Frosted (Transparent)';
+        return 'Transparency: Sheer Frost (24%)';
     }
   }
 
@@ -127,78 +128,89 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
     final baseAlpha = _glassAlpha(isDark);
 
     final baseWash = isDark
-        ? const Color(0xFF070C16)
-        : const Color(0xFFF3F9FA);
+        ? const Color(0xFF060B15)
+        : const Color(0xFFF6FBFC);
     final secWash = isDark
         ? MuxisColors.secondaryBg(true)
         : const Color(0xFFFFFFFF);
+    final textShadow = Shadow(
+      color: isDark
+          ? Colors.black.withOpacity(0.72)
+          : Colors.white.withOpacity(0.85),
+      blurRadius: 8,
+    );
 
     final outerCard = MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.all(1.3),
+        padding: const EdgeInsets.all(1.25),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(26),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              primaryAccent.withOpacity(_isHovered ? 0.72 : 0.52),
-              Colors.white.withOpacity(isDark ? 0.24 : 0.75),
-              secondaryAccent.withOpacity(_isHovered ? 0.62 : 0.40),
-              violetAccent.withOpacity(0.44),
+              primaryAccent.withOpacity(_isHovered ? 0.85 : 0.62),
+              Colors.white.withOpacity(isDark ? 0.34 : 0.82),
+              secondaryAccent.withOpacity(_isHovered ? 0.75 : 0.50),
+              violetAccent.withOpacity(0.55),
             ],
           ),
           boxShadow: [
             BoxShadow(
-              color: primaryAccent.withOpacity(_isHovered ? 0.26 : 0.16),
-              blurRadius: 18,
-              spreadRadius: 0.5,
+              color: primaryAccent.withOpacity(_isHovered ? 0.24 : 0.14),
+              blurRadius: 16,
+              spreadRadius: 0.4,
             ),
             BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.34 : 0.12),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
+              color: Colors.black.withOpacity(isDark ? 0.26 : 0.10),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
             ),
           ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(22.7),
+          borderRadius: BorderRadius.circular(24.75),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
             child: Stack(
               children: [
-                // Subtle internal aurora mesh wash layered over transparent canvas
+                // Crystal translucent base tint so background desktop shows through
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(24.75),
+                      border: Border.all(
+                        color: Colors.white.withOpacity(isDark ? 0.16 : 0.58),
+                        width: 0.7,
+                      ),
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: [
                           secWash.withOpacity(baseAlpha),
-                          baseWash.withOpacity((baseAlpha + 0.08).clamp(0, 1)),
+                          baseWash.withOpacity((baseAlpha + 0.05).clamp(0, 1)),
                         ],
                       ),
                     ),
                   ),
                 ),
-                // Soft luminous ambient orb glowing behind artwork & title
+                // Soft ambient aurora orb radiating subtly from artwork area
                 Positioned(
-                  left: -26,
-                  top: -28,
+                  left: -24,
+                  top: -26,
                   child: IgnorePointer(
                     child: Container(
-                      width: 146,
-                      height: 112,
+                      width: 158,
+                      height: 118,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         gradient: RadialGradient(
                           colors: [
-                            primaryAccent.withOpacity(isDark ? 0.24 : 0.18),
+                            primaryAccent.withOpacity(isDark ? 0.22 : 0.16),
                             secondaryAccent.withOpacity(0.08),
                             Colors.transparent,
                           ],
@@ -207,20 +219,19 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                     ),
                   ),
                 ),
-                // Top specular liquid glass highlight
+                // Secondary prism highlight bottom-right
                 Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: 36,
+                  right: -20,
+                  bottom: -32,
                   child: IgnorePointer(
-                    child: DecoratedBox(
+                    child: Container(
+                      width: 120,
+                      height: 92,
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
                           colors: [
-                            Colors.white.withOpacity(isDark ? 0.14 : 0.42),
+                            violetAccent.withOpacity(isDark ? 0.16 : 0.12),
                             Colors.transparent,
                           ],
                         ),
@@ -228,13 +239,49 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                     ),
                   ),
                 ),
+                // Top crystal glass specular glint
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: 32,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.white.withOpacity(isDark ? 0.15 : 0.40),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                // Subtle animated liquid spectrum ribbon behind bottom controls
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 0,
+                  height: 36,
+                  child: IgnorePointer(
+                    child: _MiniSpectrumRibbon(
+                      isPlaying: playback.isPlaying,
+                      primaryAccent: primaryAccent,
+                      secondaryAccent: secondaryAccent,
+                      violetAccent: violetAccent,
+                    ),
+                  ),
+                ),
                 // Foreground layout
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 11, 11, 10),
+                  padding: const EdgeInsets.fromLTRB(13, 12, 12, 11),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // Header: Artwork + Track Metadata + Glass Window Controls
+                      // Header Row: Glowing Artwork + Track Info + Floating Window Chrome
                       Row(
                         children: [
                           _MiniArtworkOrb(
@@ -243,7 +290,6 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                             isRadio: isRadio,
                             accent: primaryAccent,
                             secondaryAccent: secondaryAccent,
-                            isDark: isDark,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -268,37 +314,38 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                                               BorderRadius.circular(6),
                                           border: Border.all(
                                             color: primaryAccent.withOpacity(
-                                              0.42,
+                                              0.48,
                                             ),
-                                            width: 0.7,
+                                            width: 0.75,
                                           ),
                                         ),
                                         child: Text(
                                           sourceLabel,
                                           style: TextStyle(
-                                            fontSize: 9,
-                                            letterSpacing: 0.5,
+                                            fontSize: 8.8,
+                                            letterSpacing: 0.55,
                                             fontWeight: FontWeight.w800,
                                             color: isDark
                                                 ? primaryAccent
                                                 : primaryAccent.withOpacity(
-                                                    0.92,
+                                                    0.94,
                                                   ),
                                           ),
                                         ),
                                       ),
                                     Expanded(
                                       child: Text(
-                                        track?.title ?? 'MUXIS Ready',
+                                        track?.title ?? 'MUXIS Crystal Ready',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
                                           fontWeight: FontWeight.w700,
-                                          fontSize: 13.5,
-                                          letterSpacing: -0.2,
+                                          fontSize: 13.8,
+                                          letterSpacing: -0.25,
                                           color: MuxisColors.textPrimary(
                                             isDark,
                                           ),
+                                          shadows: [textShadow],
                                         ),
                                       ),
                                     ),
@@ -307,7 +354,7 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                                 const SizedBox(height: 3),
                                 Text(
                                   track?.artist ??
-                                      'Select a song or radio stream',
+                                      'Play any track, mix or radio stream',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -315,29 +362,35 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                                     fontWeight: FontWeight.w500,
                                     color: MuxisColors.textSecondary(
                                       isDark,
-                                    ).withOpacity(0.88),
+                                    ).withOpacity(0.92),
+                                    shadows: [textShadow],
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          // Glassmorphic Top Chrome Pill
-                          Container(
+                          const SizedBox(width: 6),
+                          // Translucent Pill Chrome Toolbar
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 3,
+                              horizontal: 4,
                               vertical: 2,
                             ),
                             decoration: BoxDecoration(
                               color: isDark
-                                  ? Colors.white.withOpacity(0.06)
-                                  : Colors.black.withOpacity(0.05),
-                              borderRadius: BorderRadius.circular(12),
+                                  ? Colors.white.withOpacity(
+                                      _isHovered ? 0.11 : 0.06,
+                                    )
+                                  : Colors.black.withOpacity(
+                                      _isHovered ? 0.08 : 0.04,
+                                    ),
+                              borderRadius: BorderRadius.circular(13),
                               border: Border.all(
                                 color: Colors.white.withOpacity(
-                                  isDark ? 0.10 : 0.35,
+                                  isDark ? 0.16 : 0.45,
                                 ),
-                                width: 0.8,
+                                width: 0.75,
                               ),
                             ),
                             child: Row(
@@ -349,7 +402,9 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                                   isDark: isDark,
                                   accentColor: _glassTier == 0
                                       ? secondaryAccent
-                                      : null,
+                                      : (_glassTier == 1
+                                            ? primaryAccent.withOpacity(0.9)
+                                            : null),
                                   onPressed: _cycleGlassTier,
                                 ),
                                 if (_isDesktopOS)
@@ -386,9 +441,9 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 11),
 
-                      // Footer: Interactive Scrubber + Clock + Transport Console
+                      // Footer: Interactive Liquid Scrubber + Tabular Clock + Transport Console
                       Row(
                         children: [
                           Expanded(
@@ -433,9 +488,15 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                                       style: TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w600,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
                                         color: isRadio
                                             ? primaryAccent
-                                            : MuxisColors.textMuted(isDark),
+                                            : MuxisColors.textSecondary(
+                                                isDark,
+                                              ).withOpacity(0.82),
+                                        shadows: [textShadow],
                                       ),
                                     ),
                                     if (!isRadio)
@@ -444,7 +505,13 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                                         style: TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,
-                                          color: MuxisColors.textMuted(isDark),
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                          color: MuxisColors.textSecondary(
+                                            isDark,
+                                          ).withOpacity(0.82),
+                                          shadows: [textShadow],
                                         ),
                                       ),
                                   ],
@@ -480,13 +547,136 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
   }
 }
 
+class _MiniSpectrumRibbon extends StatefulWidget {
+  final bool isPlaying;
+  final Color primaryAccent;
+  final Color secondaryAccent;
+  final Color violetAccent;
+
+  const _MiniSpectrumRibbon({
+    required this.isPlaying,
+    required this.primaryAccent,
+    required this.secondaryAccent,
+    required this.violetAccent,
+  });
+
+  @override
+  State<_MiniSpectrumRibbon> createState() => _MiniSpectrumRibbonState();
+}
+
+class _MiniSpectrumRibbonState extends State<_MiniSpectrumRibbon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+    if (widget.isPlaying) {
+      _ctrl.repeat();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _MiniSpectrumRibbon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying && !_ctrl.isAnimating) {
+      _ctrl.repeat();
+    } else if (!widget.isPlaying && _ctrl.isAnimating) {
+      _ctrl.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, __) {
+        return CustomPaint(
+          painter: _SpectrumRibbonPainter(
+            phase: _ctrl.value * math.pi * 2,
+            isPlaying: widget.isPlaying,
+            primaryAccent: widget.primaryAccent,
+            secondaryAccent: widget.secondaryAccent,
+            violetAccent: widget.violetAccent,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SpectrumRibbonPainter extends CustomPainter {
+  final double phase;
+  final bool isPlaying;
+  final Color primaryAccent;
+  final Color secondaryAccent;
+  final Color violetAccent;
+
+  _SpectrumRibbonPainter({
+    required this.phase,
+    required this.isPlaying,
+    required this.primaryAccent,
+    required this.secondaryAccent,
+    required this.violetAccent,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const barCount = 22;
+    final barW = size.width / (barCount * 1.8);
+    final step = size.width / barCount;
+
+    for (int i = 0; i < barCount; i++) {
+      final norm = i / (barCount - 1);
+      final wave = isPlaying
+          ? 0.30 +
+                0.70 *
+                    ((math.sin(phase + i * 0.55) +
+                            math.cos(phase * 1.5 - i * 0.35)) *
+                        0.25 +
+                        0.5)
+          : 0.16;
+      final h = (size.height * 0.72 * wave).clamp(3.0, size.height);
+      final color = Color.lerp(
+        Color.lerp(primaryAccent, secondaryAccent, norm) ?? primaryAccent,
+        violetAccent,
+        norm * 0.45,
+      )!
+          .withOpacity(isPlaying ? 0.24 : 0.08);
+      final paint = Paint()..color = color;
+      final x = i * step + (step - barW) * 0.5;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(x, size.height - h, barW, h),
+        const Radius.circular(3),
+      );
+      canvas.drawRRect(rect, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpectrumRibbonPainter oldDelegate) {
+    return oldDelegate.phase != phase ||
+        oldDelegate.isPlaying != isPlaying ||
+        oldDelegate.primaryAccent != primaryAccent;
+  }
+}
+
 class _MiniArtworkOrb extends StatelessWidget {
   final Track? track;
   final bool isPlaying;
   final bool isRadio;
   final Color accent;
   final Color secondaryAccent;
-  final bool isDark;
 
   const _MiniArtworkOrb({
     required this.track,
@@ -494,32 +684,31 @@ class _MiniArtworkOrb extends StatelessWidget {
     required this.isRadio,
     required this.accent,
     required this.secondaryAccent,
-    required this.isDark,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 54,
-      height: 54,
+      width: 56,
+      height: 56,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(16),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            accent.withOpacity(0.32),
-            secondaryAccent.withOpacity(0.18),
+            accent.withOpacity(0.45),
+            secondaryAccent.withOpacity(0.24),
           ],
         ),
         border: Border.all(
-          color: accent.withOpacity(isPlaying ? 0.55 : 0.25),
-          width: 1,
+          color: accent.withOpacity(isPlaying ? 0.70 : 0.32),
+          width: 1.1,
         ),
         boxShadow: [
           BoxShadow(
-            color: accent.withOpacity(isPlaying ? 0.34 : 0.14),
-            blurRadius: 12,
+            color: accent.withOpacity(isPlaying ? 0.38 : 0.16),
+            blurRadius: 14,
             offset: const Offset(0, 3),
           ),
         ],
@@ -528,14 +717,14 @@ class _MiniArtworkOrb extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(15),
             child: track?.artworkUrl != null && track!.artworkUrl!.isNotEmpty
                 ? Image.network(
                     track!.artworkUrl!,
-                    width: 54,
-                    height: 54,
-                    cacheWidth: 162,
-                    cacheHeight: 162,
+                    width: 56,
+                    height: 56,
+                    cacheWidth: 168,
+                    cacheHeight: 168,
                     gaplessPlayback: true,
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => _fallbackArt(),
@@ -549,7 +738,7 @@ class _MiniArtworkOrb extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
                 decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.65),
+                  color: Colors.black.withOpacity(0.68),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: _MiniEqualizerBars(color: accent),
@@ -591,7 +780,7 @@ class _MiniEqualizerBarsState extends State<_MiniEqualizerBars>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 700),
+      duration: const Duration(milliseconds: 680),
     )..repeat(reverse: true);
   }
 
@@ -689,8 +878,8 @@ class _MiniScrubber extends StatelessWidget {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(4),
                       color: isDark
-                          ? Colors.white.withOpacity(0.14)
-                          : Colors.black.withOpacity(0.10),
+                          ? Colors.white.withOpacity(0.16)
+                          : Colors.black.withOpacity(0.12),
                     ),
                   ),
                   FractionallySizedBox(
@@ -710,8 +899,8 @@ class _MiniScrubber extends StatelessWidget {
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: primaryAccent.withOpacity(0.45),
-                            blurRadius: 6,
+                            color: primaryAccent.withOpacity(0.55),
+                            blurRadius: 7,
                           ),
                         ],
                       ),
@@ -728,8 +917,8 @@ class _MiniScrubber extends StatelessWidget {
                           color: Colors.white,
                           boxShadow: [
                             BoxShadow(
-                              color: primaryAccent.withOpacity(0.75),
-                              blurRadius: 6,
+                              color: primaryAccent.withOpacity(0.8),
+                              blurRadius: 7,
                             ),
                           ],
                         ),
@@ -798,10 +987,10 @@ class _MiniTransportCluster extends StatelessWidget {
           tooltip: 'Previous',
           onPressed: audioService.playPrevious,
         ),
-        const SizedBox(width: 2),
+        const SizedBox(width: 3),
         Container(
-          width: 34,
-          height: 34,
+          width: 35,
+          height: 35,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: LinearGradient(
@@ -811,8 +1000,8 @@ class _MiniTransportCluster extends StatelessWidget {
             ),
             boxShadow: [
               BoxShadow(
-                color: primaryAccent.withOpacity(0.45),
-                blurRadius: 10,
+                color: primaryAccent.withOpacity(0.52),
+                blurRadius: 12,
                 offset: const Offset(0, 2),
               ),
             ],
@@ -839,7 +1028,7 @@ class _MiniTransportCluster extends StatelessWidget {
             onPressed: audioService.togglePlay,
           ),
         ),
-        const SizedBox(width: 2),
+        const SizedBox(width: 3),
         IconButton(
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
