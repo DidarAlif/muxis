@@ -78,11 +78,11 @@
   };
 
   let currentRelease = {
-    version: '1.2.13',
-    tag: 'v1.2.13',
-    title: 'MUXIS v1.2.13 — Prismatic Aura',
+    version: '1.2.14',
+    tag: 'v1.2.14',
+    title: 'MUXIS v1.2.14 — Prismatic Aura',
     publishedAt: '2026-11-28T08:13:47Z',
-    htmlUrl: `${RELEASES_PAGE}/tag/v1.2.13`,
+    htmlUrl: `${RELEASES_PAGE}/tag/v1.2.14`,
     body: '',
     sourceLabel: 'Synced Baseline',
     assets: Object.assign({}, FALLBACK_ASSETS)
@@ -717,7 +717,7 @@
   }
 
   function applyGitHubPayload(data, sourceLabel) {
-    const rawTag = String(data.tag_name || 'v1.2.13');
+    const rawTag = String(data.tag_name || 'v1.2.14');
     const cleanVer = rawTag.replace(/^v/i, '');
     const normalizedTag = rawTag.startsWith('v') ? rawTag : `v${cleanVer}`;
     currentRelease = {
@@ -734,7 +734,7 @@
   }
 
   function applyWorkerPayload(wk) {
-    const cleanVer = String(wk.latest_version || '1.2.13').replace(/^v/i, '');
+    const cleanVer = String(wk.latest_version || '1.2.14').replace(/^v/i, '');
     const tag = `v${cleanVer}`;
     const p = wk.platforms || {};
     const assets = Object.assign({}, FALLBACK_ASSETS);

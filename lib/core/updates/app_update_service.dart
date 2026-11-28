@@ -45,7 +45,7 @@ class AppUpdateState {
   const AppUpdateState({
     this.phase = UpdatePhase.idle,
     this.currentVersion = AppUpdateNotifier.fallbackAppVersion,
-    this.currentBuild = '33',
+    this.currentBuild = '34',
     this.availableUpdate,
     this.progress = 0.0,
     this.receivedBytes = 0,
@@ -115,7 +115,7 @@ final appUpdateProvider =
 class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
   static const String githubOwner = 'DidarAlif';
   static const String githubRepo = 'muxis';
-  static const String fallbackAppVersion = '1.2.13';
+  static const String fallbackAppVersion = '1.2.14';
 
   final PreferencesService _prefs;
   final Dio _dio = Dio(
@@ -124,7 +124,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
       receiveTimeout: const Duration(minutes: 10),
       headers: const {
         'Accept': 'application/vnd.github+json',
-        'User-Agent': 'MUXIS-App-Updater/1.2.5',
+        'User-Agent': 'MUXIS-App-Updater/1.2.14',
       },
     ),
   );
@@ -142,7 +142,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
     _initialized = true;
 
     String version = fallbackAppVersion;
-    String build = '18';
+    String build = '34';
     try {
       final info = await PackageInfo.fromPlatform();
       if (info.version.isNotEmpty) version = info.version;
@@ -685,7 +685,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
         options: Options(
           headers: const {
             'Accept': 'text/html',
-            'User-Agent': 'MUXIS-App-Updater/1.2.5',
+            'User-Agent': 'MUXIS-App-Updater/1.2.14',
           },
           responseType: ResponseType.plain,
         ),
@@ -743,13 +743,16 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
       }
     } catch (_) {}
 
-    // Fallback 2: GitHub Pages static release manifest
-    try {
-      final pageResp = await _dio.get<Map<String, dynamic>>(
-        'https://didaralif.github.io/muxis/latest-release.json',
-      );
-      if (pageResp.data != null) return pageResp.data;
-    } catch (_) {}
+    // Fallback 2: Cloudflare Pages & GitHub Pages static release manifests
+    for (final manifestUrl in const [
+      'https://muxis.pages.dev/latest-release.json',
+      'https://didaralif.github.io/muxis/latest-release.json',
+    ]) {
+      try {
+        final pageResp = await _dio.get<Map<String, dynamic>>(manifestUrl);
+        if (pageResp.data != null) return pageResp.data;
+      } catch (_) {}
+    }
 
     if (primaryError != null) throw primaryError;
     return null;
