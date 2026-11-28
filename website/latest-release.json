@@ -1,51 +1,51 @@
 {
-  "tag_name": "v1.2.15",
-  "name": "MUXIS v1.2.15 — Prismatic Aura",
-  "published_at": "2026-11-28T20:52:47Z",
+  "tag_name": "v1.2.16",
+  "name": "MUXIS v1.2.16 — Prismatic Aura",
+  "published_at": "2026-11-28T21:41:17Z",
   "draft": false,
   "prerelease": false,
-  "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.15",
-  "body": "### What's New in MUXIS v1.2.15\n- Redesigned Aurora Now Playing stage with breathing platform-tinted aurora glow orbs, luminous framed artwork, frosted feathered tap-to-seek lyrics card, and zero-overlap adaptive sizing\n- Added a tactile Braided Waving-Rope progress scrubber (`MuxisWaveProgressBar`) on both Aurora Now Playing and the bottom playback console\n- Added a dedicated Volume Controller Bar with mute toggle and % indicator directly inside Aurora Now Playing\n- Added desktop window minimum size lock (`920x650`, default `1180x750`) across Windows and macOS so layout controls never cut off when resizing, while preserving compact transparent Mini Player transitions",
+  "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.16",
+  "body": "### What's New in MUXIS v1.2.16\n- Fixed bottom playback bar overflow at the locked `920x650` minimum desktop window size using a `3 / 5 / 4` flex layout and compact frosted glass capsules so both the Floating Mini-Player and Fullscreen Aurora Player buttons remain cleanly visible with zero right-edge clipping\n- Upgraded Aurora Now Playing aesthetics with a crossfaded blurred album-art atmospheric wash, contrast-preserving radial vignette, sheer translucent frosted glass transport dock, and balanced queue/volume pills\n- Added Audio Studio (DSP/EQ) and Floating Mini-Player quick-action shortcuts inside the fullscreen Aurora command bar, plus clickable artwork/metadata expansion on the bottom console",
   "assets": [
     {
       "name": "Muxis-Windows-x64-Setup.exe",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Windows-x64-Setup.exe",
-      "size": 13118110
+      "size": 13122275
     },
     {
       "name": "Muxis-Windows-x64.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Windows-x64.zip",
-      "size": 15541932
+      "size": 15547731
     },
     {
       "name": "Muxis-macOS-Universal.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-macOS-Universal.zip",
-      "size": 23970430
+      "size": 23985370
     },
     {
       "name": "Muxis-Linux-x64.tar.gz",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Linux-x64.tar.gz",
-      "size": 12880485
+      "size": 12887427
     },
     {
       "name": "Muxis-Android.apk",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Android.apk",
-      "size": 29891356
+      "size": 29907650
     },
     {
       "name": "Muxis-Android.aab",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Android.aab",
-      "size": 30679006
+      "size": 30695303
     },
     {
       "name": "Muxis-iOS.ipa",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-iOS.ipa",
-      "size": 13088725
+      "size": 13095144
     },
     {
       "name": "Muxis-iOS-Unsigned.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-iOS-Unsigned.zip",
-      "size": 13085077
+      "size": 13091496
     },
     {
       "name": "checksums-sha256.txt",
