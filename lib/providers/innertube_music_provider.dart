@@ -1011,12 +1011,17 @@ class InnerTubeMusicProvider implements MusicProvider {
         final col0 =
             respMap['flexColumns']?[0]?['musicResponsiveListItemFlexColumnRenderer']?['text']?['runs']
                 as List?;
-        final navBrowse =
-            (respMap['navigationEndpoint']?['browseEndpoint']?['browseId'] ??
-                    (col0 != null && col0.isNotEmpty
-                        ? col0[0]?['navigationEndpoint']?['browseEndpoint']?['browseId']
-                        : null))
+        var navBrowse = respMap['navigationEndpoint']?['browseEndpoint']?['browseId']
+            ?.toString();
+        if ((navBrowse == null || navBrowse.isEmpty) &&
+            col0 != null &&
+            col0.isNotEmpty) {
+          final firstRun = col0.first;
+          if (firstRun is Map) {
+            navBrowse = firstRun['navigationEndpoint']?['browseEndpoint']?['browseId']
                 ?.toString();
+          }
+        }
         final title = (col0 != null && col0.isNotEmpty)
             ? col0
                   .whereType<Map>()
@@ -1369,12 +1374,18 @@ class InnerTubeMusicProvider implements MusicProvider {
                   : col0TextObj?['simpleText']?.toString())
               ?.trim();
 
-      String? videoId =
-          (col0 != null && col0.isNotEmpty
-                  ? (col0[0]?['navigationEndpoint']?['watchEndpoint']?['videoId'] ??
-                        col0[0]?['navigationEndpoint']?['watchPlaylistEndpoint']?['videoId'])
-                  : null)
-              ?.toString() ??
+      String? videoId;
+      if (col0 != null && col0.isNotEmpty && col0.first is Map) {
+        final firstRun = col0.first as Map;
+        final nav = firstRun['navigationEndpoint'];
+        if (nav is Map) {
+          videoId =
+              (nav['watchEndpoint']?['videoId'] ??
+                      nav['watchPlaylistEndpoint']?['videoId'])
+                  ?.toString();
+        }
+      }
+      videoId ??=
           renderer['playlistItemData']?['videoId']?.toString() ??
           renderer['navigationEndpoint']?['watchEndpoint']?['videoId']
               ?.toString() ??
