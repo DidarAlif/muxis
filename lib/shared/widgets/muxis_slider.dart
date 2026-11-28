@@ -326,8 +326,8 @@ class _WaveRopePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final cy = size.height * 0.5;
-    final activeX = (value * size.width).clamp(0.0, size.width);
-    final bufferedX = (buffered * size.width).clamp(0.0, size.width);
+    final activeX = (value * size.width).clamp(0.0, size.width).toDouble();
+    final bufferedX = (buffered * size.width).clamp(0.0, size.width).toDouble();
     final strokeW = isActiveTouch ? 4.2 : 3.4;
 
     // 1. Tensioned cord unplayed track + twisted subtle notches
@@ -416,7 +416,9 @@ class _WaveRopePainter extends CustomPainter {
     }
 
     // 4. Tactile crystal pearl thumb knot at activeX
-    final thumbX = activeX.clamp(6.0, math.max(6.0, size.width - 6.0));
+    final thumbX = activeX
+        .clamp(6.0, math.max(6.0, size.width - 6.0))
+        .toDouble();
     final thumbR = isActiveTouch ? 7.6 : 5.6;
     canvas.drawCircle(
       Offset(thumbX, cy),
