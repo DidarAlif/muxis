@@ -226,9 +226,28 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
       );
     }
 
-    // If browsing inside a specific synced playlist
+    // If browsing inside a specific synced playlist, reconcile against freshly hydrated provider state
     if (_openPlaylist != null) {
-      final pl = _openPlaylist!;
+      var pl = _openPlaylist!;
+      if (pl.tracks.isEmpty) {
+        for (final candidate in data.playlists) {
+          if (candidate.id == pl.id && candidate.tracks.isNotEmpty) {
+            pl = candidate;
+            break;
+          }
+        }
+        if (pl.tracks.isEmpty) {
+          for (final sec in data.featuredSections) {
+            for (final candidate in sec.playlists) {
+              if (candidate.id == pl.id && candidate.tracks.isNotEmpty) {
+                pl = candidate;
+                break;
+              }
+            }
+            if (pl.tracks.isNotEmpty) break;
+          }
+        }
+      }
       return MuxisScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -362,12 +381,42 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
                       message: 'Tap Load Tracks below or Sync Library in the header to hydrate this playlist.',
                     ),
                     const SizedBox(height: 12),
-                    MuxisButton(
-                      label: 'Load Playlist Tracks',
-                      icon: const Icon(Icons.sync_rounded, size: 16),
-                      variant: MuxisButtonVariant.primary,
-                      height: 36,
-                      onPressed: () => _openAndHydratePlaylist(pl),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        MuxisButton(
+                          label: 'Load Playlist Tracks',
+                          icon: const Icon(Icons.sync_rounded, size: 16),
+                          variant: MuxisButtonVariant.primary,
+                          height: 36,
+                          onPressed: () => _openAndHydratePlaylist(pl),
+                        ),
+                        MuxisButton(
+                          label: data.isSyncing ? 'Syncing...' : 'Sync Library',
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          variant: MuxisButtonVariant.secondary,
+                          height: 36,
+                          isLoading: data.isSyncing,
+                          onPressed: () async {
+                            final msg = _isSpotify
+                                ? await accountsNotifier.syncSpotifyLive()
+                                : (_isSoundCloud
+                                      ? await accountsNotifier
+                                            .syncSoundCloudLive()
+                                      : await accountsNotifier
+                                            .syncYouTubeLive());
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(msg),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1049,6 +1098,7 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
   }
 
   Future<void> _openAndHydratePlaylist(Playlist pl) async {
+    if (_isHydratingPlaylist && _openPlaylist?.id == pl.id) return;
     setState(() {
       _openPlaylist = pl;
       _isHydratingPlaylist = pl.tracks.isEmpty;
@@ -1056,7 +1106,11 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
     if (pl.tracks.isEmpty) {
       final hydrated = await ref
           .read(streamingAccountsProvider.notifier)
-          .hydratePlaylistTracks(widget.platform, pl.id);
+          .hydratePlaylistTracks(
+            widget.platform,
+            pl.id,
+            playlistTitle: pl.title,
+          );
       if (!mounted) return;
       setState(() {
         _isHydratingPlaylist = false;
@@ -1064,6 +1118,16 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
           _openPlaylist = hydrated;
         }
       });
+      if (hydrated == null || hydrated.tracks.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Could not load tracks for "${pl.title}". Tap Sync Library or Manage $_platformName in Settings if this playlist is private.',
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 }

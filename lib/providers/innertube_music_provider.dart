@@ -46,7 +46,7 @@ class InnerTubeMusicProvider implements MusicProvider {
   Map<String, dynamic> get _webRemixContext => {
     'client': {
       'clientName': 'WEB_REMIX',
-      'clientVersion': '1.20260114.03.00',
+      'clientVersion': '1.20261124.13.00',
       'hl': 'en',
       'gl': 'US',
     },
@@ -102,6 +102,10 @@ class InnerTubeMusicProvider implements MusicProvider {
       'User-Agent': userAgent ?? (isIos ? _iosUserAgent : _webRemixUserAgent),
       'Origin': _youtubeMusicOrigin,
       'Referer': '$_youtubeMusicOrigin/',
+      if (!isIos && userAgent == null) ...{
+        'X-Youtube-Client-Name': '67',
+        'X-Youtube-Client-Version': '1.20261124.13.00',
+      },
     };
 
     if (!authenticated) {
@@ -111,6 +115,7 @@ class InnerTubeMusicProvider implements MusicProvider {
     final rawCookie = await _prefs.getYtCookie();
     final rawSapisid = await _prefs.getYtSapisid();
     final rawAuthUser = await _prefs.getYtAuthUser();
+    final rawPageId = await _prefs.getYtPageId();
 
     final cookie = sanitizeAndDeduplicateCookie(rawCookie);
     var sapisid = sanitizeHeaderValue(rawSapisid);
@@ -126,6 +131,7 @@ class InnerTubeMusicProvider implements MusicProvider {
     final authUser = RegExp(r'^\d+$').hasMatch(rawAuthUser.trim())
         ? rawAuthUser.trim()
         : '0';
+    final pageId = sanitizeHeaderValue(rawPageId);
 
     if (sapisid.isNotEmpty) {
       final timestamp = (DateTime.now().millisecondsSinceEpoch ~/ 1000)
@@ -154,6 +160,9 @@ class InnerTubeMusicProvider implements MusicProvider {
       headers['Authorization'] = authParts.join(' ');
       headers['X-Origin'] = _youtubeMusicOrigin;
       headers['X-Goog-AuthUser'] = authUser;
+      if (pageId.isNotEmpty) {
+        headers['X-Goog-PageId'] = pageId;
+      }
 
       if (cookie.isNotEmpty) {
         headers['Cookie'] = cookie;
@@ -163,6 +172,9 @@ class InnerTubeMusicProvider implements MusicProvider {
     } else if (cookie.isNotEmpty) {
       headers['Cookie'] = cookie;
       headers['X-Goog-AuthUser'] = authUser;
+      if (pageId.isNotEmpty) {
+        headers['X-Goog-PageId'] = pageId;
+      }
     }
 
     return headers;
@@ -293,11 +305,89 @@ class InnerTubeMusicProvider implements MusicProvider {
     return [];
   }
 
-  /// Fetches tracks inside any YouTube Music playlist (`VL...`, `FE...`, or raw playlist ID),
-  /// automatically following continuation tokens so larger playlists sync completely.
+  String _normalizePlaylistBrowseId(String rawId) {
+    var clean = rawId.trim();
+    if (clean.contains('list=')) {
+      final match = RegExp(r'[?&]list=([^&#\s]+)').firstMatch(clean);
+      if (match != null && (match.group(1)?.isNotEmpty ?? false)) {
+        clean = match.group(1)!;
+      }
+    }
+    clean = clean.split('&').first.split('#').first.trim();
+    if (clean.startsWith('VLVL')) {
+      clean = clean.substring(2);
+    }
+    if (clean.startsWith('VL') ||
+        clean.startsWith('FE') ||
+        clean.startsWith('RD') ||
+        clean.startsWith('OLAK') ||
+        clean.startsWith('MPRE') ||
+        clean.startsWith('MPLA') ||
+        clean.startsWith('MPSL')) {
+      return clean;
+    }
+    return 'VL$clean';
+  }
+
+  /// Fetches tracks inside any YouTube Music playlist (`VL...`, `PL...`, `FE...`, etc.),
+  /// automatically trying authenticated browse, unauthenticated public browse, raw browse ID,
+  /// and `music.youtube.com/playlist` HTML `initialData` fallback so playlists always hydrate.
   Future<List<Track>> fetchPlaylistTracks(
     String playlistId, {
     int maxPages = 6,
+  }) async {
+    final browseId = _normalizePlaylistBrowseId(playlistId);
+    final rawListId = browseId.startsWith('VL')
+        ? browseId.substring(2)
+        : browseId;
+    if (rawListId.isEmpty) return [];
+
+    final candidateBrowseIds = <String>[
+      browseId,
+      if (rawListId != browseId &&
+          !rawListId.startsWith('PL') &&
+          !rawListId.startsWith('LL') &&
+          !rawListId.startsWith('LM') &&
+          !rawListId.startsWith('SE'))
+        rawListId,
+    ];
+
+    // 1. Authenticated InnerTube WEB_REMIX browse (handles personal, private & public playlists)
+    for (final bid in candidateBrowseIds) {
+      final tracks = await _browsePlaylistPages(
+        bid,
+        authenticated: true,
+        maxPages: maxPages,
+      );
+      if (tracks.isNotEmpty) return tracks;
+    }
+
+    // 2. Unauthenticated InnerTube WEB_REMIX browse (recovers immediately if stored cookies/authUser expired)
+    for (final bid in candidateBrowseIds) {
+      final tracks = await _browsePlaylistPages(
+        bid,
+        authenticated: false,
+        maxPages: maxPages,
+      );
+      if (tracks.isNotEmpty) return tracks;
+    }
+
+    // 3. Direct music.youtube.com/playlist?list=... HTML initialData fallback (authenticated then public)
+    for (final authed in const [true, false]) {
+      final htmlTracks = await _fetchPlaylistTracksFromWebHtml(
+        rawListId,
+        authenticated: authed,
+      );
+      if (htmlTracks.isNotEmpty) return htmlTracks;
+    }
+
+    return [];
+  }
+
+  Future<List<Track>> _browsePlaylistPages(
+    String browseId, {
+    required bool authenticated,
+    required int maxPages,
   }) async {
     final allTracks = <Track>[];
     final seenIds = <String>{};
@@ -312,15 +402,7 @@ class InnerTubeMusicProvider implements MusicProvider {
     }
 
     try {
-      final browseId =
-          (playlistId.startsWith('VL') ||
-              playlistId.startsWith('FE') ||
-              playlistId.startsWith('RD') ||
-              playlistId.startsWith('OLAK') ||
-              playlistId.startsWith('MPRE'))
-          ? playlistId
-          : 'VL$playlistId';
-      final headers = await _buildHeaders();
+      final headers = await _buildHeaders(authenticated: authenticated);
       final res = await _dio.post(
         '$_youtubeiBaseUrl/browse',
         data: {'context': _webRemixContext, 'browseId': browseId},
@@ -364,6 +446,70 @@ class InnerTubeMusicProvider implements MusicProvider {
       }
     } catch (_) {}
     return allTracks;
+  }
+
+  Future<List<Track>> _fetchPlaylistTracksFromWebHtml(
+    String rawListId, {
+    required bool authenticated,
+  }) async {
+    try {
+      final headers = <String, String>{
+        'User-Agent': _webRemixUserAgent,
+        'Accept-Language': 'en-US,en;q=0.9',
+      };
+      if (authenticated) {
+        final cookie = sanitizeAndDeduplicateCookie(await _prefs.getYtCookie());
+        if (cookie.isEmpty) return [];
+        headers['Cookie'] = cookie;
+      }
+
+      final url =
+          '$_youtubeMusicOrigin/playlist?list=${Uri.encodeComponent(rawListId)}';
+      final res = await _dio.get<String>(
+        url,
+        options: Options(
+          headers: headers,
+          responseType: ResponseType.plain,
+          validateStatus: (s) => s != null && s < 500,
+        ),
+      );
+      if (res.statusCode != 200 || res.data == null || res.data!.isEmpty) {
+        return [];
+      }
+
+      final html = res.data!;
+      final matches = RegExp(
+        r"initialData\.push\(\{.*?data:\s*'((?:\\.|[^'\\])*)'\s*\}\)",
+        dotAll: true,
+      ).allMatches(html);
+
+      final collected = <Track>[];
+      final seenIds = <String>{};
+      for (final m in matches) {
+        final escaped = m.group(1);
+        if (escaped == null || escaped.isEmpty) continue;
+        final unescaped = escaped.replaceAllMapped(
+          RegExp(r"\\(?:x([0-9a-fA-F]{2})|(['\\]))"),
+          (hx) {
+            final hex2 = hx.group(1);
+            if (hex2 != null) {
+              return String.fromCharCode(int.parse(hex2, radix: 16));
+            }
+            return hx.group(2) ?? '';
+          },
+        );
+        final decoded = _decodeJsonMap(unescaped);
+        if (decoded == null) continue;
+        for (final t in _extractTracksFromBrowse(decoded)) {
+          if (t.id.isNotEmpty && seenIds.add(t.id)) {
+            collected.add(t);
+          }
+        }
+      }
+      return collected;
+    } catch (_) {
+      return [];
+    }
   }
 
   /// Fetches authenticated user's Liked Music tracks.
@@ -851,8 +997,8 @@ class InnerTubeMusicProvider implements MusicProvider {
       if (node is! Map) return;
 
       final twoRow = node['musicTwoRowItemRenderer'];
-      if (twoRow is Map<String, dynamic>) {
-        final pl = _parseTwoRowPlaylist(twoRow);
+      if (twoRow is Map) {
+        final pl = _parseTwoRowPlaylist(Map<String, dynamic>.from(twoRow));
         if (pl != null && !seenIds.contains(pl.id)) {
           seenIds.add(pl.id);
           playlists.add(pl);
@@ -860,23 +1006,35 @@ class InnerTubeMusicProvider implements MusicProvider {
       }
 
       final resp = node['musicResponsiveListItemRenderer'];
-      if (resp is Map<String, dynamic>) {
+      if (resp is Map) {
+        final respMap = Map<String, dynamic>.from(resp);
+        final col0 =
+            respMap['flexColumns']?[0]?['musicResponsiveListItemFlexColumnRenderer']?['text']?['runs']
+                as List?;
         final navBrowse =
-            resp['navigationEndpoint']?['browseEndpoint']?['browseId']
-                as String?;
-        final title =
-            resp['flexColumns']?[0]?['musicResponsiveListItemFlexColumnRenderer']?['text']?['runs']?[0]?['text']
-                as String?;
+            (respMap['navigationEndpoint']?['browseEndpoint']?['browseId'] ??
+                    (col0 != null && col0.isNotEmpty
+                        ? col0[0]?['navigationEndpoint']?['browseEndpoint']?['browseId']
+                        : null))
+                ?.toString();
+        final title = (col0 != null && col0.isNotEmpty)
+            ? col0
+                  .whereType<Map>()
+                  .map((r) => r['text']?.toString() ?? '')
+                  .join()
+                  .trim()
+            : null;
         if (navBrowse != null &&
             _isPlaylistBrowseId(navBrowse) &&
             title != null &&
+            title.isNotEmpty &&
             !seenIds.contains(navBrowse)) {
           seenIds.add(navBrowse);
           playlists.add(
             Playlist(
               id: navBrowse,
               title: title,
-              artworkUrl: _extractThumbnail(resp['thumbnail']),
+              artworkUrl: _extractThumbnail(respMap['thumbnail']),
             ),
           );
         }
@@ -940,8 +1098,8 @@ class InnerTubeMusicProvider implements MusicProvider {
       if (node is! Map) return;
 
       final resp = node['musicResponsiveListItemRenderer'];
-      if (resp is Map<String, dynamic>) {
-        final track = _parseResponsiveListItem(resp);
+      if (resp is Map) {
+        final track = _parseResponsiveListItem(Map<String, dynamic>.from(resp));
         if (track != null && !seenIds.contains(track.id)) {
           seenIds.add(track.id);
           tracks.add(track);
@@ -949,8 +1107,30 @@ class InnerTubeMusicProvider implements MusicProvider {
       }
 
       final twoRow = node['musicTwoRowItemRenderer'];
-      if (twoRow is Map<String, dynamic>) {
-        final track = _parseTwoRowTrack(twoRow);
+      if (twoRow is Map) {
+        final track = _parseTwoRowTrack(Map<String, dynamic>.from(twoRow));
+        if (track != null && !seenIds.contains(track.id)) {
+          seenIds.add(track.id);
+          tracks.add(track);
+        }
+      }
+
+      final pvr = node['playlistVideoRenderer'];
+      if (pvr is Map) {
+        final track = _parsePlaylistVideoRenderer(
+          Map<String, dynamic>.from(pvr),
+        );
+        if (track != null && !seenIds.contains(track.id)) {
+          seenIds.add(track.id);
+          tracks.add(track);
+        }
+      }
+
+      final ppvr = node['playlistPanelVideoRenderer'];
+      if (ppvr is Map) {
+        final track = _parsePlaylistVideoRenderer(
+          Map<String, dynamic>.from(ppvr),
+        );
         if (track != null && !seenIds.contains(track.id)) {
           seenIds.add(track.id);
           tracks.add(track);
@@ -1118,22 +1298,126 @@ class InnerTubeMusicProvider implements MusicProvider {
     } catch (_) {}
   }
 
+  Track? _parsePlaylistVideoRenderer(Map<String, dynamic> renderer) {
+    try {
+      final videoId =
+          (renderer['videoId'] ??
+                  renderer['navigationEndpoint']?['watchEndpoint']?['videoId'])
+              ?.toString();
+      if (videoId == null || videoId.isEmpty) return null;
+
+      final runs = renderer['title']?['runs'] as List?;
+      final title =
+          (runs != null && runs.isNotEmpty
+                  ? runs
+                        .whereType<Map>()
+                        .map((r) => r['text']?.toString() ?? '')
+                        .join()
+                        .trim()
+                  : renderer['title']?['simpleText']?.toString())
+              ?.trim();
+      if (title == null || title.isEmpty) return null;
+
+      final ownerRuns =
+          (renderer['shortBylineText']?['runs'] ??
+                  renderer['longBylineText']?['runs'])
+              as List?;
+      final artist = (ownerRuns != null && ownerRuns.isNotEmpty)
+          ? (ownerRuns[0]?['text']?.toString().trim() ?? 'YouTube Music')
+          : 'YouTube Music';
+
+      final durText =
+          renderer['lengthText']?['simpleText']?.toString() ??
+          (renderer['lengthText']?['runs'] is List &&
+                  (renderer['lengthText']['runs'] as List).isNotEmpty
+              ? renderer['lengthText']['runs'][0]['text']?.toString()
+              : null);
+      final duration = durText != null
+          ? _parseDuration(durText)
+          : const Duration(minutes: 3, seconds: 20);
+
+      return Track(
+        id: videoId,
+        title: title,
+        artist: artist,
+        album: 'YouTube Music',
+        duration: duration,
+        artworkUrl: _extractThumbnail(renderer['thumbnail']),
+        source: MusicSource.youtube,
+        audioFormat: 'AAC 256kbps Ad-Free',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Track? _parseResponsiveListItem(Map<String, dynamic> renderer) {
     try {
       final flexColumns = renderer['flexColumns'] as List?;
       if (flexColumns == null || flexColumns.isEmpty) return null;
 
-      final col0 =
-          flexColumns[0]?['musicResponsiveListItemFlexColumnRenderer']?['text']?['runs']
-              as List?;
-      if (col0 == null || col0.isEmpty) return null;
-      final title = col0[0]?['text'] as String?;
-      final videoId =
-          col0[0]?['navigationEndpoint']?['watchEndpoint']?['videoId'] ??
-          renderer['playlistItemData']?['videoId'] ??
-          renderer['overlay']?['musicItemThumbnailOverlayRenderer']?['content']?['musicPlayButtonRenderer']?['playNavigationEndpoint']?['watchEndpoint']?['videoId'];
+      final col0TextObj =
+          flexColumns[0]?['musicResponsiveListItemFlexColumnRenderer']?['text'];
+      final col0 = col0TextObj?['runs'] as List?;
+      final title =
+          (col0 != null && col0.isNotEmpty
+                  ? col0
+                        .whereType<Map>()
+                        .map((r) => r['text']?.toString() ?? '')
+                        .join()
+                        .trim()
+                  : col0TextObj?['simpleText']?.toString())
+              ?.trim();
 
-      if (videoId == null || title == null) return null;
+      String? videoId =
+          (col0 != null && col0.isNotEmpty
+                  ? (col0[0]?['navigationEndpoint']?['watchEndpoint']?['videoId'] ??
+                        col0[0]?['navigationEndpoint']?['watchPlaylistEndpoint']?['videoId'])
+                  : null)
+              ?.toString() ??
+          renderer['playlistItemData']?['videoId']?.toString() ??
+          renderer['navigationEndpoint']?['watchEndpoint']?['videoId']
+              ?.toString() ??
+          renderer['doubleClickCommand']?['watchEndpoint']?['videoId']
+              ?.toString() ??
+          renderer['overlay']?['musicItemThumbnailOverlayRenderer']?['content']?['musicPlayButtonRenderer']?['playNavigationEndpoint']?['watchEndpoint']?['videoId']
+              ?.toString();
+
+      if ((videoId == null || videoId.isEmpty) && col0 != null) {
+        for (final run in col0.whereType<Map>()) {
+          final idCandidate =
+              (run['navigationEndpoint']?['watchEndpoint']?['videoId'] ??
+                      run['navigationEndpoint']?['watchPlaylistEndpoint']?['videoId'])
+                  ?.toString();
+          if (idCandidate != null && idCandidate.isNotEmpty) {
+            videoId = idCandidate;
+            break;
+          }
+        }
+      }
+
+      if ((videoId == null || videoId.isEmpty) &&
+          renderer['menu']?['menuRenderer']?['items'] is List) {
+        for (final item
+            in (renderer['menu']['menuRenderer']['items'] as List)
+                .whereType<Map>()) {
+          final idCandidate =
+              (item['menuNavigationItemRenderer']?['navigationEndpoint']?['watchEndpoint']?['videoId'] ??
+                      item['menuServiceItemRenderer']?['serviceEndpoint']?['queueAddEndpoint']?['queueTarget']?['videoId'])
+                  ?.toString();
+          if (idCandidate != null && idCandidate.isNotEmpty) {
+            videoId = idCandidate;
+            break;
+          }
+        }
+      }
+
+      if (videoId == null ||
+          videoId.isEmpty ||
+          title == null ||
+          title.isEmpty) {
+        return null;
+      }
 
       String artist = 'YouTube Music';
       String album = 'Single';

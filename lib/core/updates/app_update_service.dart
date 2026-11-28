@@ -45,7 +45,7 @@ class AppUpdateState {
   const AppUpdateState({
     this.phase = UpdatePhase.idle,
     this.currentVersion = AppUpdateNotifier.fallbackAppVersion,
-    this.currentBuild = '36',
+    this.currentBuild = '37',
     this.availableUpdate,
     this.progress = 0.0,
     this.receivedBytes = 0,
@@ -115,7 +115,7 @@ final appUpdateProvider =
 class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
   static const String githubOwner = 'DidarAlif';
   static const String githubRepo = 'muxis';
-  static const String fallbackAppVersion = '1.2.16';
+  static const String fallbackAppVersion = '1.2.17';
 
   final PreferencesService _prefs;
   final Dio _dio = Dio(
@@ -124,7 +124,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
       receiveTimeout: const Duration(minutes: 10),
       headers: const {
         'Accept': 'application/vnd.github+json',
-        'User-Agent': 'MUXIS-App-Updater/1.2.16',
+        'User-Agent': 'MUXIS-App-Updater/1.2.17',
       },
     ),
   );
@@ -142,7 +142,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
     _initialized = true;
 
     String version = fallbackAppVersion;
-    String build = '36';
+    String build = '37';
     try {
       final info = await PackageInfo.fromPlatform();
       if (info.version.isNotEmpty) version = info.version;
@@ -685,7 +685,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
         options: Options(
           headers: const {
             'Accept': 'text/html',
-            'User-Agent': 'MUXIS-App-Updater/1.2.16',
+            'User-Agent': 'MUXIS-App-Updater/1.2.17',
           },
           responseType: ResponseType.plain,
         ),

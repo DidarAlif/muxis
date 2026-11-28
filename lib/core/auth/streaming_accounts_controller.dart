@@ -518,6 +518,13 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
 
     try {
       final yt = InnerTubeMusicProvider(prefs: _prefs);
+      final existingById = {for (final p in state.youtube.playlists) p.id: p};
+      final existingByTitle = {
+        for (final p in state.youtube.playlists) p.title: p,
+      };
+      final dbPlaylists = _db.getPlaylists();
+      final dbTrackMap = {for (final t in _db.getAllTracks()) t.id: t};
+
       var profile = await yt.fetchUserProfile();
       var playlists = await yt.fetchUserPlaylists();
       var liked = await yt.fetchLikedTracks();
@@ -525,7 +532,7 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
       var featured = await yt.fetchHomeFeaturedSections();
       final wvPlaylistTracks = <String, List<Track>>{};
 
-      if (playlists.isEmpty || (profile['displayName'] ?? '').isEmpty) {
+      Future<void> runWebViewBackfill() async {
         final wvYt = await WebViewAuthBridge().syncYouTubeLibraryViaWebView();
         if (wvYt != null && wvYt.isSuccess) {
           if (wvYt.ytDisplayName != null && wvYt.ytDisplayName!.isNotEmpty) {
@@ -534,18 +541,23 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
               'avatarUrl': wvYt.ytAvatarUrl,
             };
           }
-          if (wvYt.ytPlaylists.isNotEmpty) {
+          if (playlists.isEmpty && wvYt.ytPlaylists.isNotEmpty) {
+            playlists = InnerTubeMusicProvider.playlistsFromWebViewMaps(
+              wvYt.ytPlaylists,
+            );
+          } else if (wvYt.ytPlaylists.isNotEmpty &&
+              playlists.length < wvYt.ytPlaylists.length) {
             playlists = InnerTubeMusicProvider.playlistsFromWebViewMaps(
               wvYt.ytPlaylists,
             );
           }
-          if (wvYt.ytLikedTracks.isNotEmpty) {
+          if (liked.isEmpty && wvYt.ytLikedTracks.isNotEmpty) {
             liked = InnerTubeMusicProvider.tracksFromWebViewMaps(
               wvYt.ytLikedTracks,
               isFavorite: true,
             );
           }
-          if (wvYt.ytRecommendedTracks.isNotEmpty) {
+          if (home.isEmpty && wvYt.ytRecommendedTracks.isNotEmpty) {
             home = InnerTubeMusicProvider.tracksFromWebViewMaps(
               wvYt.ytRecommendedTracks,
             );
@@ -571,7 +583,14 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
           if (wvYt.ytAuthUser != null && wvYt.ytAuthUser!.isNotEmpty) {
             await _prefs.saveYtAuthUser(wvYt.ytAuthUser!);
           }
+          if (wvYt.ytPageId != null && wvYt.ytPageId!.isNotEmpty) {
+            await _prefs.saveYtPageId(wvYt.ytPageId!);
+          }
         }
+      }
+
+      if (playlists.isEmpty || (profile['displayName'] ?? '').isEmpty) {
+        await runWebViewBackfill();
       }
 
       if (profile['displayName'] != null &&
@@ -583,15 +602,20 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
       }
 
       final hydratedPlaylists = <Playlist>[];
+      int hydratedWithTracksCount = 0;
       for (final pl in playlists.take(15)) {
         var plTracks =
-            wvPlaylistTracks[pl.id] ?? await yt.fetchPlaylistTracks(pl.id);
+            wvPlaylistTracks[pl.id] ??
+            wvPlaylistTracks['VL${pl.id}'] ??
+            (pl.id.startsWith('VL')
+                ? wvPlaylistTracks[pl.id.substring(2)]
+                : null) ??
+            await yt.fetchPlaylistTracks(pl.id);
         if (plTracks.isEmpty && pl.id == 'VLLM' && liked.isNotEmpty) {
           plTracks = liked;
         }
         if (plTracks.isNotEmpty) {
-          await _db.saveTracks(plTracks);
-          await _db.setPlaylist(pl.title, plTracks.map((t) => t.id).toList());
+          hydratedWithTracksCount++;
         }
         hydratedPlaylists.add(
           pl.copyWith(
@@ -600,8 +624,63 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
           ),
         );
       }
+
+      if (playlists.isNotEmpty &&
+          hydratedWithTracksCount == 0 &&
+          wvPlaylistTracks.isEmpty) {
+        await runWebViewBackfill();
+        for (int i = 0; i < hydratedPlaylists.length; i++) {
+          final pl = hydratedPlaylists[i];
+          if (pl.tracks.isNotEmpty) continue;
+          var plTracks =
+              wvPlaylistTracks[pl.id] ??
+              wvPlaylistTracks['VL${pl.id}'] ??
+              (pl.id.startsWith('VL')
+                  ? wvPlaylistTracks[pl.id.substring(2)]
+                  : null) ??
+              await yt.fetchPlaylistTracks(pl.id);
+          if (plTracks.isEmpty && pl.id == 'VLLM' && liked.isNotEmpty) {
+            plTracks = liked;
+          }
+          if (plTracks.isNotEmpty) {
+            hydratedPlaylists[i] = pl.copyWith(
+              tracks: plTracks,
+              trackCount: plTracks.length,
+            );
+          }
+        }
+      }
+
       if (playlists.length > 15) {
         hydratedPlaylists.addAll(playlists.skip(15));
+      }
+
+      for (int i = 0; i < hydratedPlaylists.length; i++) {
+        final pl = hydratedPlaylists[i];
+        var plTracks = pl.tracks;
+        if (plTracks.isEmpty) {
+          final prev = existingById[pl.id] ?? existingByTitle[pl.title];
+          if (prev != null && prev.tracks.isNotEmpty) {
+            plTracks = prev.tracks;
+          } else {
+            final dbIds = dbPlaylists[pl.title] ?? dbPlaylists[pl.id];
+            if (dbIds != null && dbIds.isNotEmpty) {
+              plTracks = dbIds
+                  .map((id) => dbTrackMap[id])
+                  .whereType<Track>()
+                  .toList();
+            }
+          }
+          if (plTracks.isNotEmpty) {
+            hydratedPlaylists[i] = pl.copyWith(
+              tracks: plTracks,
+              trackCount: plTracks.length,
+            );
+          }
+        } else {
+          await _db.saveTracks(plTracks);
+          await _db.setPlaylist(pl.title, plTracks.map((t) => t.id).toList());
+        }
       }
 
       if (hydratedPlaylists.isNotEmpty) {
@@ -1024,8 +1103,9 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
   /// On-demand hydration when user opens a playlist whose tracks haven't been loaded yet.
   Future<Playlist?> hydratePlaylistTracks(
     MusicSource source,
-    String playlistId,
-  ) async {
+    String playlistId, {
+    String? playlistTitle,
+  }) async {
     try {
       if (source == MusicSource.spotify) {
         final sp = SpotifyMusicProvider(prefs: _prefs);
@@ -1036,6 +1116,9 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
         if (tracks.isEmpty) return null;
         await _db.saveTracks(tracks);
 
+        final idx = state.spotify.playlists.indexWhere(
+          (p) => p.id == playlistId,
+        );
         final updatedList = state.spotify.playlists.map((pl) {
           if (pl.id != playlistId) return pl;
           _db.setPlaylist(pl.title, tracks.map((t) => t.id).toList());
@@ -1046,7 +1129,15 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
         state = state.copyWith(
           spotify: state.spotify.copyWith(playlists: updatedList),
         );
-        return updatedList.firstWhere((p) => p.id == playlistId);
+        return idx >= 0
+            ? updatedList[idx]
+            : Playlist(
+                id: playlistId,
+                title: playlistTitle ?? 'Spotify Playlist',
+                artworkUrl: tracks.first.artworkUrl,
+                tracks: tracks,
+                trackCount: tracks.length,
+              );
       } else if (source == MusicSource.youtube) {
         final yt = InnerTubeMusicProvider(prefs: _prefs);
         var tracks = await yt.fetchPlaylistTracks(playlistId);
@@ -1054,8 +1145,32 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
           final wvPl = await WebViewAuthBridge().syncYouTubeLibraryViaWebView(
             targetPlaylistId: playlistId,
           );
+          if (wvPl != null && wvPl.isSuccess) {
+            if (wvPl.cookieHeader != null && wvPl.cookieHeader!.isNotEmpty) {
+              await _prefs.saveYtCookie(
+                InnerTubeMusicProvider.sanitizeAndDeduplicateCookie(
+                  wvPl.cookieHeader!,
+                ),
+              );
+            }
+            if (wvPl.sapisid != null && wvPl.sapisid!.isNotEmpty) {
+              await _prefs.saveYtSapisid(
+                InnerTubeMusicProvider.sanitizeHeaderValue(wvPl.sapisid!),
+              );
+            }
+            if (wvPl.ytAuthUser != null && wvPl.ytAuthUser!.isNotEmpty) {
+              await _prefs.saveYtAuthUser(wvPl.ytAuthUser!);
+            }
+            if (wvPl.ytPageId != null && wvPl.ytPageId!.isNotEmpty) {
+              await _prefs.saveYtPageId(wvPl.ytPageId!);
+            }
+          }
           final raw =
               wvPl?.ytPlaylistTracks[playlistId] ??
+              wvPl?.ytPlaylistTracks['VL$playlistId'] ??
+              (playlistId.startsWith('VL')
+                  ? wvPl?.ytPlaylistTracks[playlistId.substring(2)]
+                  : null) ??
               (wvPl != null && wvPl.ytPlaylistTracks.isNotEmpty
                   ? wvPl.ytPlaylistTracks.values.first
                   : null);
@@ -1063,26 +1178,82 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
             tracks = InnerTubeMusicProvider.tracksFromWebViewMaps(raw);
           }
         }
+        if (tracks.isEmpty) {
+          final dbPlaylists = _db.getPlaylists();
+          final lookupKey =
+              (playlistTitle != null && dbPlaylists.containsKey(playlistTitle))
+              ? playlistTitle
+              : (dbPlaylists.containsKey(playlistId) ? playlistId : null);
+          if (lookupKey != null) {
+            final dbTrackMap = {for (final t in _db.getAllTracks()) t.id: t};
+            tracks = (dbPlaylists[lookupKey] ?? const <String>[])
+                .map((id) => dbTrackMap[id])
+                .whereType<Track>()
+                .toList();
+          }
+        }
         if (tracks.isEmpty) return null;
         await _db.saveTracks(tracks);
 
+        final idx = state.youtube.playlists.indexWhere(
+          (p) => p.id == playlistId,
+        );
         final updatedList = state.youtube.playlists.map((pl) {
           if (pl.id != playlistId) return pl;
           _db.setPlaylist(pl.title, tracks.map((t) => t.id).toList());
           return pl.copyWith(tracks: tracks, trackCount: tracks.length);
         }).toList();
 
+        final updatedFeatured = state.youtube.featuredSections.map((sec) {
+          if (!sec.playlists.any((p) => p.id == playlistId)) return sec;
+          return FeaturedSection(
+            id: sec.id,
+            title: sec.title,
+            subtitle: sec.subtitle,
+            source: sec.source,
+            tracks: sec.tracks,
+            playlists: sec.playlists
+                .map(
+                  (p) => p.id == playlistId
+                      ? p.copyWith(tracks: tracks, trackCount: tracks.length)
+                      : p,
+                )
+                .toList(),
+          );
+        }).toList();
+
+        if (playlistTitle != null && idx < 0) {
+          await _db.setPlaylist(
+            playlistTitle,
+            tracks.map((t) => t.id).toList(),
+          );
+        }
+
         await _savePlaylistsCache(updatedList, isSpotify: false);
         state = state.copyWith(
-          youtube: state.youtube.copyWith(playlists: updatedList),
+          youtube: state.youtube.copyWith(
+            playlists: updatedList,
+            featuredSections: updatedFeatured,
+          ),
         );
-        return updatedList.firstWhere((p) => p.id == playlistId);
+        return idx >= 0
+            ? updatedList[idx]
+            : Playlist(
+                id: playlistId,
+                title: playlistTitle ?? 'YouTube Music Playlist',
+                artworkUrl: tracks.first.artworkUrl,
+                tracks: tracks,
+                trackCount: tracks.length,
+              );
       } else if (source == MusicSource.soundcloud) {
         final sc = SoundCloudMusicProvider(prefs: _prefs);
         final tracks = await sc.fetchPlaylistTracks(playlistId);
         if (tracks.isEmpty) return null;
         await _db.saveTracks(tracks);
 
+        final idx = state.soundcloud.playlists.indexWhere(
+          (p) => p.id == playlistId,
+        );
         final updatedList = state.soundcloud.playlists.map((pl) {
           if (pl.id != playlistId) return pl;
           _db.setPlaylist(pl.title, tracks.map((t) => t.id).toList());
@@ -1097,7 +1268,15 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
         state = state.copyWith(
           soundcloud: state.soundcloud.copyWith(playlists: updatedList),
         );
-        return updatedList.firstWhere((p) => p.id == playlistId);
+        return idx >= 0
+            ? updatedList[idx]
+            : Playlist(
+                id: playlistId,
+                title: playlistTitle ?? 'SoundCloud Set',
+                artworkUrl: tracks.first.artworkUrl,
+                tracks: tracks,
+                trackCount: tracks.length,
+              );
       }
     } catch (_) {}
     return null;
@@ -1112,6 +1291,7 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
     await _prefs.saveYtCookie('');
     await _prefs.saveYtSapisid('');
     await _prefs.saveYtAuthUser('0');
+    await _prefs.saveYtPageId('');
     await _prefs.saveYtPlaylistsCache('');
     await _prefs.saveFeaturedCache('youtube', '');
     await _prefs.saveGoogleClientId('');

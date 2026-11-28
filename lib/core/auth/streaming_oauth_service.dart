@@ -210,6 +210,9 @@ class StreamingOAuthService {
     if (session.ytAuthUser != null && session.ytAuthUser!.isNotEmpty) {
       await _prefs.saveYtAuthUser(session.ytAuthUser!);
     }
+    if (session.ytPageId != null && session.ytPageId!.isNotEmpty) {
+      await _prefs.saveYtPageId(session.ytPageId!);
+    }
 
     return syncYouTubeInnerTubeAccount();
   }
@@ -282,20 +285,23 @@ class StreamingOAuthService {
         if (wvSession.ytAuthUser != null && wvSession.ytAuthUser!.isNotEmpty) {
           await _prefs.saveYtAuthUser(wvSession.ytAuthUser!);
         }
+        if (wvSession.ytPageId != null && wvSession.ytPageId!.isNotEmpty) {
+          await _prefs.saveYtPageId(wvSession.ytPageId!);
+        }
       }
     }
 
-    await _prefs.saveYtUserProfile(displayName, avatarUrl);
-    await _prefs.saveActiveSource('youtube');
-
+    // First hydrate playlist tracks via InnerTube HTTP; if none succeed on desktop,
+    // use hidden WebView2 session backfill as well so Brand Account / cookie playlists populate.
     int tracksCount = 0;
     final hydratedPlaylists = <Playlist>[];
+    int hydratedPlaylistsWithTracks = 0;
 
     for (final pl in playlists.take(15)) {
       final tracks =
-          wvPlaylistTracks[pl.id] ??
-          await ytProvider.fetchPlaylistTracks(pl.id);
+          wvPlaylistTracks[pl.id] ?? await ytProvider.fetchPlaylistTracks(pl.id);
       if (tracks.isNotEmpty) {
+        hydratedPlaylistsWithTracks++;
         tracksCount += tracks.length;
         await _db.saveTracks(tracks);
         await _db.setPlaylist(pl.title, tracks.map((t) => t.id).toList());
@@ -309,6 +315,71 @@ class StreamingOAuthService {
     if (playlists.length > 15) {
       hydratedPlaylists.addAll(playlists.skip(15));
     }
+
+    if (playlists.isNotEmpty && hydratedPlaylistsWithTracks == 0) {
+      final wvBackfill = await WebViewAuthBridge()
+          .syncYouTubeLibraryViaWebView();
+      if (wvBackfill != null && wvBackfill.isSuccess) {
+        if (wvBackfill.ytDisplayName != null &&
+            wvBackfill.ytDisplayName!.isNotEmpty &&
+            displayName == 'YouTube Music Listener') {
+          displayName = wvBackfill.ytDisplayName!;
+        }
+        if (wvBackfill.ytAvatarUrl != null &&
+            wvBackfill.ytAvatarUrl!.isNotEmpty &&
+            (avatarUrl == null || avatarUrl.isEmpty)) {
+          avatarUrl = wvBackfill.ytAvatarUrl;
+        }
+        if (wvBackfill.cookieHeader != null &&
+            wvBackfill.cookieHeader!.isNotEmpty) {
+          await _prefs.saveYtCookie(
+            InnerTubeMusicProvider.sanitizeAndDeduplicateCookie(
+              wvBackfill.cookieHeader!,
+            ),
+          );
+        }
+        if (wvBackfill.sapisid != null && wvBackfill.sapisid!.isNotEmpty) {
+          await _prefs.saveYtSapisid(
+            InnerTubeMusicProvider.sanitizeHeaderValue(wvBackfill.sapisid!),
+          );
+        }
+        if (wvBackfill.ytAuthUser != null &&
+            wvBackfill.ytAuthUser!.isNotEmpty) {
+          await _prefs.saveYtAuthUser(wvBackfill.ytAuthUser!);
+        }
+        if (wvBackfill.ytPageId != null && wvBackfill.ytPageId!.isNotEmpty) {
+          await _prefs.saveYtPageId(wvBackfill.ytPageId!);
+        }
+        for (int i = 0; i < hydratedPlaylists.length; i++) {
+          final pl = hydratedPlaylists[i];
+          if (pl.tracks.isNotEmpty) continue;
+          final raw =
+              wvBackfill.ytPlaylistTracks[pl.id] ??
+              wvBackfill.ytPlaylistTracks['VL${pl.id}'] ??
+              (pl.id.startsWith('VL')
+                  ? wvBackfill.ytPlaylistTracks[pl.id.substring(2)]
+                  : null);
+          final backfillTracks = (raw != null && raw.isNotEmpty)
+              ? InnerTubeMusicProvider.tracksFromWebViewMaps(raw)
+              : await ytProvider.fetchPlaylistTracks(pl.id);
+          if (backfillTracks.isNotEmpty) {
+            tracksCount += backfillTracks.length;
+            await _db.saveTracks(backfillTracks);
+            await _db.setPlaylist(
+              pl.title,
+              backfillTracks.map((t) => t.id).toList(),
+            );
+            hydratedPlaylists[i] = pl.copyWith(
+              tracks: backfillTracks,
+              trackCount: backfillTracks.length,
+            );
+          }
+        }
+      }
+    }
+
+    await _prefs.saveYtUserProfile(displayName, avatarUrl);
+    await _prefs.saveActiveSource('youtube');
 
     if (hydratedPlaylists.isNotEmpty) {
       await _savePlaylistsCache(_prefs, hydratedPlaylists, isSpotify: false);
@@ -932,13 +1003,18 @@ class StreamingOAuthService {
         if (playlistsRes.statusCode == 200 && playlistsRes.data != null) {
           final items = playlistsRes.data['items'] as List?;
           if (items != null) {
+            final oauthPlaylists = <Playlist>[];
             playlistsCount = items.length;
             for (final pl in items) {
               final plTitle =
                   pl['snippet']?['title'] as String? ?? 'YouTube Playlist';
               final plId = pl['id'] as String?;
+              final plArt =
+                  pl['snippet']?['thumbnails']?['high']?['url'] as String? ??
+                  pl['snippet']?['thumbnails']?['default']?['url'] as String?;
 
               if (plId != null) {
+                final importedTracks = <Track>[];
                 final itemsRes = await _dio.get(
                   'https://www.googleapis.com/youtube/v3/playlistItems',
                   queryParameters: {
@@ -954,7 +1030,6 @@ class StreamingOAuthService {
                 if (itemsRes.statusCode == 200 && itemsRes.data != null) {
                   final trackItems = itemsRes.data['items'] as List?;
                   if (trackItems != null) {
-                    final importedTracks = <Track>[];
                     for (final item in trackItems) {
                       final snip = item['snippet'];
                       final videoId =
@@ -991,7 +1066,27 @@ class StreamingOAuthService {
                     );
                   }
                 }
+                oauthPlaylists.add(
+                  Playlist(
+                    id: plId.startsWith('VL') ? plId : 'VL$plId',
+                    title: plTitle,
+                    artworkUrl:
+                        plArt ??
+                        (importedTracks.isNotEmpty
+                            ? importedTracks.first.artworkUrl
+                            : null),
+                    tracks: importedTracks,
+                    trackCount: importedTracks.length,
+                  ),
+                );
               }
+            }
+            if (oauthPlaylists.isNotEmpty) {
+              await _savePlaylistsCache(
+                _prefs,
+                oauthPlaylists,
+                isSpotify: false,
+              );
             }
           }
         }

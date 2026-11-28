@@ -18,6 +18,7 @@ class WebViewAuthSession {
   final String? sapisid;
   final String? cookieHeader;
   final String? ytAuthUser;
+  final String? ytPageId;
   final String? ytDisplayName;
   final String? ytAvatarUrl;
   final List<Map<String, dynamic>> ytPlaylists;
@@ -48,6 +49,7 @@ class WebViewAuthSession {
     this.sapisid,
     this.cookieHeader,
     this.ytAuthUser,
+    this.ytPageId,
     this.ytDisplayName,
     this.ytAvatarUrl,
     this.ytPlaylists = const [],
@@ -210,6 +212,7 @@ class WebViewAuthBridge {
     if (window.__muxisYtHooked) return;
     window.__muxisYtHooked = true;
     window.__muxisYtAuthUser = '0';
+    window.__muxisYtPageId = '';
 
     try {
       Object.defineProperty(navigator, 'webdriver', {
@@ -225,6 +228,14 @@ class WebViewAuthBridge {
       } catch (_) {}
     };
 
+    const recordPageId = function(val) {
+      try {
+        if (val !== undefined && val !== null && String(val).trim().length > 0) {
+          window.__muxisYtPageId = String(val).trim();
+        }
+      } catch (_) {}
+    };
+
     if (typeof window.fetch === 'function') {
       const origFetch = window.fetch;
       window.fetch = function() {
@@ -233,8 +244,10 @@ class WebViewAuthBridge {
           if (cfg && cfg.headers) {
             if (typeof cfg.headers.get === 'function') {
               recordAuthUser(cfg.headers.get('X-Goog-AuthUser') || cfg.headers.get('x-goog-authuser'));
+              recordPageId(cfg.headers.get('X-Goog-PageId') || cfg.headers.get('x-goog-pageid'));
             } else {
               recordAuthUser(cfg.headers['X-Goog-AuthUser'] || cfg.headers['x-goog-authuser']);
+              recordPageId(cfg.headers['X-Goog-PageId'] || cfg.headers['x-goog-pageid']);
             }
           }
         } catch (_) {}
@@ -246,8 +259,11 @@ class WebViewAuthBridge {
       const origSetHeader = XMLHttpRequest.prototype.setRequestHeader;
       XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
         try {
-          if (name && String(name).toLowerCase() === 'x-goog-authuser') {
+          const lower = name ? String(name).toLowerCase() : '';
+          if (lower === 'x-goog-authuser') {
             recordAuthUser(value);
+          } else if (lower === 'x-goog-pageid') {
+            recordPageId(value);
           }
         } catch (_) {}
         return origSetHeader.apply(this, arguments);
@@ -259,9 +275,13 @@ class WebViewAuthBridge {
         const href = window.location.href || '';
         const host = window.location.hostname || '';
         let loggedIn = false;
+        let cfgSessionIdx = '';
+        let cfgPageId = '';
         try {
           if (window.ytcfg && typeof window.ytcfg.get === 'function') {
             loggedIn = Boolean(window.ytcfg.get('LOGGED_IN'));
+            cfgSessionIdx = String(window.ytcfg.get('SESSION_INDEX') || '');
+            cfgPageId = String(window.ytcfg.get('DELEGATED_SESSION_ID') || '');
           }
         } catch (_) {}
 
@@ -280,7 +300,8 @@ class WebViewAuthBridge {
           url: href,
           host: host,
           loggedIn: loggedIn,
-          authUser: window.__muxisYtAuthUser || '0',
+          authUser: (cfgSessionIdx && cfgSessionIdx.trim()) ? cfgSessionIdx.trim() : (window.__muxisYtAuthUser || '0'),
+          pageId: (cfgPageId && cfgPageId.trim()) ? cfgPageId.trim() : (window.__muxisYtPageId || ''),
           cookies: document.cookie || '',
           blocked: blocked
         });
@@ -290,6 +311,7 @@ class WebViewAuthBridge {
           host: window.location.hostname || '',
           loggedIn: false,
           authUser: '0',
+          pageId: '',
           cookies: '',
           blocked: false
         });
@@ -867,18 +889,21 @@ class WebViewAuthBridge {
   try {
     if (window.__muxisYtSyncStarted) return JSON.stringify(window.__muxisYtSyncResult || { done: false });
     if (!window.ytcfg || typeof window.ytcfg.get !== 'function') return JSON.stringify({ done: false, waiting: true });
+    var targetPid = '$targetPl';
     var loggedIn = Boolean(window.ytcfg.get('LOGGED_IN'));
-    if (!loggedIn) return JSON.stringify({ done: false, loggedIn: false });
+    if (!loggedIn && !targetPid) return JSON.stringify({ done: false, loggedIn: false });
     window.__muxisYtSyncStarted = true;
     window.__muxisYtSyncResult = { done: false };
 
     (async function() {
       try {
         var ctx = window.ytcfg.get('INNERTUBE_CONTEXT') || {
-          client: { clientName: 'WEB_REMIX', clientVersion: '1.20260114.03.00', hl: 'en', gl: 'US' }
+          client: { clientName: 'WEB_REMIX', clientVersion: '1.20261124.13.00', hl: 'en', gl: 'US' }
         };
         var apiKey = window.ytcfg.get('INNERTUBE_API_KEY') || '';
         var authUser = String(window.ytcfg.get('SESSION_INDEX') || '0');
+        var pageId = String(window.ytcfg.get('DELEGATED_SESSION_ID') || '');
+        var clientVer = (ctx && ctx.client && ctx.client.clientVersion) ? String(ctx.client.clientVersion) : '1.20261124.13.00';
         var cookieStr = document.cookie || '';
         var readCookie = function(name) {
           var rx = new RegExp('(?:^|;\\\\s*)' + name.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\\$&') + '=([^;]+)');
@@ -889,14 +914,15 @@ class WebViewAuthBridge {
         var sapisid1p = readCookie('__Secure-1PAPISID');
         var sapisid3p = readCookie('__Secure-3PAPISID');
 
-        var hdrs = {
+        var baseHdrs = {
           'Content-Type': 'application/json',
-          'X-Origin': 'https://music.youtube.com',
-          'X-Goog-AuthUser': authUser
+          'X-Youtube-Client-Name': '67',
+          'X-Youtube-Client-Version': clientVer
         };
         if (ctx && ctx.client && ctx.client.visitorData) {
-          hdrs['X-Goog-Visitor-Id'] = ctx.client.visitorData;
+          baseHdrs['X-Goog-Visitor-Id'] = ctx.client.visitorData;
         }
+        var hdrs = Object.assign({}, baseHdrs);
         var makeSapisidHash = async function(sid) {
           var ts = Math.floor(Date.now() / 1000);
           var raw = ts + ' ' + sid + ' https://music.youtube.com';
@@ -905,18 +931,21 @@ class WebViewAuthBridge {
           return ts + '_' + hex;
         };
         if (sapisid) {
+          hdrs['X-Origin'] = 'https://music.youtube.com';
+          hdrs['X-Goog-AuthUser'] = authUser;
+          if (pageId) hdrs['X-Goog-PageId'] = pageId;
           var parts = ['SAPISIDHASH ' + (await makeSapisidHash(sapisid))];
           if (sapisid1p) parts.push('SAPISID1PHASH ' + (await makeSapisidHash(sapisid1p)));
           if (sapisid3p) parts.push('SAPISID3PHASH ' + (await makeSapisidHash(sapisid3p)));
           hdrs['Authorization'] = parts.join(' ');
         }
 
-        var yti = async function(path, payload) {
+        var yti = async function(path, payload, anon) {
           var url = 'https://music.youtube.com/youtubei/v1/' + path + (apiKey ? ('?key=' + encodeURIComponent(apiKey)) : '');
           var resp = await fetch(url, {
             method: 'POST',
-            credentials: 'include',
-            headers: hdrs,
+            credentials: anon ? 'omit' : 'include',
+            headers: anon ? baseHdrs : hdrs,
             body: JSON.stringify(Object.assign({ context: ctx }, payload || {}))
           });
           if (!resp.ok) return null;
@@ -1059,8 +1088,8 @@ class WebViewAuthBridge {
           return null;
         };
 
-        var fetchAllPlaylistTracks = async function(bid, fav, maxPages) {
-          var first = await yti('browse', { browseId: bid });
+        var fetchAllPlaylistTracks = async function(bid, fav, maxPages, anon) {
+          var first = await yti('browse', { browseId: bid }, anon);
           if (!first) return [];
           var all = extractTracks(first, fav);
           var seenIds = {};
@@ -1069,7 +1098,7 @@ class WebViewAuthBridge {
           var cont = findCont(first);
           for (var pg = 1; pg < (maxPages || 4) && cont && !seenToks[cont]; pg++) {
             seenToks[cont] = true;
-            var nxt = await yti('browse?continuation=' + encodeURIComponent(cont) + '&type=next', { continuation: cont });
+            var nxt = await yti('browse?continuation=' + encodeURIComponent(cont) + '&type=next', { continuation: cont }, anon);
             if (!nxt) break;
             var more = extractTracks(nxt, fav);
             if (!more.length) break;
@@ -1084,20 +1113,67 @@ class WebViewAuthBridge {
           return all;
         };
 
-        var targetPid = '$targetPl';
+        var scrapeDomTracks = function() {
+          var out = [];
+          var seen = {};
+          var rows = document.querySelectorAll('ytmusic-responsive-list-item-renderer, ytd-playlist-video-renderer');
+          for (var r = 0; r < rows.length; r++) {
+            try {
+              var row = rows[r];
+              var link = row.querySelector('a[href*="watch?v="]');
+              var href = link ? (link.getAttribute('href') || '') : '';
+              var vm = href.match(/[?&]v=([A-Za-z0-9_-]{6,})/);
+              if (!vm || !vm[1]) continue;
+              var vid = vm[1];
+              if (seen[vid]) continue;
+              seen[vid] = true;
+              var titleEl = row.querySelector('.title-column .title, .title, #video-title');
+              var title = (titleEl ? titleEl.textContent : (link ? link.textContent : '') || '').trim();
+              if (!title) continue;
+              var artEl = row.querySelector('.secondary-flex-columns yt-formatted-string, .secondary-flex-columns a, #byline a, #text');
+              var artist = (artEl ? artEl.textContent : 'YouTube Music').trim() || 'YouTube Music';
+              var durEl = row.querySelector('.fixed-column, #text.ytd-thumbnail-overlay-time-status-renderer');
+              var durMs = parseDur(durEl ? durEl.textContent : '');
+              var imgEl = row.querySelector('img#img, img.yt-img-shadow');
+              var artUrl = imgEl ? (imgEl.getAttribute('src') || null) : null;
+              out.push({ id: vid, title: title, artist: artist, album: 'YouTube Music', durationMs: durMs, artworkUrl: artUrl, isFavorite: false });
+            } catch (_) {}
+          }
+          return out;
+        };
+
+        var normBid = function(pid) {
+          if (!pid) return '';
+          if (pid.indexOf('VL') === 0 || pid.indexOf('FE') === 0 || pid.indexOf('RD') === 0 || pid.indexOf('OLAK') === 0 || pid.indexOf('MPRE') === 0 || pid.indexOf('MPLA') === 0) return pid;
+          return 'VL' + pid;
+        };
+
         if (targetPid) {
-          var bid = (targetPid.indexOf('VL') === 0 || targetPid.indexOf('FE') === 0) ? targetPid : ('VL' + targetPid);
-          var plTracks = await fetchAllPlaylistTracks(bid, false, 6);
+          var bid = normBid(targetPid);
+          var plTracks = loggedIn ? await fetchAllPlaylistTracks(bid, false, 6, false) : [];
+          if (!plTracks.length) {
+            plTracks = await fetchAllPlaylistTracks(bid, false, 6, true);
+          }
+          if (!plTracks.length && window.ytInitialData) {
+            plTracks = extractTracks(window.ytInitialData, false);
+          }
+          if (!plTracks.length) {
+            for (var waitTick = 0; waitTick < 6; waitTick++) {
+              plTracks = scrapeDomTracks();
+              if (plTracks.length) break;
+              await new Promise(function(res) { setTimeout(res, 350); });
+            }
+          }
           var plMap = {};
           plMap[targetPid] = plTracks;
-          window.__muxisYtSyncResult = { done: true, playlists: [], likedTracks: [], recommendedTracks: [], playlistTracks: plMap, sapisid: sapisid, authUser: authUser, cookies: cookieStr };
+          window.__muxisYtSyncResult = { done: true, playlists: [], likedTracks: [], recommendedTracks: [], playlistTracks: plMap, sapisid: sapisid, authUser: authUser, pageId: pageId, cookies: cookieStr };
           return;
         }
 
         var results = await Promise.all([
           yti('account/account_menu', {}),
           yti('browse', { browseId: 'FEmusic_liked_playlists' }),
-          fetchAllPlaylistTracks('VLLM', true, 4),
+          fetchAllPlaylistTracks('VLLM', true, 4, false),
           yti('browse', { browseId: 'FEmusic_home' })
         ]);
 
@@ -1118,7 +1194,7 @@ class WebViewAuthBridge {
         }
         var liked = Array.isArray(results[2]) ? results[2] : [];
         if (liked.length === 0) {
-          liked = await fetchAllPlaylistTracks('FEmusic_liked_videos', true, 4);
+          liked = await fetchAllPlaylistTracks('FEmusic_liked_videos', true, 4, false);
         }
         var home = results[3] ? extractTracks(results[3], false) : [];
         if (home.length < 6) {
@@ -1138,10 +1214,9 @@ class WebViewAuthBridge {
 
         var plTracksMap = {};
         if (pls.length > 0) {
-          var topPls = pls.slice(0, 8);
+          var topPls = pls.slice(0, 15);
           var plResponses = await Promise.all(topPls.map(function(p) {
-            var b = (p.id.indexOf('VL') === 0 || p.id.indexOf('FE') === 0) ? p.id : ('VL' + p.id);
-            return fetchAllPlaylistTracks(b, false, 4);
+            return fetchAllPlaylistTracks(normBid(p.id), false, 4, false);
           }));
           for (var j = 0; j < topPls.length; j++) {
             var trList = plResponses[j] || [];
@@ -1162,6 +1237,7 @@ class WebViewAuthBridge {
           playlistTracks: plTracksMap,
           sapisid: sapisid,
           authUser: authUser,
+          pageId: pageId,
           cookies: cookieStr
         };
       } catch (e) {
@@ -1181,35 +1257,41 @@ class WebViewAuthBridge {
           final raw = await webview.evaluateJavaScript(ytSyncBootstrap);
           final decoded = _decodeEvalMap(raw);
           if (decoded == null) continue;
-          if (decoded['loggedIn'] == false && i >= 10) {
-            break;
-          }
-          if (decoded['done'] == true) {
-            List<dynamic> jarCookies = const [];
-            try {
-              jarCookies = await webview.getAllCookies();
-            } catch (_) {}
-            final bundle = _buildCleanYouTubeCookieBundle(
-              decoded['cookies']?.toString() ?? '',
-              jarCookies,
-            );
-            final rawSap = _sanitizeAscii(decoded['sapisid']?.toString() ?? '');
-            captured = WebViewAuthSession(
-              isSuccess: true,
-              sapisid: rawSap.isNotEmpty ? rawSap : bundle.sapisid,
-              cookieHeader: bundle.cookieHeader,
-              ytAuthUser: decoded['authUser']?.toString() ?? '0',
-              ytDisplayName: decoded['displayName']?.toString(),
-              ytAvatarUrl: decoded['avatarUrl']?.toString(),
-              ytPlaylists: _castMapList(decoded['playlists']),
-              ytLikedTracks: _castMapList(decoded['likedTracks']),
-              ytRecommendedTracks: _castMapList(decoded['recommendedTracks']),
-              ytPlaylistTracks: _castPlaylistTracksMap(
-                decoded['playlistTracks'],
-              ),
-            );
-            break;
-          }
+            if (decoded['loggedIn'] == false && targetPl.isEmpty && i >= 10) {
+              break;
+            }
+            if (decoded['done'] == true) {
+              List<dynamic> jarCookies = const [];
+              try {
+                jarCookies = await webview.getAllCookies();
+              } catch (_) {}
+              final bundle = _buildCleanYouTubeCookieBundle(
+                decoded['cookies']?.toString() ?? '',
+                jarCookies,
+              );
+              final rawSap = _sanitizeAscii(
+                decoded['sapisid']?.toString() ?? '',
+              );
+              final rawPage = _sanitizeAscii(
+                decoded['pageId']?.toString() ?? '',
+              );
+              captured = WebViewAuthSession(
+                isSuccess: true,
+                sapisid: rawSap.isNotEmpty ? rawSap : bundle.sapisid,
+                cookieHeader: bundle.cookieHeader,
+                ytAuthUser: decoded['authUser']?.toString() ?? '0',
+                ytPageId: rawPage.isNotEmpty ? rawPage : null,
+                ytDisplayName: decoded['displayName']?.toString(),
+                ytAvatarUrl: decoded['avatarUrl']?.toString(),
+                ytPlaylists: _castMapList(decoded['playlists']),
+                ytLikedTracks: _castMapList(decoded['likedTracks']),
+                ytRecommendedTracks: _castMapList(decoded['recommendedTracks']),
+                ytPlaylistTracks: _castPlaylistTracksMap(
+                  decoded['playlistTracks'],
+                ),
+              );
+              break;
+            }
         }
         webview.close();
         await Future.delayed(const Duration(milliseconds: 350));
@@ -1310,10 +1392,14 @@ class WebViewAuthBridge {
     if (window.__muxisReadYtState) return window.__muxisReadYtState();
     var href = window.location.href || '';
     var host = window.location.hostname || '';
-    var loggedIn = false;
+    let loggedIn = false;
+    let cfgAuthUser = '';
+    let cfgPageId = '';
     try {
       if (window.ytcfg && typeof window.ytcfg.get === 'function') {
         loggedIn = Boolean(window.ytcfg.get('LOGGED_IN'));
+        cfgAuthUser = String(window.ytcfg.get('SESSION_INDEX') || '');
+        cfgPageId = String(window.ytcfg.get('DELEGATED_SESSION_ID') || '');
       }
     } catch (_) {}
     if (!loggedIn && host.indexOf('music.youtube.com') !== -1 && document.body) {
@@ -1333,7 +1419,8 @@ class WebViewAuthBridge {
       url: href,
       host: host,
       loggedIn: loggedIn,
-      authUser: window.__muxisYtAuthUser || '0',
+      authUser: (cfgAuthUser && cfgAuthUser.trim()) ? cfgAuthUser.trim() : (window.__muxisYtAuthUser || '0'),
+      pageId: (cfgPageId && cfgPageId.trim()) ? cfgPageId.trim() : (window.__muxisYtPageId || ''),
       cookies: document.cookie || '',
       blocked: blocked
     });
@@ -1343,6 +1430,7 @@ class WebViewAuthBridge {
       host: window.location.hostname || '',
       loggedIn: false,
       authUser: '0',
+      pageId: '',
       cookies: '',
       blocked: false
     });
@@ -1362,6 +1450,7 @@ class WebViewAuthBridge {
                 '';
             final ytLoggedIn = stateMap?['loggedIn'] == true;
             final authUser = (stateMap?['authUser'] as String?) ?? '0';
+            final pageId = (stateMap?['pageId'] as String?) ?? '';
             final docCookieStr = (stateMap?['cookies'] as String?) ?? '';
             if (stateMap?['blocked'] == true) {
               sawGoogleBlockBanner = true;
@@ -1395,6 +1484,7 @@ class WebViewAuthBridge {
                   sapisid: sapisid,
                   cookieHeader: bundle.cookieHeader,
                   ytAuthUser: authUser,
+                  ytPageId: pageId.trim().isNotEmpty ? pageId.trim() : null,
                 );
                 lastCapturedSession = captured;
                 webview.close();

@@ -16,6 +16,7 @@ class PreferencesService {
   static const String _keyYtCookie = 'muxis_yt_cookie';
   static const String _keyYtSapisid = 'muxis_yt_sapisid';
   static const String _keyYtAuthUser = 'muxis_yt_auth_user';
+  static const String _keyYtPageId = 'muxis_yt_page_id';
   static const String _keyYtUserName = 'muxis_yt_user_name';
   static const String _keyYtUserAvatar = 'muxis_yt_user_avatar';
   static const String _keyYtPlaylistsCache = 'muxis_yt_playlists_cache';
@@ -86,6 +87,16 @@ class PreferencesService {
     final prefs = await SharedPreferences.getInstance();
     final val = prefs.getString(_keyYtAuthUser);
     return (val != null && val.isNotEmpty) ? val : '0';
+  }
+
+  Future<void> saveYtPageId(String pageId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyYtPageId, pageId);
+  }
+
+  Future<String?> getYtPageId() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyYtPageId);
   }
 
   Future<void> saveYtPlaylistsCache(String jsonStr) async {
