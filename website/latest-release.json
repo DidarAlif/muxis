@@ -1,51 +1,51 @@
 {
-  "tag_name": "v1.2.16",
-  "name": "MUXIS v1.2.16 — Prismatic Aura",
-  "published_at": "2026-11-28T21:41:17Z",
+  "tag_name": "v1.2.17",
+  "name": "MUXIS v1.2.17 — Prismatic Aura",
+  "published_at": "2026-11-28T23:17:15Z",
   "draft": false,
   "prerelease": false,
-  "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.16",
-  "body": "### What's New in MUXIS v1.2.16\n- Fixed bottom playback bar overflow at the locked `920x650` minimum desktop window size using a `3 / 5 / 4` flex layout and compact frosted glass capsules so both the Floating Mini-Player and Fullscreen Aurora Player buttons remain cleanly visible with zero right-edge clipping\n- Upgraded Aurora Now Playing aesthetics with a crossfaded blurred album-art atmospheric wash, contrast-preserving radial vignette, sheer translucent frosted glass transport dock, and balanced queue/volume pills\n- Added Audio Studio (DSP/EQ) and Floating Mini-Player quick-action shortcuts inside the fullscreen Aurora command bar, plus clickable artwork/metadata expansion on the bottom console",
+  "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.17",
+  "body": "### What's New in MUXIS v1.2.17\n- Fixed YouTube Music playlists showing `0 tracks` / \"No Playable Tracks Loaded Yet\" across InnerTube (`X-Goog-PageId` Brand Account support, unauthenticated public/unlisted fallback, HTML `initialData.push` extractor, `playlistVideoRenderer`/menu parsers, and updated `WEB_REMIX` client headers)\n- Upgraded Windows hidden WebView2 playlist hydration to capture `DELEGATED_SESSION_ID` (`ytPageId`) + `SESSION_INDEX`, extract `window.ytInitialData`, scrape rendered DOM playlist rows when needed, and hydrate public playlists cleanly\n- Prevented `Sync Library` from wiping already-hydrated playlist tracks, fixed `hydratePlaylistTracks` crashes on featured/carousel playlists, and added live track-state reconciliation plus a quick Sync Library action on empty playlist views",
   "assets": [
     {
       "name": "Muxis-Windows-x64-Setup.exe",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Windows-x64-Setup.exe",
-      "size": 13122275
+      "size": 13134956
     },
     {
       "name": "Muxis-Windows-x64.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Windows-x64.zip",
-      "size": 15547731
+      "size": 15566116
     },
     {
       "name": "Muxis-macOS-Universal.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-macOS-Universal.zip",
-      "size": 23985370
+      "size": 24014469
     },
     {
       "name": "Muxis-Linux-x64.tar.gz",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Linux-x64.tar.gz",
-      "size": 12887427
+      "size": 12902674
     },
     {
       "name": "Muxis-Android.apk",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Android.apk",
-      "size": 29907650
+      "size": 29952581
     },
     {
       "name": "Muxis-Android.aab",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Android.aab",
-      "size": 30695303
+      "size": 30740232
     },
     {
       "name": "Muxis-iOS.ipa",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-iOS.ipa",
-      "size": 13095144
+      "size": 13105652
     },
     {
       "name": "Muxis-iOS-Unsigned.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-iOS-Unsigned.zip",
-      "size": 13091496
+      "size": 13102004
     },
     {
       "name": "checksums-sha256.txt",
