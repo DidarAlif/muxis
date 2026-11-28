@@ -52,6 +52,8 @@ interface StoredCredential {
   cookie?: string;
   sapisid?: string;
   accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: number;
   clientId?: string;
   clientSecret?: string;
   oauthCode?: string;
@@ -1143,22 +1145,49 @@ async function connectSpotify(cred: StoredCredential): Promise<{
         redirect_uri: cred.redirectUri.trim(),
         code_verifier: cred.codeVerifier.trim(),
       }).toString(),
-      signal: AbortSignal.timeout(7000),
+      signal: AbortSignal.timeout(8000),
     });
-    if (!pkceRes.ok) throw new Error('Spotify OAuth PKCE code exchange failed.');
-    const pd = (await pkceRes.json()) as { access_token?: string };
+    if (!pkceRes.ok) {
+      const errText = await pkceRes.text().catch(() => '');
+      throw new Error(`Spotify OAuth code exchange failed (${pkceRes.status}). ${errText.includes('redirect_uri') ? 'Ensure Redirect URI matches https://muxis.pages.dev/app/' : ''}`.trim());
+    }
+    const pd = (await pkceRes.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
     if (!pd.access_token) throw new Error('Spotify did not return an access token.');
     token = pd.access_token;
     cred.accessToken = token;
+    if (pd.refresh_token) cred.refreshToken = pd.refresh_token;
+    if (pd.expires_in) cred.expiresAt = Date.now() + Math.max(60, pd.expires_in - 60) * 1000;
     delete cred.oauthCode;
     delete cred.codeVerifier;
     planBadge = 'Spotify OAuth';
+  } else if (cred.refreshToken && cred.clientId && (!token || (cred.expiresAt && Date.now() >= cred.expiresAt))) {
+    const refRes = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: cred.refreshToken,
+        client_id: cred.clientId.trim(),
+      }).toString(),
+      signal: AbortSignal.timeout(7000),
+    }).catch(() => null);
+    if (refRes?.ok) {
+      const rd = (await refRes.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
+      if (rd.access_token) {
+        token = rd.access_token;
+        cred.accessToken = rd.access_token;
+        if (rd.refresh_token) cred.refreshToken = rd.refresh_token;
+        if (rd.expires_in) cred.expiresAt = Date.now() + Math.max(60, rd.expires_in - 60) * 1000;
+      }
+    }
   } else if (!token && cred.clientId && cred.clientSecret) {
     token = await fetchSpotifyTokenFromClientCreds(cred.clientId, cred.clientSecret);
+    cred.accessToken = token;
+    cred.expiresAt = Date.now() + 55 * 60 * 1000;
     planBadge = 'Spotify App Bridge';
   }
   if (!token) {
-    throw new Error('Provide a public Spotify Playlist URL, Spotify Access Token, or Client ID + Client Secret.');
+    throw new Error('Provide Spotify Client ID (for Login Redirect), Client ID + Secret, Access Token, or use Spotify Bridge.');
   }
 
   const spHeaders = { Authorization: `Bearer ${token}` };
@@ -1463,13 +1492,14 @@ export async function handlePlatformLinksRoute(
       await db
         .prepare(
           `UPDATE streaming_connections
-           SET display_name = ?, avatar_url = ?, plan_badge = ?, playlists_json = ?, liked_tracks_json = ?, recommended_tracks_json = ?, updated_at = ?
+           SET display_name = ?, avatar_url = ?, plan_badge = ?, credential_json = ?, playlists_json = ?, liked_tracks_json = ?, recommended_tracks_json = ?, updated_at = ?
            WHERE user_id = ? AND platform = ?`
         )
         .bind(
           result.displayName,
           result.avatarUrl,
           result.planBadge,
+          JSON.stringify(cred),
           JSON.stringify(result.playlists),
           JSON.stringify(result.likedTracks),
           JSON.stringify(result.recommendedTracks),
@@ -1699,6 +1729,81 @@ export async function handlePlatformLinksRoute(
     } catch (e: unknown) {
       return err(e instanceof Error ? e.message : 'Failed to import playlist URL.', 400);
     }
+  }
+
+  // 7. GET authenticated Spotify search (uses connected OAuth/App token first, falls back cleanly to Audio Bridge)
+  if (path === '/api/stream/links/search' && request.method === 'GET') {
+    const q = (url.searchParams.get('q') ?? '').trim();
+    if (!q) return json({ tracks: [] }, 200);
+    const spRow = await db
+      .prepare("SELECT * FROM streaming_connections WHERE user_id = ? AND platform = 'spotify' AND is_connected = 1")
+      .bind(userId)
+      .first<ConnectionRow>();
+    const cred = spRow ? safeJsonParse<StoredCredential | null>(spRow.credential_json, null) : null;
+    if (cred && cred.accessToken) {
+      let token = cred.accessToken;
+      if (cred.refreshToken && cred.clientId && cred.expiresAt && Date.now() >= cred.expiresAt) {
+        const refRes = await fetch('https://accounts.spotify.com/api/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'refresh_token',
+            refresh_token: cred.refreshToken,
+            client_id: cred.clientId.trim(),
+          }).toString(),
+          signal: AbortSignal.timeout(7000),
+        }).catch(() => null);
+        if (refRes?.ok) {
+          const rd = (await refRes.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
+          if (rd.access_token) {
+            token = rd.access_token;
+            cred.accessToken = token;
+            if (rd.refresh_token) cred.refreshToken = rd.refresh_token;
+            if (rd.expires_in) cred.expiresAt = Date.now() + Math.max(60, rd.expires_in - 60) * 1000;
+            await db
+              .prepare("UPDATE streaming_connections SET credential_json = ?, updated_at = ? WHERE user_id = ? AND platform = 'spotify'")
+              .bind(JSON.stringify(cred), new Date().toISOString(), userId)
+              .run();
+          }
+        }
+      }
+      const spRes = await fetch(
+        `https://api.spotify.com/v1/search?q=${encodeURIComponent(q)}&type=track&limit=20`,
+        { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(7000) }
+      ).catch(() => null);
+      if (spRes?.ok) {
+        const sd = (await spRes.json()) as { tracks?: { items?: unknown[] } };
+        const spTracks = (sd.tracks?.items ?? []).map(mapSpotifyTrackObj).filter((t): t is StreamTrackDTO => Boolean(t));
+        if (spTracks.length) return json({ tracks: spTracks }, 200);
+      }
+    }
+    const [audRes, scTracks] = await Promise.all([
+      fetch(`https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=MUXIS&limit=10`, {
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => null),
+      searchSoundCloudTracks(q),
+    ]);
+    const tracks: StreamTrackDTO[] = [...scTracks];
+    if (audRes?.ok) {
+      const ad = (await audRes.json()) as {
+        data?: Array<{ id?: string; title?: string; duration?: number; user?: { name?: string }; artwork?: { '480x480'?: string } }>;
+      };
+      for (const x of ad.data ?? []) {
+        if (!x.id || !x.title) continue;
+        tracks.unshift({
+          id: `aud-${x.id}`,
+          title: x.title,
+          artist: x.user?.name || 'Audius',
+          album: 'Spotify Audio Bridge',
+          durationSec: Number(x.duration || 180),
+          artworkUrl: x.artwork?.['480x480'] || null,
+          source: 'audius',
+          audioFormat: 'Audio Bridge 320kbps',
+          streamUrl: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(x.id)}/stream?app_name=MUXIS`,
+        });
+      }
+    }
+    return json({ tracks: tracks.slice(0, 20) }, 200);
   }
 
   return err('Unsupported streaming link route.', 404);

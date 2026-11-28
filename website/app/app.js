@@ -1489,11 +1489,13 @@
     try {
       const qs = new URLSearchParams(window.location.search);
       const code = qs.get('code');
+      const oauthErr = qs.get('error');
       const state = qs.get('state') || '';
-      if (code && (state.startsWith('sp_pkce_') || state.startsWith('sc_pkce_'))) {
-        sessionStorage.setItem('muxis_oauth_return_platform', state.startsWith('sp_pkce_') ? 'spotify' : 'soundcloud');
-        sessionStorage.setItem('muxis_oauth_return_code', code);
-        qs.delete('code'); qs.delete('state');
+      if ((code || oauthErr) && (state.startsWith('sp_pkce_') || state.startsWith('sc_pkce_'))) {
+        localStorage.setItem('muxis_oauth_return_platform', state.startsWith('sp_pkce_') ? 'spotify' : 'soundcloud');
+        if (code) localStorage.setItem('muxis_oauth_return_code', code);
+        if (oauthErr) localStorage.setItem('muxis_oauth_return_err', oauthErr);
+        qs.delete('code'); qs.delete('error'); qs.delete('state');
         const cleanQs = qs.toString();
         window.history.replaceState({}, '', `${window.location.pathname}${cleanQs ? '?' + cleanQs : ''}${window.location.hash}`);
       }
@@ -1501,29 +1503,46 @@
   }
 
   async function completePendingOAuth() {
-    const plat = sessionStorage.getItem('muxis_oauth_return_platform');
-    const code = sessionStorage.getItem('muxis_oauth_return_code');
-    const verifier = sessionStorage.getItem('muxis_pkce_verifier');
-    const clientId = sessionStorage.getItem('muxis_pkce_cid');
-    const redirectUri = sessionStorage.getItem('muxis_pkce_redir');
-    if (!plat || !code || !verifier || !clientId || !authToken) return;
-    sessionStorage.removeItem('muxis_oauth_return_platform');
-    sessionStorage.removeItem('muxis_oauth_return_code');
-    sessionStorage.removeItem('muxis_pkce_verifier');
-    sessionStorage.removeItem('muxis_pkce_cid');
-    sessionStorage.removeItem('muxis_pkce_redir');
+    const plat = localStorage.getItem('muxis_oauth_return_platform');
+    const code = localStorage.getItem('muxis_oauth_return_code');
+    const oauthErr = localStorage.getItem('muxis_oauth_return_err');
+    const verifier = localStorage.getItem('muxis_pkce_verifier');
+    const clientId = localStorage.getItem('muxis_pkce_cid');
+    const redirectUri = localStorage.getItem('muxis_pkce_redir');
+    if (!plat || !authToken) return;
+    localStorage.removeItem('muxis_oauth_return_platform');
+    localStorage.removeItem('muxis_oauth_return_code');
+    localStorage.removeItem('muxis_oauth_return_err');
+    localStorage.removeItem('muxis_pkce_verifier');
+    localStorage.removeItem('muxis_pkce_cid');
+    localStorage.removeItem('muxis_pkce_redir');
+
+    if (oauthErr) {
+      showToast(`${PLATFORM_META[plat]?.name || plat} sign-in cancelled (${oauthErr}).`);
+      return;
+    }
+    if (!code || !verifier || !clientId) return;
+
+    showToast(`Completing ${PLATFORM_META[plat].name} sign-in...`);
     try {
       const res = await fetch(`${WORKER_URL}/api/stream/links/connect`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' },
         body: JSON.stringify({ platform: plat, mode: 'oauth_pkce', clientId, oauthCode: code, codeVerifier: verifier, redirectUri })
       });
-      if (res.ok) {
-        const d = await res.json();
-        if (d.connection) platformLinks[plat] = d.connection;
-        showToast(`${PLATFORM_META[plat].name} OAuth connected!`);
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.connection) {
+        platformLinks[plat] = d.connection;
+        saveJson('muxis_pwa_platform_links', platformLinks);
+        renderStreamingPlatformUI();
+        openPlatformHub(plat);
+        showToast(`${PLATFORM_META[plat].name} signed in cleanly!`);
+      } else {
+        showToast(d.error || `${PLATFORM_META[plat].name} sign-in failed.`);
       }
-    } catch (_) {}
+    } catch (_) {
+      showToast('Network error finishing sign-in.');
+    }
   }
 
   async function loadPlatformLinks() {
@@ -1837,12 +1856,16 @@
     if (!q) { platformSearchResults = null; renderPlatformHub(); return; }
     showToast(`Searching ${PLATFORM_META[key].name}...`);
     try {
+      const useAuthSearch = key === 'spotify' && authToken;
       const ep = key === 'soundcloud'
         ? `${WORKER_URL}/api/stream/soundcloud/search?q=${encodeURIComponent(q)}`
-        : key === 'spotify'
-          ? `${WORKER_URL}/api/stream/spotify/bridge?q=${encodeURIComponent(q)}`
-          : `${WORKER_URL}/api/stream/yt/search?q=${encodeURIComponent(q)}`;
-      const res = await fetch(ep);
+        : useAuthSearch
+          ? `${WORKER_URL}/api/stream/links/search?platform=spotify&q=${encodeURIComponent(q)}`
+          : key === 'spotify'
+            ? `${WORKER_URL}/api/stream/spotify/bridge?q=${encodeURIComponent(q)}`
+            : `${WORKER_URL}/api/stream/yt/search?q=${encodeURIComponent(q)}`;
+      const hdrs = useAuthSearch ? { Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' } : {};
+      const res = await fetch(ep, { headers: hdrs });
       if (res.ok) {
         const d = await res.json();
         platformSearchResults = d.tracks || [];
@@ -1853,7 +1876,7 @@
 
   function openPlatformConnectModal(key) {
     activeConnectPlatform = key;
-    activeConnectMode = key === 'youtube' ? 'oauth_google' : (key === 'spotify' ? 'bridge' : 'profile_url');
+    activeConnectMode = key === 'youtube' ? 'oauth_google' : (key === 'spotify' ? (oauthConfig.spotifyClientId ? 'credentials' : 'bridge') : 'profile_url');
     const sheet = document.getElementById('platform-connect-backdrop');
     const m = PLATFORM_META[key];
     const icon = document.getElementById('pc-badge-icon');
@@ -1880,7 +1903,7 @@
       ? [{ id: 'profile_url', label: 'Profile / Handle' }, { id: 'oauth_token', label: 'Sign In / Token' }]
       : key === 'youtube'
         ? [{ id: 'oauth_google', label: 'Google Sign-In' }, { id: 'profile_url', label: 'Playlist / Channel' }, { id: 'cookie', label: 'Cookie' }]
-        : [{ id: 'bridge', label: 'Spotify Bridge' }, { id: 'profile_url', label: 'Playlist / Profile' }, { id: 'credentials', label: 'OAuth / Key' }];
+        : [{ id: 'bridge', label: 'Instant Bridge' }, { id: 'credentials', label: 'Spotify Login / Key' }, { id: 'profile_url', label: 'Playlist Link' }];
 
     if (!modes.some((x) => x.id === activeConnectMode)) activeConnectMode = modes[0].id;
     tabsWrap.style.gridTemplateColumns = `repeat(${modes.length}, 1fr)`;
@@ -1928,9 +1951,17 @@
       helper.textContent = 'Paste any public Spotify Profile (open.spotify.com/user/...), Playlist, Album, Artist, or Track link copied from Spotify.';
       fields.innerHTML = `<input id="pc-url-input" class="auth-input" type="url" placeholder="https://open.spotify.com/playlist/... or /user/..."><div style="text-align:right;margin-bottom:6px;"><a href="https://open.spotify.com/" target="_blank" rel="noopener" class="link-action" style="font-size:11.5px;">Open Spotify to Copy Link &#8599;</a></div>`;
     } else {
-      helper.textContent = 'Use a Spotify Access Token, Client ID + Secret, or enter your Spotify Client ID for OAuth PKCE (redirect URI: muxis.pages.dev/app/).';
-      fields.innerHTML = `<input id="pc-cid-input" class="auth-input" type="text" placeholder="Spotify Client ID (from developer.spotify.com)" value="${oauthConfig.spotifyClientId || ''}"><input id="pc-csec-input" class="auth-input" type="password" placeholder="Spotify Client Secret (optional)"><input id="pc-token-input" class="auth-input" type="password" placeholder="Or paste Spotify Access Token (optional)">`;
-      oauthBtn.textContent = 'Sign In with Spotify OAuth';
+      const redirUri = window.location.href.split('?')[0].split('#')[0];
+      const hasDefaultCid = Boolean(oauthConfig.spotifyClientId);
+      helper.textContent = hasDefaultCid
+        ? 'Tap Continue on Spotify Login Page below to sign into your personal Spotify account cleanly, or paste Client Secret / Access Token.'
+        : 'Redirect directly to Spotify Login (accounts.spotify.com) with your Client ID, or connect using Client ID + Secret / Access Token.';
+      fields.innerHTML = `<input id="pc-cid-input" class="auth-input" type="text" placeholder="Spotify Client ID (from developer.spotify.com)" value="${oauthConfig.spotifyClientId || ''}"><input id="pc-csec-input" class="auth-input" type="password" placeholder="Spotify Client Secret (optional if using Login Redirect)"><input id="pc-token-input" class="auth-input" type="password" placeholder="Or paste Spotify Access Token (optional)"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;"><button id="pc-copy-redir-btn" type="button" class="link-action" style="font-size:11px;">Copy Redirect URI</button><a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" class="link-action" style="font-size:11px;">Spotify Developer Dashboard &#8599;</a></div>`;
+      fields.querySelector('#pc-copy-redir-btn').addEventListener('click', () => {
+        navigator.clipboard?.writeText(redirUri).catch(() => {});
+        showToast(`Copied: ${redirUri}`);
+      });
+      oauthBtn.textContent = 'Continue on Spotify Login Page';
       oauthBtn.style.display = 'inline-flex';
     }
   }
@@ -2072,16 +2103,17 @@
     const challenge = btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const redirectUri = window.location.href.split('?')[0].split('#')[0];
     const state = `${statePrefix}${Math.random().toString(36).slice(2, 12)}`;
-    sessionStorage.setItem('muxis_pkce_verifier', verifier);
-    sessionStorage.setItem('muxis_pkce_cid', cid);
-    sessionStorage.setItem('muxis_pkce_redir', redirectUri);
     const u = new URL(authEndpoint);
+    localStorage.setItem('muxis_pkce_verifier', verifier);
+    localStorage.setItem('muxis_pkce_cid', cid);
+    localStorage.setItem('muxis_pkce_redir', redirectUri);
     u.searchParams.set('client_id', cid);
     u.searchParams.set('response_type', 'code');
     u.searchParams.set('redirect_uri', redirectUri);
     u.searchParams.set('code_challenge_method', 'S256');
     u.searchParams.set('code_challenge', challenge);
     u.searchParams.set('state', state);
+    if (authEndpoint.includes('accounts.spotify.com')) u.searchParams.set('show_dialog', 'true');
     if (scopeStr) u.searchParams.set('scope', scopeStr);
     window.location.href = u.toString();
   }
