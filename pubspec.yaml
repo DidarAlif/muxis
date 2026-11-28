@@ -47,6 +47,7 @@ dependencies:
   package_info_plus: ^8.3.0
   open_filex: ^5.0.0
   window_manager: ^0.3.7
+  flutter_acrylic: ^1.1.4
   file_picker: ^8.1.2
   desktop_drop: ^0.4.4
   url_launcher: ^6.3.0

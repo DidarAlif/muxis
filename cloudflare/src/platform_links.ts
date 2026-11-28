@@ -4,7 +4,17 @@
  * per MUXIS Cloud user inside Cloudflare D1 and proxies SoundCloud/Spotify streams.
  */
 
-import { CloudEnv, UserRow, isApprovalRequired, serializeUser, verifyJwt } from './cloud_auth';
+import {
+  CloudEnv,
+  UserRow,
+  base64UrlEncode,
+  constantTimeEqual,
+  htmlPage,
+  isApprovalRequired,
+  serializeUser,
+  sha256Hex,
+  verifyJwt,
+} from './cloud_auth';
 import { StreamTrackDTO, extractResponsiveItems } from './stream_api';
 
 export type StreamingPlatform = 'youtube' | 'spotify' | 'soundcloud';
@@ -1135,21 +1145,29 @@ async function connectSpotify(cred: StoredCredential): Promise<{
   let likedTracks: StreamTrackDTO[] = [];
 
   if (!token && cred.clientId && cred.oauthCode && cred.codeVerifier && cred.redirectUri) {
+    const tokenParams = new URLSearchParams({
+      client_id: cred.clientId.trim(),
+      grant_type: 'authorization_code',
+      code: cred.oauthCode.trim(),
+      redirect_uri: cred.redirectUri.trim(),
+      code_verifier: cred.codeVerifier.trim(),
+    });
+    if (cred.clientSecret) {
+      tokenParams.set('client_secret', cred.clientSecret.trim());
+    }
     const pkceRes = await fetch('https://accounts.spotify.com/api/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: cred.clientId.trim(),
-        grant_type: 'authorization_code',
-        code: cred.oauthCode.trim(),
-        redirect_uri: cred.redirectUri.trim(),
-        code_verifier: cred.codeVerifier.trim(),
-      }).toString(),
+      body: tokenParams.toString(),
       signal: AbortSignal.timeout(8000),
     });
     if (!pkceRes.ok) {
       const errText = await pkceRes.text().catch(() => '');
-      throw new Error(`Spotify OAuth code exchange failed (${pkceRes.status}). ${errText.includes('redirect_uri') ? 'Ensure Redirect URI matches https://muxis.pages.dev/app/' : ''}`.trim());
+      throw new Error(
+        `Spotify OAuth code exchange failed (${pkceRes.status}). ${
+          errText.includes('redirect_uri') ? `Ensure Redirect URI matches ${cred.redirectUri.trim()}` : ''
+        }`.trim()
+      );
     }
     const pd = (await pkceRes.json()) as { access_token?: string; refresh_token?: string; expires_in?: number };
     if (!pd.access_token) throw new Error('Spotify did not return an access token.');
@@ -1297,6 +1315,112 @@ function rowToHub(row: ConnectionRow): PlatformHubResponse {
   };
 }
 
+function sanitizeAppRedirectUrl(raw?: string | null): string {
+  const fallback = 'https://muxis.pages.dev/app/';
+  if (!raw || typeof raw !== 'string') return fallback;
+  try {
+    const u = new URL(raw.trim());
+    if (
+      u.origin === 'https://muxis.pages.dev' ||
+      u.hostname.endsWith('.muxis.pages.dev') ||
+      u.hostname === 'localhost' ||
+      u.hostname === '127.0.0.1'
+    ) {
+      return `${u.origin}${u.pathname}`;
+    }
+  } catch {}
+  return fallback;
+}
+
+function normalizeSyncedTrack(raw: unknown): StreamTrackDTO | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = String(r.id ?? '').trim();
+  const title = String(r.title ?? '').trim();
+  if (!id || !title) return null;
+  return {
+    id,
+    title,
+    artist: String(r.artist ?? 'Spotify Artist').trim() || 'Spotify Artist',
+    album: String(r.album ?? 'Spotify').trim() || 'Spotify',
+    durationSec: Math.max(0, Number(r.durationSec ?? 0) || 0),
+    artworkUrl: typeof r.artworkUrl === 'string' && r.artworkUrl.startsWith('http') ? r.artworkUrl : null,
+    source: 'spotify',
+    audioFormat: String(r.audioFormat ?? 'Spotify Hi-Fi Bridge (320kbps)'),
+  };
+}
+
+function normalizeSyncedPlaylist(raw: unknown): PlatformPlaylistDTO | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = String(r.id ?? '').trim();
+  const title = String(r.title ?? '').trim();
+  if (!id || !title) return null;
+  const tracks = Array.isArray(r.tracks)
+    ? r.tracks.slice(0, 40).map(normalizeSyncedTrack).filter((t): t is StreamTrackDTO => Boolean(t))
+    : [];
+  return {
+    id,
+    title,
+    description: String(r.description ?? 'Spotify Playlist'),
+    artworkUrl: typeof r.artworkUrl === 'string' && r.artworkUrl.startsWith('http') ? r.artworkUrl : null,
+    trackCount: Math.max(tracks.length, Number(r.trackCount ?? 0) || 0),
+    tracks,
+  };
+}
+
+async function upsertSpotifyConnectionRow(
+  db: D1Database,
+  userId: string,
+  cred: StoredCredential,
+  result: {
+    displayName: string;
+    avatarUrl: string | null;
+    planBadge: string;
+    playlists: PlatformPlaylistDTO[];
+    likedTracks: StreamTrackDTO[];
+    recommendedTracks: StreamTrackDTO[];
+  }
+): Promise<PlatformHubResponse> {
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO streaming_connections
+         (id, user_id, platform, is_connected, display_name, avatar_url, plan_badge, credential_json, playlists_json, liked_tracks_json, recommended_tracks_json, updated_at)
+       VALUES (?, ?, 'spotify', 1, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, platform) DO UPDATE SET
+         is_connected = 1,
+         display_name = excluded.display_name,
+         avatar_url = excluded.avatar_url,
+         plan_badge = excluded.plan_badge,
+         credential_json = excluded.credential_json,
+         playlists_json = excluded.playlists_json,
+         liked_tracks_json = excluded.liked_tracks_json,
+         recommended_tracks_json = excluded.recommended_tracks_json,
+         updated_at = excluded.updated_at`
+    )
+    .bind(
+      crypto.randomUUID(),
+      userId,
+      result.displayName,
+      result.avatarUrl,
+      result.planBadge,
+      JSON.stringify(cred),
+      JSON.stringify(result.playlists),
+      JSON.stringify(result.likedTracks),
+      JSON.stringify(result.recommendedTracks),
+      now
+    )
+    .run();
+
+  const saved = await db
+    .prepare("SELECT * FROM streaming_connections WHERE user_id = ? AND platform = 'spotify'")
+    .bind(userId)
+    .first<ConnectionRow>();
+
+  return saved ? rowToHub(saved) : emptyHub('spotify');
+}
+
 export async function handlePlatformLinksRoute(
   request: Request,
   env: CloudEnv,
@@ -1306,7 +1430,7 @@ export async function handlePlatformLinksRoute(
   const url = new URL(request.url);
   const path = url.pathname;
 
-  if (!path.startsWith('/api/stream/links')) {
+  if (!path.startsWith('/api/stream/links') && !path.startsWith('/api/auth/spotify/')) {
     return null;
   }
 
@@ -1314,6 +1438,106 @@ export async function handlePlatformLinksRoute(
   const jwtSecret = env.MUXIS_JWT_SECRET;
   if (!db || !jwtSecret) {
     return err('Cloudflare D1 database or JWT secret not configured.', 503);
+  }
+
+  // 0. Public GET Spotify OAuth Callback (Spotify redirects popup or tab here directly)
+  if (path === '/api/auth/spotify/callback' && request.method === 'GET') {
+    const state = (url.searchParams.get('state') ?? '').trim();
+    const code = (url.searchParams.get('code') ?? '').trim();
+    const oauthErr = (url.searchParams.get('error') ?? '').trim();
+
+    if (!state) {
+      return htmlPage('MUXIS Spotify Error', 'Missing OAuth State', 'Return to MUXIS PWA and tap Sign In with Spotify again.', '#EF4444');
+    }
+
+    const row = await db
+      .prepare('SELECT * FROM oauth_states WHERE state = ?')
+      .bind(state)
+      .first<{
+        state: string;
+        code_verifier: string;
+        app_redirect: string | null;
+        status: string;
+        expires_at: string;
+      }>();
+
+    if (!row || row.status !== 'pending' || new Date(row.expires_at).getTime() < Date.now()) {
+      return htmlPage('MUXIS Spotify Expired', 'Session Timed Out', 'This Spotify login session expired. Return to MUXIS PWA and try again.', '#EF4444');
+    }
+
+    const meta = safeJsonParse<{ userId?: string; clientId?: string; appRedirect?: string }>(row.app_redirect, {});
+    const safeReturnBase = sanitizeAppRedirectUrl(meta.appRedirect);
+    const makeReturnScript = (statusVal: string) => {
+      const returnUrl = `${safeReturnBase}?sp_oauth=${encodeURIComponent(statusVal)}&state=${encodeURIComponent(state)}`;
+      return `<script>(function(){
+        var payload = { type: 'muxis_spotify_oauth', status: ${JSON.stringify(statusVal)}, state: ${JSON.stringify(state)} };
+        try { if (window.opener && !window.opener.closed) window.opener.postMessage(payload, '*'); } catch (_) {}
+        if (window.opener) {
+          setTimeout(function(){ try { window.close(); } catch (_) {} }, 550);
+        } else {
+          setTimeout(function(){ window.location.replace(${JSON.stringify(returnUrl)}); }, 550);
+        }
+      })();</script>`;
+    };
+
+    if (oauthErr || !code || !meta.userId || !meta.clientId) {
+      await db
+        .prepare(`UPDATE oauth_states SET status = 'error', error_message = ? WHERE state = ?`)
+        .bind(oauthErr || 'Spotify login was cancelled.', state)
+        .run();
+      return htmlPage(
+        'Spotify Sign-In Cancelled',
+        'Sign-In Cancelled',
+        'Spotify authorization was not completed. Returning to MUXIS PWA...',
+        '#EF4444',
+        makeReturnScript('error')
+      );
+    }
+
+    try {
+      const callbackUrl = `${url.origin}/api/auth/spotify/callback`;
+      const serverClientSecret =
+        env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET && meta.clientId === env.SPOTIFY_CLIENT_ID
+          ? env.SPOTIFY_CLIENT_SECRET
+          : undefined;
+
+      const cred: StoredCredential = {
+        mode: 'oauth_pkce',
+        clientId: meta.clientId,
+        ...(serverClientSecret ? { clientSecret: serverClientSecret } : {}),
+        oauthCode: code,
+        codeVerifier: row.code_verifier,
+        redirectUri: callbackUrl,
+      };
+      const result = await connectSpotify(cred);
+      const hub = await upsertSpotifyConnectionRow(db, meta.userId, cred, result);
+
+      await db
+        .prepare(`UPDATE oauth_states SET status = 'complete', result_user_json = ? WHERE state = ?`)
+        .bind(JSON.stringify(hub), state)
+        .run();
+
+      return htmlPage(
+        'Spotify Connected — MUXIS',
+        'Signed In with Spotify!',
+        `Connected <strong>${(hub.displayName || 'Spotify Account').replace(/</g, '&lt;')}</strong> with ${hub.playlists.length} playlists and ${hub.likedTracks.length} tracks. Returning to MUXIS...`,
+        '#1DB954',
+        makeReturnScript('complete')
+      );
+    } catch (e: unknown) {
+      const errMsg = e instanceof Error ? e.message : 'Spotify token exchange failed.';
+      await db
+        .prepare(`UPDATE oauth_states SET status = 'error', error_message = ? WHERE state = ?`)
+        .bind(errMsg, state)
+        .run();
+      return htmlPage(
+        'Spotify Sign-In Failed',
+        'Could Not Connect Spotify',
+        errMsg.replace(/</g, '&lt;'),
+        '#EF4444',
+        makeReturnScript('error')
+      );
+    }
   }
 
   const authHeader = request.headers.get('Authorization') ?? '';
@@ -1336,6 +1560,121 @@ export async function handlePlatformLinksRoute(
     }
   }
 
+  // 0b. POST Start Spotify Popup/Redirect OAuth Session
+  if (path === '/api/auth/spotify/start' && request.method === 'POST') {
+    let body: { clientId?: string; poll_secret?: string; app_redirect?: string };
+    try {
+      body = await request.json();
+    } catch {
+      return err('Invalid JSON request body.', 400);
+    }
+    const pollSecret = (body.poll_secret ?? '').trim();
+    if (pollSecret.length < 16) return err('Missing poll_secret.', 400);
+
+    const flagsRes = await db
+      .prepare(`SELECT value FROM app_config_flags WHERE key = 'spotify_client_id'`)
+      .first<{ value: string }>();
+    const clientId = (body.clientId ?? '').trim() || (flagsRes?.value ?? '').trim() || (env.SPOTIFY_CLIENT_ID ?? '').trim();
+    if (!clientId) {
+      return err(
+        'Spotify Client ID is not configured yet. Paste it once in Admin (/admin/) or in Spotify Sign-In settings.',
+        400
+      );
+    }
+
+    const enc = new TextEncoder();
+    const state = `sp_oauth_${base64UrlEncode(crypto.getRandomValues(new Uint8Array(18)))}`;
+    const codeVerifier = base64UrlEncode(crypto.getRandomValues(new Uint8Array(48)));
+    const challengeDigest = await crypto.subtle.digest('SHA-256', enc.encode(codeVerifier));
+    const codeChallenge = base64UrlEncode(new Uint8Array(challengeDigest));
+    const pollSecretHash = await sha256Hex(pollSecret);
+    const safeAppRedirect = sanitizeAppRedirectUrl(body.app_redirect);
+    const now = new Date();
+    const expires = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+
+    await db
+      .prepare(
+        `INSERT INTO oauth_states (state, poll_secret_hash, code_verifier, app_redirect, status, expires_at, created_at)
+         VALUES (?, ?, ?, ?, 'pending', ?, ?)`
+      )
+      .bind(
+        state,
+        pollSecretHash,
+        codeVerifier,
+        JSON.stringify({ userId, clientId, appRedirect: safeAppRedirect }),
+        expires,
+        now.toISOString()
+      )
+      .run();
+
+    const callbackUrl = `${url.origin}/api/auth/spotify/callback`;
+    const authUrl = new URL('https://accounts.spotify.com/authorize');
+    authUrl.searchParams.set('client_id', clientId);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('redirect_uri', callbackUrl);
+    authUrl.searchParams.set('code_challenge_method', 'S256');
+    authUrl.searchParams.set('code_challenge', codeChallenge);
+    authUrl.searchParams.set('state', state);
+    authUrl.searchParams.set('show_dialog', 'true');
+    authUrl.searchParams.set(
+      'scope',
+      'user-read-private user-read-email playlist-read-private playlist-read-collaborative user-library-read user-top-read'
+    );
+
+    return json({ auth_url: authUrl.toString(), state, callback_url: callbackUrl }, 200);
+  }
+
+  // 0c. POST Poll Spotify Popup/Redirect OAuth Session Completion
+  if (path === '/api/auth/spotify/poll' && request.method === 'POST') {
+    let body: { state?: string; poll_secret?: string };
+    try {
+      body = await request.json();
+    } catch {
+      return err('Invalid JSON request body.', 400);
+    }
+    const state = (body.state ?? '').trim();
+    const pollSecret = (body.poll_secret ?? '').trim();
+    if (!state || pollSecret.length < 16) return err('Missing state or poll_secret.', 400);
+
+    const row = await db
+      .prepare('SELECT * FROM oauth_states WHERE state = ?')
+      .bind(state)
+      .first<{
+        poll_secret_hash: string;
+        app_redirect: string | null;
+        status: string;
+        result_user_json: string | null;
+        error_message: string | null;
+        expires_at: string;
+      }>();
+
+    if (!row) return err('Invalid or already claimed OAuth state.', 404);
+    const meta = safeJsonParse<{ userId?: string }>(row.app_redirect, {});
+    if (meta.userId && meta.userId !== userId) return err('OAuth ticket belongs to a different user.', 403);
+
+    const enc = new TextEncoder();
+    const providedHash = await sha256Hex(pollSecret);
+    if (!constantTimeEqual(enc.encode(providedHash), enc.encode(row.poll_secret_hash))) {
+      return err('Unauthorized OAuth poll secret.', 403);
+    }
+
+    if (row.status === 'pending') {
+      if (new Date(row.expires_at).getTime() < Date.now()) {
+        await db.prepare('DELETE FROM oauth_states WHERE state = ?').bind(state).run();
+        return json({ status: 'expired' }, 200);
+      }
+      return json({ status: 'pending' }, 200);
+    }
+
+    await db.prepare('DELETE FROM oauth_states WHERE state = ?').bind(state).run();
+    if (row.status === 'error') {
+      return json({ status: 'error', error: row.error_message ?? 'Spotify login failed.' }, 200);
+    }
+
+    const connection = row.result_user_json ? safeJsonParse<PlatformHubResponse | null>(row.result_user_json, null) : null;
+    return json({ status: 'complete', connection }, 200);
+  }
+
   // 1a. GET public/admin-configured OAuth Client IDs (non-secret PKCE IDs)
   if (path === '/api/stream/links/oauth-config' && request.method === 'GET') {
     const flagsRes = await db
@@ -1345,7 +1684,7 @@ export async function handlePlatformLinksRoute(
     for (const r of flagsRes.results ?? []) map[r.key] = r.value;
     return json(
       {
-        spotifyClientId: map.spotify_client_id || '',
+        spotifyClientId: map.spotify_client_id || env.SPOTIFY_CLIENT_ID || '',
         soundcloudClientId: map.soundcloud_client_id || '',
       },
       200
@@ -1384,6 +1723,12 @@ export async function handlePlatformLinksRoute(
       oauthCode?: string;
       codeVerifier?: string;
       redirectUri?: string;
+      displayName?: string;
+      avatarUrl?: string | null;
+      planBadge?: string;
+      playlists?: unknown[];
+      likedTracks?: unknown[];
+      recommendedTracks?: unknown[];
     };
     try {
       body = await request.json();
@@ -1410,6 +1755,32 @@ export async function handlePlatformLinksRoute(
     };
 
     try {
+      if (platform === 'spotify' && cred.mode === 'desktop_sync') {
+        const playlists = Array.isArray(body.playlists)
+          ? body.playlists.slice(0, 40).map(normalizeSyncedPlaylist).filter((p): p is PlatformPlaylistDTO => Boolean(p))
+          : [];
+        const likedTracks = Array.isArray(body.likedTracks)
+          ? body.likedTracks.slice(0, 60).map(normalizeSyncedTrack).filter((t): t is StreamTrackDTO => Boolean(t))
+          : [];
+        const recommendedTracks = Array.isArray(body.recommendedTracks)
+          ? body.recommendedTracks.slice(0, 30).map(normalizeSyncedTrack).filter((t): t is StreamTrackDTO => Boolean(t))
+          : [];
+        const syncedResult = {
+          displayName: (body.displayName ?? '').trim() || 'Spotify Account',
+          avatarUrl: typeof body.avatarUrl === 'string' && body.avatarUrl.startsWith('http') ? body.avatarUrl : null,
+          planBadge: (body.planBadge ?? '').trim() || 'SPOTIFY DESKTOP SYNC',
+          playlists,
+          likedTracks,
+          recommendedTracks: recommendedTracks.length
+            ? recommendedTracks
+            : playlists[0]?.tracks?.length
+              ? playlists[0].tracks.slice(0, 18)
+              : likedTracks.slice(0, 18),
+        };
+        const savedHub = await upsertSpotifyConnectionRow(db, userId, cred, syncedResult);
+        return json({ ok: true, connection: savedHub }, 200);
+      }
+
       const result =
         platform === 'soundcloud'
           ? await connectSoundCloud(cred)

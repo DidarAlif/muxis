@@ -14,6 +14,7 @@ import 'mobile_top_bar.dart';
 
 import '../../app/theme/muxis_colors.dart';
 import '../../core/audio/audio_playback_service.dart';
+import '../../core/platform/desktop_window_fx.dart';
 import '../../core/storage/preferences_service.dart';
 import '../../core/updates/app_update_service.dart';
 import '../../shared/models/track.dart';
@@ -116,36 +117,21 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell>
         _isMiniPlayerMode = true;
       });
 
-      await windowManager.setTitleBarStyle(
-        TitleBarStyle.hidden,
-        windowButtonVisibility: false,
-      );
-      await windowManager.setMinimumSize(const Size(360, 128));
-      await windowManager.setSize(const Size(396, 144));
-      await windowManager.setResizable(false);
-      await windowManager.setAlwaysOnTop(true);
-      await windowManager.setAlignment(Alignment.bottomRight);
+      await DesktopWindowFx.enterMiniPlayer();
     } catch (_) {}
   }
 
   Future<void> _exitMiniPlayerMode() async {
     if (!_isDesktopOS || !mounted) return;
     try {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
       setState(() => _isMiniPlayerMode = false);
-      await windowManager.setAlwaysOnTop(false);
-      await windowManager.setResizable(true);
-      await windowManager.setMinimumSize(const Size(420, 600));
-      await windowManager.setTitleBarStyle(
-        TitleBarStyle.normal,
-        windowButtonVisibility: true,
+      await DesktopWindowFx.exitMiniPlayer(
+        savedSize: _savedWindowSize,
+        savedPos: _savedWindowPos,
+        restoreBackground: MuxisColors.background(isDark),
+        isDark: isDark,
       );
-      await windowManager.setSize(_savedWindowSize);
-      if (_savedWindowPos != null) {
-        await windowManager.setPosition(_savedWindowPos!);
-      } else {
-        await windowManager.center();
-      }
-      await windowManager.focus();
     } catch (_) {}
   }
 
@@ -289,7 +275,7 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell>
       return Scaffold(
         backgroundColor: Colors.transparent,
         body: Padding(
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.all(8),
           child: MuxisMiniPlayer(
             onExpandFull: _exitMiniPlayerMode,
             onMinimizeToTaskbar: _minimizeMiniPlayerToTaskbar,

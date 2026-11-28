@@ -90,10 +90,11 @@ jobs:
         run: |
           Copy-Item assets/brand/app_icon.ico windows/runner/resources/app_icon.ico -Force
 
-      - name: Inject macOS Brand Icons
+      - name: Inject macOS Brand Icons & Glass Window Support
         if: matrix.platform.target == 'macos'
         run: |
           cp -f assets/brand/icons/macos/*.png macos/Runner/Assets.xcassets/AppIcon.appiconset/
+          python3 scripts/configure_desktop_glass.py
 
       - name: Inject Android Brand Icons & Audio Service
         if: matrix.platform.target == 'android'

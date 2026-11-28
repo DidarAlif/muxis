@@ -10,6 +10,8 @@ export interface CloudEnv {
   MUXIS_JWT_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  SPOTIFY_CLIENT_ID?: string;
+  SPOTIFY_CLIENT_SECRET?: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_WEB_API_KEY?: string;
   FIREBASE_AUTH_BRIDGE_URL?: string;
@@ -64,7 +66,7 @@ export async function isApprovalRequired(db: D1Database): Promise<boolean> {
 
 const enc = new TextEncoder();
 
-function base64UrlEncode(bytes: Uint8Array): string {
+export function base64UrlEncode(bytes: Uint8Array): string {
   let bin = '';
   for (let i = 0; i < bytes.length; i++) {
     bin += String.fromCharCode(bytes[i]);
@@ -82,7 +84,7 @@ function base64UrlDecode(str: string): Uint8Array {
   return out;
 }
 
-function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) {
@@ -91,7 +93,7 @@ function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
-async function sha256Hex(input: string): Promise<string> {
+export async function sha256Hex(input: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', enc.encode(input));
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -203,7 +205,7 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-function htmlPage(title: string, heading: string, body: string, color = '#00FF88', redirectScript = ''): Response {
+export function htmlPage(title: string, heading: string, body: string, color = '#00FF88', redirectScript = ''): Response {
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>
 <body style="margin:0;background:#060910;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;">
   <div style="max-width:440px;width:100%;background:#0b111c;border:1px solid #233046;border-radius:20px;padding:34px 28px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,0.55);">
@@ -225,6 +227,10 @@ export async function handleCloudRoute(
 ): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
+
+  if (path.startsWith('/api/auth/spotify/')) {
+    return null;
+  }
 
   if (!path.startsWith('/api/auth/') && !path.startsWith('/api/sync/') && !path.startsWith('/api/admin/')) {
     return null;

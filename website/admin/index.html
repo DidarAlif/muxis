@@ -111,7 +111,7 @@
       <section class="policy-card glass-panel" style="flex-direction: column; align-items: stretch; gap: 10px;">
         <div>
           <h3>Streaming Platform OAuth Client IDs (Optional)</h3>
-          <p class="muted-copy">Configure shared PKCE Client IDs so all approved PWA users get 1-click Spotify / SoundCloud OAuth sign-in.</p>
+          <p class="muted-copy">Configure shared PKCE Client IDs so all approved PWA users get 1-click Spotify popup/redirect login. Add Redirect URI <code>https://muxis-api-worker.a-leaf-org.workers.dev/api/auth/spotify/callback</code> (and optionally <code>https://muxis.pages.dev/app/</code>) in your Spotify Developer Dashboard.</p>
         </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
           <input id="admin-sp-cid" class="search-field" style="min-width: 0;" type="text" placeholder="Spotify Client ID">

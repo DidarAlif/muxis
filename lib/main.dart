@@ -12,12 +12,14 @@ import 'app/app.dart';
 import 'core/audio/muxis_audio_handler.dart';
 import 'core/config/app_config.dart';
 import 'core/database/database_service.dart';
+import 'core/platform/desktop_window_fx.dart';
 
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
     try {
       await windowManager.ensureInitialized();
+      await DesktopWindowFx.init();
       const windowOptions = WindowOptions(
         minimumSize: Size(420, 600),
         center: true,

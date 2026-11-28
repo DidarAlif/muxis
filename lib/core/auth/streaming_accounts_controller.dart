@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../providers/innertube_music_provider.dart';
 import '../../providers/soundcloud_music_provider.dart';
@@ -9,6 +12,7 @@ import '../../providers/spotify_music_provider.dart';
 import '../../shared/models/featured_section.dart';
 import '../../shared/models/playlist.dart';
 import '../../shared/models/track.dart';
+import '../config/app_config.dart';
 import '../database/database_service.dart';
 import '../storage/preferences_service.dart';
 import 'streaming_oauth_service.dart';
@@ -455,6 +459,7 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
         state = state.copyWith(
           spotify: state.spotify.copyWith(isSyncing: false),
         );
+        unawaited(_mirrorSpotifyToCloud());
       }
     } else {
       state = state.copyWith(spotify: state.spotify.copyWith(isSyncing: false));
@@ -835,6 +840,7 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
       if (countPl == 0 && countLiked == 0 && sp.lastRequestWasRateLimited) {
         return 'Spotify API rate-limited temporarily. Re-sign in via Browser if session expired.';
       }
+      unawaited(_mirrorSpotifyToCloud());
       return 'Spotify synced: $countPl playlists & $countLiked liked songs.';
     } catch (e) {
       state = state.copyWith(spotify: state.spotify.copyWith(isSyncing: false));
@@ -842,6 +848,63 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
     } finally {
       _syncingSpotify = false;
     }
+  }
+
+  Map<String, dynamic> _trackToCloudDto(Track t) => {
+    'id': t.id,
+    'title': t.title,
+    'artist': t.artist,
+    'album': t.album,
+    'durationSec': t.duration.inSeconds,
+    if (t.artworkUrl != null) 'artworkUrl': t.artworkUrl,
+    'source': 'spotify',
+    if (t.audioFormat != null) 'audioFormat': t.audioFormat,
+  };
+
+  Future<void> _mirrorSpotifyToCloud() async {
+    final sp = state.spotify;
+    if (!sp.isConnected) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('muxis_cloud_token');
+      if (token == null || token.trim().isEmpty) return;
+      final spToken = await _prefs.getSpotifyAccessToken();
+      await Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 12),
+        ),
+      ).post<void>(
+        '${AppConfig.cloudflareWorkerUrl}/api/stream/links/connect',
+        options: Options(headers: {'Authorization': 'Bearer ${token.trim()}'}),
+        data: {
+          'platform': 'spotify',
+          'mode': 'desktop_sync',
+          'displayName': sp.displayName ?? 'Spotify Account',
+          'avatarUrl': sp.avatarUrl,
+          'planBadge': sp.planBadge ?? 'SPOTIFY DESKTOP SYNC',
+          if (spToken != null && spToken.isNotEmpty) 'accessToken': spToken,
+          'playlists': sp.playlists
+              .take(40)
+              .map(
+                (p) => {
+                  'id': p.id,
+                  'title': p.title,
+                  'description': p.description,
+                  'artworkUrl': p.artworkUrl,
+                  'trackCount': p.trackCount,
+                  'tracks': p.tracks.take(40).map(_trackToCloudDto).toList(),
+                },
+              )
+              .toList(),
+          'likedTracks': sp.likedTracks.take(60).map(_trackToCloudDto).toList(),
+          'recommendedTracks': sp.recommendedTracks
+              .take(30)
+              .map(_trackToCloudDto)
+              .toList(),
+        },
+      );
+    } catch (_) {}
   }
 
   /// Pulls live SoundCloud playlists, liked tracks, and personalized featured shelves.
