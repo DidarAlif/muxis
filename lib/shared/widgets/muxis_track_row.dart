@@ -169,8 +169,8 @@ class _MuxisTrackRowState extends State<MuxisTrackRow> {
               ),
             ),
 
-            // Album Name (Hidden on mobile / narrow viewports)
-            if (viewportWidth >= 680)
+            // Album Name (Hidden on narrow viewports)
+            if (rowWidth >= 620)
               Expanded(
                 flex: 3,
                 child: Text(
@@ -181,8 +181,8 @@ class _MuxisTrackRowState extends State<MuxisTrackRow> {
                 ),
               ),
 
-            // Audio Format Badge (e.g. FLAC 24-bit) — desktop/tablet only
-            if (viewportWidth >= 600 && widget.track.audioFormat != null)
+            // Audio Format Badge (e.g. FLAC 24-bit) — wider rows only
+            if (rowWidth >= 540 && widget.track.audioFormat != null)
               Padding(
                 padding: const EdgeInsets.only(right: 16),
                 child: MuxisBadge(label: widget.track.audioFormat!),
@@ -208,8 +208,8 @@ class _MuxisTrackRowState extends State<MuxisTrackRow> {
               onPressed: widget.onFavoriteTap,
             ),
 
-            // Duration (hidden on ultra-narrow mobile phones so title stays legible)
-            if (viewportWidth >= 430)
+            // Duration (hidden on ultra-narrow rows so title stays legible)
+            if (rowWidth >= 380)
               SizedBox(
                 width: 44,
                 child: Text(
