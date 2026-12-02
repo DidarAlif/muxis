@@ -330,6 +330,7 @@
           <span id="pb-artist">Tap any song or live stream</span>
         </div>
         <button id="pb-fav-btn" type="button" class="pb-icon-btn" aria-label="Favorite">&#9825;</button>
+        <button id="pb-dl-btn" type="button" class="pb-icon-btn" aria-label="Download Track" title="Download to Device"></button>
         <button id="pb-play-btn" type="button" class="pb-circle-play" aria-label="Play or Pause">&#9654;</button>
         <button id="pb-next-btn" type="button" class="pb-icon-btn" aria-label="Next Track">&#9197;</button>
       </div>
@@ -498,7 +499,10 @@
           <h2 id="np-big-title" style="font-size: 18px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Ready to Stream</h2>
           <p id="np-big-artist" style="font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Select a track or station</p>
         </div>
-        <button id="np-add-pl-btn" type="button" class="ghost-btn-sm">+ Playlist</button>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <button id="np-dl-btn" type="button" class="ghost-btn-sm">Download</button>
+          <button id="np-add-pl-btn" type="button" class="ghost-btn-sm">+ Playlist</button>
+        </div>
       </div>
 
       <input id="np-seek-range" type="range" min="0" max="100" value="0" class="np-seek-slider">

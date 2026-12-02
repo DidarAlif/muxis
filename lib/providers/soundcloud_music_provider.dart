@@ -499,13 +499,20 @@ class SoundCloudMusicProvider implements MusicProvider {
   }
 
   @override
-  Future<String?> resolveAudioStreamUrl(Track track) async {
-    if (track.streamUrl != null && track.streamUrl!.isNotEmpty) {
+  Future<String?> resolveAudioStreamUrl(
+    Track track, {
+    bool forDownload = false,
+  }) async {
+    if (track.streamUrl != null &&
+        track.streamUrl!.isNotEmpty &&
+        (!forDownload || !track.streamUrl!.contains('.m3u8'))) {
       return track.streamUrl;
     }
 
     final cached = _streamCache[track.id];
-    if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
+    if (cached != null &&
+        DateTime.now().isBefore(cached.expiresAt) &&
+        (!forDownload || !cached.url.contains('.m3u8'))) {
       return cached.url;
     }
 
@@ -522,11 +529,17 @@ class SoundCloudMusicProvider implements MusicProvider {
       // If track is a 30s Go+ snippet (SNIP), skip directly to full catalog bridge
       if (policy != 'SNIP' && transcodings.isNotEmpty) {
         final qualityPref = await _prefs.getAudioQuality();
-        final isDataSaver = qualityPref.contains('Data Saver');
+        final isDataSaver = qualityPref.contains('Data Saver') && !forDownload;
 
         // Prefer progressive MP3/AAC (reliable on Windows/Android) ordered by quality
-        final ordered = transcodings.whereType<Map>().map(Map<String, dynamic>.from).toList();
-        ordered.sort((a, b) {
+        final parsedTrans = transcodings
+            .whereType<Map>()
+            .map(Map<String, dynamic>.from)
+            .where(
+              (t) => !forDownload || t['format']?['protocol'] == 'progressive',
+            )
+            .toList();
+        parsedTrans.sort((a, b) {
           final aProg = a['format']?['protocol'] == 'progressive';
           final bProg = b['format']?['protocol'] == 'progressive';
           if (aProg != bProg) return aProg ? -1 : 1;
@@ -537,12 +550,14 @@ class SoundCloudMusicProvider implements MusicProvider {
               : bQuality.compareTo(aQuality);
         });
 
-        for (final trans in ordered) {
+        for (final trans in parsedTrans) {
           final transUrl = trans['url']?.toString();
           if (transUrl == null || transUrl.isEmpty) continue;
           final resolved = await _getV2(transUrl);
           final finalUrl = resolved?['url']?.toString();
-          if (finalUrl != null && finalUrl.isNotEmpty) {
+          if (finalUrl != null &&
+              finalUrl.isNotEmpty &&
+              (!forDownload || !finalUrl.contains('.m3u8'))) {
             _streamCache[track.id] = (
               url: finalUrl,
               expiresAt: DateTime.now().add(const Duration(minutes: 15)),
@@ -553,12 +568,15 @@ class SoundCloudMusicProvider implements MusicProvider {
       }
     } catch (_) {}
 
-    // Fallback to clean InnerTube search if SoundCloud track is Go+ restricted
+    // Fallback to clean InnerTube search if SoundCloud track is Go+ restricted or HLS-only
     try {
       final q = '${track.artist} ${track.title}'.trim();
       final ytMatches = await _innerTubeBridge.search(q, songsOnly: true);
       for (final m in ytMatches.take(2)) {
-        final u = await _innerTubeBridge.resolveAudioStreamUrl(m);
+        final u = await _innerTubeBridge.resolveAudioStreamUrl(
+          m,
+          forDownload: forDownload,
+        );
         if (u != null && u.isNotEmpty) return u;
       }
     } catch (_) {}

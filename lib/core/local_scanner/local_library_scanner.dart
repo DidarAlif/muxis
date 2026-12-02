@@ -148,17 +148,18 @@ class LocalLibraryScanner {
         ),
       );
 
-      // Add Flutter external storage directories if still empty (isolated envs)
-      if (candidates.isEmpty) {
-        try {
-          final extDirs = await getExternalStorageDirectories();
-          if (extDirs != null) {
-            for (final d in extDirs) {
+      // Add Flutter external storage directories (and downloaded MUXIS subfolder)
+      try {
+        final extDirs = await getExternalStorageDirectories();
+        if (extDirs != null) {
+          for (final d in extDirs) {
+            candidates.add(p.join(d.path, 'MUXIS_Music'));
+            if (candidates.length <= 2) {
               candidates.add(d.path);
             }
           }
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
       candidates.addAll(extraSavedRoots);
     } else if (!kIsWeb && Platform.isIOS) {
       final iosCandidates = <String>[];
@@ -193,6 +194,16 @@ class LocalLibraryScanner {
         candidates.add(p.join(home, 'Music'));
         candidates.add(p.join(home, 'Downloads'));
       }
+      try {
+        final downloads = await getDownloadsDirectory();
+        if (downloads != null) {
+          candidates.add(downloads.path);
+        }
+      } catch (_) {}
+      try {
+        final docs = await getApplicationDocumentsDirectory();
+        candidates.add(p.join(docs.path, 'MUXIS_Music'));
+      } catch (_) {}
       candidates.addAll(extraSavedRoots);
     }
 

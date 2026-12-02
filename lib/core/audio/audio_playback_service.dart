@@ -830,6 +830,31 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     state = state.copyWith(currentTrack: updatedCurrent, queue: updatedQueue);
   }
 
+  /// Attaches a downloaded local audio file path to a track across active
+  /// playback state, queue, and local database so future plays read offline.
+  void attachLocalFilePath(
+    String trackId,
+    String localPath, {
+    String? audioFormat,
+  }) {
+    if (localPath.trim().isEmpty) return;
+    final updatedQueue = state.queue.map((t) {
+      if (t.id != trackId) return t;
+      return t.copyWith(
+        localFilePath: localPath,
+        audioFormat: audioFormat ?? t.audioFormat,
+      );
+    }).toList();
+    final current = state.currentTrack;
+    final updatedCurrent = (current != null && current.id == trackId)
+        ? current.copyWith(
+            localFilePath: localPath,
+            audioFormat: audioFormat ?? current.audioFormat,
+          )
+        : current;
+    state = state.copyWith(currentTrack: updatedCurrent, queue: updatedQueue);
+  }
+
   @override
   void dispose() {
     _isDisposed = true;

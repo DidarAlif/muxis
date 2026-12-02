@@ -54,6 +54,26 @@ def configure_macos_pbxproj(pbxproj_path: Path) -> None:
         pbxproj_path.write_text(updated, encoding="utf-8")
 
 
+def configure_macos_entitlements(macos_dir: Path) -> None:
+    keys_needed = [
+        ("com.apple.security.files.downloads.read-write", "<true/>"),
+        ("com.apple.security.assets.music.read-write", "<true/>"),
+    ]
+    for name in ("DebugProfile.entitlements", "Release.entitlements"):
+        ent_path = macos_dir / "Runner" / name
+        if not ent_path.exists():
+            continue
+        text = ent_path.read_text(encoding="utf-8")
+        changed = False
+        for key, val in keys_needed:
+            if key not in text and "</dict>" in text:
+                entry = f"\t<key>{key}</key>\n\t{val}\n</dict>"
+                text = text.replace("</dict>", entry, 1)
+                changed = True
+        if changed:
+            ent_path.write_text(text, encoding="utf-8")
+
+
 def main() -> None:
     macos_dir = Path.cwd() / "macos"
     if not macos_dir.exists():
@@ -71,6 +91,8 @@ def main() -> None:
     pbxproj = macos_dir / "Runner.xcodeproj" / "project.pbxproj"
     if pbxproj.exists():
         configure_macos_pbxproj(pbxproj)
+
+    configure_macos_entitlements(macos_dir)
 
     print("Configured macOS transparent MainFlutterWindow.swift & 10.15 target.")
 

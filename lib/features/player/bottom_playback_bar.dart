@@ -11,6 +11,7 @@ import '../../core/audio/audio_playback_service.dart';
 import '../../core/audio/playback_state.dart';
 import '../../shared/models/track.dart';
 import '../../shared/widgets/muxis_slider.dart';
+import '../../shared/widgets/track_download_button.dart';
 
 class BottomPlaybackBar extends ConsumerWidget {
   final VoidCallback onExpandNowPlaying;
@@ -223,6 +224,14 @@ class BottomPlaybackBar extends ConsumerWidget {
                                       : MuxisColors.textSecondary(isDark),
                                   onPressed:
                                       audioService.toggleFavoriteCurrentTrack,
+                                ),
+                              if (track != null &&
+                                  track.source != MusicSource.radio)
+                                TrackDownloadButton(
+                                  track: track,
+                                  iconSize: 18,
+                                  buttonSize: 32,
+                                  idleColor: MuxisColors.textSecondary(isDark),
                                 ),
                             ],
                           ),

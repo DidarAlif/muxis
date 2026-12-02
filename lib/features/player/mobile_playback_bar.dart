@@ -5,7 +5,9 @@ import '../../app/theme/muxis_colors.dart';
 import '../../app/theme/muxis_gradients.dart';
 import '../../core/audio/audio_playback_service.dart';
 import '../../core/audio/playback_state.dart';
+import '../../shared/models/track.dart';
 import '../../shared/widgets/muxis_liquid_surface.dart';
+import '../../shared/widgets/track_download_button.dart';
 
 /// Sleek, compact mobile playback bar designed for touch phones (`< 768px`).
 /// Supports tap-to-expand Now Playing and horizontal swipe to skip tracks.
@@ -173,6 +175,13 @@ class MobilePlaybackBar extends ConsumerWidget {
                                   : MuxisColors.textMuted(isDark),
                             ),
                             onPressed: audioService.toggleFavoriteCurrentTrack,
+                          ),
+
+                        if (track != null && track.source != MusicSource.radio)
+                          TrackDownloadButton(
+                            track: track,
+                            iconSize: 18,
+                            buttonSize: 30,
                           ),
 
                         const SizedBox(width: 2),

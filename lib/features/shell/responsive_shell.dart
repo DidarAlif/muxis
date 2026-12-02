@@ -14,11 +14,13 @@ import 'mobile_top_bar.dart';
 
 import '../../app/theme/muxis_colors.dart';
 import '../../core/audio/audio_playback_service.dart';
+import '../../core/downloads/track_download_service.dart';
 import '../../core/platform/desktop_window_fx.dart';
 import '../../core/storage/preferences_service.dart';
 import '../../core/updates/app_update_service.dart';
 import '../../shared/models/track.dart';
 import '../../shared/widgets/muxis_ambient_backdrop.dart';
+import '../../shared/widgets/track_download_button.dart';
 import '../command_palette/command_palette_dialog.dart';
 import '../explore/explore_screen.dart';
 import '../home/home_screen.dart';
@@ -266,6 +268,21 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell>
         );
       }
     });
+
+    ref.listen<int>(
+      trackDownloadProvider.select((s) => s.noticeVersion),
+      (prev, next) {
+        if (prev == next || !mounted) return;
+        final dlState = ref.read(trackDownloadProvider);
+        final msg = dlState.statusNotice;
+        if (msg == null || msg.isEmpty) return;
+        showTrackDownloadSnackBar(
+          context,
+          message: msg,
+          isError: dlState.noticeIsError,
+        );
+      },
+    );
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final width = MediaQuery.of(context).size.width;

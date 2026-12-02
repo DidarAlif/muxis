@@ -90,6 +90,7 @@
   let favorites = loadJson('muxis_pwa_favorites', []);
   let history = loadJson('muxis_pwa_history', []);
   let playlists = loadJson('muxis_pwa_playlists', []); // { title, tracks: [...] }
+  const activeDownloads = new Set();
 
   let libFilter = 'all';
   let libSearch = '';
@@ -152,6 +153,7 @@
     initAudioControls();
     initSpectrumLoop();
     renderStreamingPlatformUI();
+    updateDownloadButtonState();
 
     if (authToken) await verifyApprovalAndRoute();
     else showGateAuth();
@@ -588,6 +590,176 @@
   }
 
   // =========================================================================
+  // LOCAL DEVICE DOWNLOADER (Stream -> Local Device File + Offline IndexedDB)
+  // =========================================================================
+  function isRadioTrack(track) {
+    return Boolean(!track || track.source === 'radio' || track.badge === 'LIVE FM' || String(track.id || '').startsWith('radio-'));
+  }
+
+  function findOfflineBlobTrack(track) {
+    if (!track) return null;
+    if (track.blob) return track;
+    return localTracks.find((x) => x.id === track.id || (x.sourceTrackId && x.sourceTrackId === track.id)) || null;
+  }
+
+  function dlIconSvg(mode) {
+    if (mode === 'downloading') {
+      return '<svg class="spin-dl" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
+    }
+    if (mode === 'done') {
+      return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+    }
+    return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+  }
+
+  function buildWorkerDownloadUrl(track) {
+    const qs = new URLSearchParams({
+      id: track.id || '',
+      source: track.source || '',
+      title: track.title || '',
+      artist: track.artist || ''
+    });
+    const raw = (track.url || track.streamUrl || '').trim();
+    if (raw && /^https?:\/\//i.test(raw) && !/googlevideo\.com|\.m3u8/i.test(raw)) {
+      qs.set('url', raw);
+    }
+    return `${WORKER_URL}/api/stream/download?${qs.toString()}`;
+  }
+
+  function sanitizeDownloadBase(track) {
+    const artist = (track.artist && track.artist !== 'Unknown Artist' && track.artist !== 'Local Device File') ? `${track.artist} - ` : '';
+    const raw = `${artist}${track.title || 'Muxis Track'}`
+      .replace(/[<>:"/\\|?*\x00-\x1F]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^[. ]+|[. ]+$/g, '');
+    return (raw || 'Muxis Track').slice(0, 100);
+  }
+
+  function inferDownloadExt(disposition, contentType) {
+    const dispMatch = (disposition || '').match(/filename\*?=(?:UTF-8'')?"?([^";\r\n]+)"?/i);
+    if (dispMatch) {
+      const mExt = dispMatch[1].trim().toLowerCase().match(/(\.[a-z0-9]{2,5})$/);
+      if (mExt) {
+        if (mExt[1] === '.mp4') return '.m4a';
+        if (['.mp3', '.m4a', '.flac', '.wav', '.ogg', '.opus', '.aac'].includes(mExt[1])) return mExt[1];
+      }
+    }
+    const ct = (contentType || '').toLowerCase();
+    if (ct.includes('mpeg') || ct.includes('mp3')) return '.mp3';
+    if (ct.includes('flac')) return '.flac';
+    if (ct.includes('opus')) return '.opus';
+    if (ct.includes('ogg')) return '.ogg';
+    if (ct.includes('wav')) return '.wav';
+    if (ct.includes('aac')) return '.aac';
+    return '.m4a';
+  }
+
+  function triggerDeviceBlobSave(blob, fileName) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (_) {}
+      URL.revokeObjectURL(url);
+    }, 60000);
+  }
+
+  function refreshDownloadIndicators() {
+    document.querySelectorAll('[data-dl-id]').forEach((btn) => {
+      const id = btn.dataset.dlId;
+      const busy = activeDownloads.has(id);
+      const saved = localTracks.some((x) => x.id === id || x.sourceTrackId === id);
+      btn.classList.toggle('downloaded', saved && !busy);
+      btn.innerHTML = dlIconSvg(busy ? 'downloading' : (saved ? 'done' : 'idle'));
+      btn.title = busy ? 'Downloading to device...' : (saved ? 'Saved on device (tap to save copy)' : 'Download to Device');
+    });
+    updateDownloadButtonState();
+  }
+
+  async function downloadTrackToDevice(track) {
+    if (!track) return false;
+    if (isRadioTrack(track)) {
+      showToast('Live radio stations cannot be downloaded as local audio files.');
+      return false;
+    }
+
+    const offlineCopy = findOfflineBlobTrack(track);
+    if (offlineCopy?.blob) {
+      const ext = inferDownloadExt('', offlineCopy.blob.type || (offlineCopy.badge === 'MP3' ? 'audio/mpeg' : 'audio/mp4'));
+      triggerDeviceBlobSave(offlineCopy.blob, `${sanitizeDownloadBase(track)}${ext}`);
+      showToast(`Saving "${track.title}" to your device Downloads...`);
+      return true;
+    }
+
+    if (activeDownloads.has(track.id)) return false;
+    activeDownloads.add(track.id);
+    refreshDownloadIndicators();
+    showToast(`Downloading "${track.title}" to device...`);
+
+    try {
+      const res = await fetch(buildWorkerDownloadUrl(track));
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || ct.includes('text/') || ct.includes('json')) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      if (!blob || blob.size < 16384) {
+        throw new Error('Incomplete audio payload');
+      }
+
+      const ext = inferDownloadExt(res.headers.get('content-disposition'), ct || blob.type);
+      const fileName = `${sanitizeDownloadBase(track)}${ext}`;
+
+      await saveLocalTrackToDb({
+        id: track.id || `dl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        sourceTrackId: track.id || '',
+        title: track.title || 'Untitled Track',
+        artist: track.artist || 'MUXIS',
+        album: track.album || 'Downloaded Music',
+        artwork: track.artwork || track.artworkUrl || '',
+        source: track.source || 'download',
+        badge: ext.replace(/^\./, '').toUpperCase(),
+        blob,
+        addedAt: Date.now()
+      });
+
+      await loadLocalTracksFromDb();
+      if (document.getElementById('tab-library')?.classList.contains('active')) {
+        renderLibraryArea();
+      }
+      triggerDeviceBlobSave(blob, fileName);
+      showToast(`Saved "${track.title}" to device & Offline Library`);
+      return true;
+    } catch (_) {
+      showToast(`Download failed for "${track.title}". Please try again.`);
+      return false;
+    } finally {
+      activeDownloads.delete(track.id);
+      refreshDownloadIndicators();
+    }
+  }
+
+  async function downloadPlaylistToDevice(tracks, label) {
+    const list = (tracks || []).filter((t) => !isRadioTrack(t));
+    if (!list.length) {
+      showToast('No downloadable tracks found in this list.');
+      return;
+    }
+    showToast(`Downloading ${list.length} track(s)${label ? ` from ${label}` : ''}...`);
+    let saved = 0;
+    for (const t of list) {
+      if (await downloadTrackToDevice(t)) saved++;
+    }
+    showToast(`Saved ${saved}/${list.length} track(s) to device!`);
+  }
+
+  // =========================================================================
   // REAL WEB AUDIO DSP ENGINE (10-Band EQ + Bass + Treble + Preamp + Vocal Cut + Reverb + Speed)
   // =========================================================================
   function buildImpulseResponse(ctx, seconds = 2.5) {
@@ -705,10 +877,11 @@
     if (activeObjectUrl) { URL.revokeObjectURL(activeObjectUrl); activeObjectUrl = null; }
 
     let playUrl = track.url || track.streamUrl || '';
-    if (track.blob) {
+    const offlineEntry = findOfflineBlobTrack(track);
+    if (offlineEntry?.blob) {
       ensureWebAudioGraphForLocal();
       activeAudio = localAudio;
-      activeObjectUrl = URL.createObjectURL(track.blob);
+      activeObjectUrl = URL.createObjectURL(offlineEntry.blob);
       playUrl = activeObjectUrl;
     } else {
       activeAudio = streamAudio;
@@ -747,6 +920,7 @@
     bigImg.onerror = () => { bigImg.src = '../assets/muxis_app_icon.png'; };
     bigImg.src = track.artwork || track.artworkUrl || '../assets/muxis_app_icon.png';
     updateFavButtonState();
+    updateDownloadButtonState();
 
     try {
       await activeAudio.play();
@@ -838,6 +1012,8 @@
     document.getElementById('np-next-btn').addEventListener('click', playNext);
     document.getElementById('np-prev-btn').addEventListener('click', playPrev);
     document.getElementById('pb-fav-btn').addEventListener('click', () => { if (currentTrack) toggleFavorite(currentTrack); });
+    document.getElementById('pb-dl-btn').addEventListener('click', () => { if (currentTrack) downloadTrackToDevice(currentTrack); });
+    document.getElementById('np-dl-btn').addEventListener('click', () => { if (currentTrack) downloadTrackToDevice(currentTrack); });
     document.getElementById('np-add-pl-btn').addEventListener('click', () => { if (currentTrack) openPlaylistPicker(currentTrack); });
 
     document.getElementById('np-shuffle-btn').addEventListener('click', (e) => {
@@ -1175,7 +1351,20 @@
       const fav = document.createElement('button'); fav.type = 'button'; fav.className = 'pb-icon-btn' + (isFavorite(t.id) ? ' fav' : '');
       fav.innerHTML = isFavorite(t.id) ? '&#9829;' : '&#9825;';
       fav.addEventListener('click', (e) => { e.stopPropagation(); toggleFavorite(t); });
-      row.append(art, info, pill, nextBtn, addPlBtn, fav);
+      if (!isRadioTrack(t)) {
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        const busy = activeDownloads.has(t.id);
+        const saved = Boolean(findOfflineBlobTrack(t));
+        dlBtn.className = 'pb-icon-btn' + (saved && !busy ? ' downloaded' : '');
+        dlBtn.dataset.dlId = t.id;
+        dlBtn.innerHTML = dlIconSvg(busy ? 'downloading' : (saved ? 'done' : 'idle'));
+        dlBtn.title = busy ? 'Downloading to device...' : (saved ? 'Saved on device (tap to save copy)' : 'Download to Device');
+        dlBtn.addEventListener('click', (e) => { e.stopPropagation(); downloadTrackToDevice(t); });
+        row.append(art, info, pill, dlBtn, nextBtn, addPlBtn, fav);
+      } else {
+        row.append(art, info, pill, nextBtn, addPlBtn, fav);
+      }
       if (playlistContextTitle) {
         const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'pb-icon-btn'; rm.textContent = '×';
         rm.addEventListener('click', (e) => {
@@ -1211,13 +1400,15 @@
         backBtn.onclick = () => { openPlaylistTitle = null; renderLibraryArea(); };
         const playAllBtn = document.createElement('button'); playAllBtn.type = 'button'; playAllBtn.className = 'prism-btn-sm'; playAllBtn.textContent = `▶ Play "${pl.title}"`;
         playAllBtn.onclick = () => { if (pl.tracks.length) playTrack(pl.tracks[0], pl.tracks); };
+        const dlAllBtn = document.createElement('button'); dlAllBtn.type = 'button'; dlAllBtn.className = 'ghost-btn-sm'; dlAllBtn.textContent = '⬇ Download All';
+        dlAllBtn.onclick = () => downloadPlaylistToDevice(pl.tracks, pl.title);
         const delBtn = document.createElement('button'); delBtn.type = 'button'; delBtn.className = 'ghost-btn-sm'; delBtn.style.color = '#fca5a5'; delBtn.textContent = 'Delete Playlist';
         delBtn.onclick = () => {
           const title = pl.title; playlists = playlists.filter((x) => x.title !== title); saveJson('muxis_pwa_playlists', playlists);
           if (authToken) pushCloudSync({ mutations: [{ entityType: 'playlist', action: 'delete', data: { title } }] });
           openPlaylistTitle = null; renderLibraryArea();
         };
-        subActions.append(backBtn, playAllBtn, delBtn);
+        subActions.append(backBtn, playAllBtn, dlAllBtn, delBtn);
         renderTrackRows(area, applyFilterSort(pl.tracks), pl.title);
         return;
       }
@@ -1285,6 +1476,34 @@
   function updateFavButtonState() {
     const btn = document.getElementById('pb-fav-btn'); const fav = currentTrack && isFavorite(currentTrack.id);
     btn.classList.toggle('fav', Boolean(fav)); btn.innerHTML = fav ? '&#9829;' : '&#9825;';
+  }
+
+  function updateDownloadButtonState() {
+    const pbBtn = document.getElementById('pb-dl-btn');
+    const npBtn = document.getElementById('np-dl-btn');
+    const radio = isRadioTrack(currentTrack);
+    if (pbBtn) {
+      if (!currentTrack || radio) {
+        pbBtn.style.display = 'none';
+      } else {
+        pbBtn.style.display = 'grid';
+        const busy = activeDownloads.has(currentTrack.id);
+        const saved = Boolean(findOfflineBlobTrack(currentTrack));
+        pbBtn.classList.toggle('downloaded', saved && !busy);
+        pbBtn.innerHTML = dlIconSvg(busy ? 'downloading' : (saved ? 'done' : 'idle'));
+        pbBtn.title = busy ? 'Downloading to device...' : (saved ? 'Saved on device (tap to save copy)' : 'Download to Device');
+      }
+    }
+    if (npBtn) {
+      if (!currentTrack || radio) {
+        npBtn.style.display = 'none';
+      } else {
+        npBtn.style.display = '';
+        const busy = activeDownloads.has(currentTrack.id);
+        const saved = Boolean(findOfflineBlobTrack(currentTrack));
+        npBtn.textContent = busy ? 'Downloading...' : (saved ? 'Saved Locally' : 'Download');
+      }
+    }
   }
 
   function toggleFavorite(track) {
@@ -1780,11 +1999,13 @@
       if (openHubPlaylistId) {
         const pl = pls.find((p) => p.id === openHubPlaylistId);
         if (pl) {
-          const bar = document.createElement('div'); bar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;';
-          bar.innerHTML = `<button type="button" class="ghost-btn-sm">&larr; Back</button><strong style="flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></strong><button type="button" class="prism-btn-sm">&#9654; Play All</button>`;
+          const bar = document.createElement('div'); bar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;';
+          bar.innerHTML = `<button type="button" class="ghost-btn-sm">&larr; Back</button><strong style="flex:1;min-width:120px;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></strong><div style="display:flex;gap:6px;"><button type="button" class="ghost-btn-sm">&#11015; Download</button><button type="button" class="prism-btn-sm">&#9654; Play All</button></div>`;
           bar.querySelector('strong').textContent = pl.title;
-          bar.querySelectorAll('button')[0].addEventListener('click', () => { openHubPlaylistId = null; isHydratingHubPlaylist = false; renderPlatformHub(); });
-          bar.querySelectorAll('button')[1].addEventListener('click', () => { if (pl.tracks?.length) playTrack(pl.tracks[0], pl.tracks); });
+          const btns = bar.querySelectorAll('button');
+          btns[0].addEventListener('click', () => { openHubPlaylistId = null; isHydratingHubPlaylist = false; renderPlatformHub(); });
+          btns[1].addEventListener('click', () => { if (pl.tracks?.length) downloadPlaylistToDevice(pl.tracks, pl.title); });
+          btns[2].addEventListener('click', () => { if (pl.tracks?.length) playTrack(pl.tracks[0], pl.tracks); });
           content.appendChild(bar);
           const listWrap = document.createElement('div'); listWrap.className = 'track-stack';
           if (isHydratingHubPlaylist && !(pl.tracks && pl.tracks.length)) {
@@ -1826,9 +2047,11 @@
     const trackList = activePlatformSubTab === 'liked' ? (data.likedTracks || []) : ((data.recommendedTracks?.length ? data.recommendedTracks : data.likedTracks) || []);
     if (trackList.length) {
       const topActionRow = document.createElement('div');
-      topActionRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;';
-      topActionRow.innerHTML = `<span class="sec-sub">${trackList.length} playable tracks</span><button type="button" class="prism-btn-sm">&#9654; Play All</button>`;
-      topActionRow.querySelector('button').addEventListener('click', () => playTrack(trackList[0], trackList));
+      topActionRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;';
+      topActionRow.innerHTML = `<span class="sec-sub">${trackList.length} playable tracks</span><div style="display:flex;gap:6px;"><button type="button" class="ghost-btn-sm">&#11015; Download All</button><button type="button" class="prism-btn-sm">&#9654; Play All</button></div>`;
+      const topBtns = topActionRow.querySelectorAll('button');
+      topBtns[0].addEventListener('click', () => downloadPlaylistToDevice(trackList, m.name));
+      topBtns[1].addEventListener('click', () => playTrack(trackList[0], trackList));
       content.appendChild(topActionRow);
     }
     const stackEl = document.createElement('div'); stackEl.className = 'track-stack';

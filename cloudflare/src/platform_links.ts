@@ -227,7 +227,11 @@ export async function searchSoundCloudTracks(query: string): Promise<StreamTrack
   }
 }
 
-export async function resolveSoundCloudStreamUrl(numericOrScId: string, oauthToken?: string): Promise<string | null> {
+export async function resolveSoundCloudStreamUrl(
+  numericOrScId: string,
+  oauthToken?: string,
+  progressiveOnly = false
+): Promise<string | null> {
   const cleanId = numericOrScId.replace(/^sc-/, '').trim();
   if (!/^\d+$/.test(cleanId)) return null;
   const cid = await getSoundCloudClientId();
@@ -250,11 +254,17 @@ export async function resolveSoundCloudStreamUrl(numericOrScId: string, oauthTok
       policy?: string;
       media?: { transcodings?: Array<{ url?: string; format?: { protocol?: string } }> };
     };
+    if (progressiveOnly && trackObj.policy?.toUpperCase() === 'SNIP') {
+      return null;
+    }
     const trans = trackObj.media?.transcodings ?? [];
-    const ordered = [
-      ...trans.filter((t) => t.format?.protocol === 'progressive'),
-      ...trans.filter((t) => t.format?.protocol !== 'progressive'),
-    ];
+    const progressive = trans.filter((t) => t.format?.protocol === 'progressive');
+    const ordered = progressiveOnly
+      ? progressive
+      : [
+          ...progressive,
+          ...trans.filter((t) => t.format?.protocol !== 'progressive'),
+        ];
     for (const item of ordered) {
       if (!item.url) continue;
       const sep = item.url.includes('?') ? '&' : '?';

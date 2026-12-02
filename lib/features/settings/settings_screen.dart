@@ -12,6 +12,7 @@ import '../../core/auth/streaming_accounts_controller.dart';
 import '../../core/auth/streaming_oauth_service.dart';
 import '../../core/auth/supabase_auth_service.dart';
 import '../../core/database/database_service.dart';
+import '../../core/downloads/track_download_service.dart';
 import '../../core/storage/preferences_service.dart';
 import '../../core/updates/app_update_service.dart';
 import '../../providers/innertube_music_provider.dart';
@@ -2092,31 +2093,72 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 color: MuxisColors.textSecondary(isDark),
                               ),
                             ),
+                            const SizedBox(height: 4),
+                            Builder(
+                              builder: (context) {
+                                final dlState = ref.watch(
+                                  trackDownloadProvider,
+                                );
+                                final dlPath =
+                                    dlState.downloadsDirPath ??
+                                    'Device Music/MUXIS';
+                                return Text(
+                                  'Offline Downloads (${dlState.downloadedPaths.length} saved): $dlPath',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: MuxisColors.textMuted(isDark),
+                                  ),
+                                );
+                              },
+                            ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                  MuxisButton(
-                    label: 'Clear Cache',
-                    variant: MuxisButtonVariant.secondary,
-                    height: 34,
-                    onPressed: () async {
-                      final db = ref.read(databaseServiceProvider);
-                      await db.clearCache();
-                      if (mounted) {
-                        _loadSettings();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Temporary audio and artwork cache successfully cleared',
-                            ),
-                            backgroundColor: MuxisColors.success,
-                            behavior: SnackBarBehavior.floating,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (Platform.isWindows ||
+                          Platform.isMacOS ||
+                          Platform.isLinux)
+                        MuxisButton(
+                          label: 'Open Downloads',
+                          icon: const Icon(
+                            Icons.folder_open_rounded,
+                            size: 16,
                           ),
-                        );
-                      }
-                    },
+                          variant: MuxisButtonVariant.secondary,
+                          height: 34,
+                          onPressed: () {
+                            ref
+                                .read(trackDownloadProvider.notifier)
+                                .openDownloadsFolder();
+                          },
+                        ),
+                      MuxisButton(
+                        label: 'Clear Cache',
+                        variant: MuxisButtonVariant.secondary,
+                        height: 34,
+                        onPressed: () async {
+                          final db = ref.read(databaseServiceProvider);
+                          await db.clearCache();
+                          if (mounted) {
+                            _loadSettings();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Temporary audio and artwork cache successfully cleared',
+                                ),
+                                backgroundColor: MuxisColors.success,
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
                   ),
                 ],
               ),

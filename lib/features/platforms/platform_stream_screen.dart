@@ -8,6 +8,7 @@ import '../../app/theme/muxis_gradients.dart';
 import '../../app/theme/muxis_typography.dart';
 import '../../core/audio/audio_playback_service.dart';
 import '../../core/auth/streaming_accounts_controller.dart';
+import '../../core/downloads/track_download_service.dart';
 import '../../providers/innertube_music_provider.dart';
 import '../../providers/soundcloud_music_provider.dart';
 import '../../providers/spotify_music_provider.dart';
@@ -328,18 +329,44 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
                       ),
                       const SizedBox(height: 12),
                       if (pl.tracks.isNotEmpty)
-                        MuxisButton(
-                          label: 'Stream Playlist',
-                          icon: Icon(
-                            Icons.play_arrow_rounded,
-                            color: isDark ? Colors.black : Colors.white,
-                          ),
-                          variant: MuxisButtonVariant.primary,
-                          height: compact ? 34 : 36,
-                          onPressed: () => audioService.playTrack(
-                            pl.tracks.first,
-                            newQueue: pl.tracks,
-                          ),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          children: [
+                            MuxisButton(
+                              label: 'Stream Playlist',
+                              icon: Icon(
+                                Icons.play_arrow_rounded,
+                                color: isDark ? Colors.black : Colors.white,
+                              ),
+                              variant: MuxisButtonVariant.primary,
+                              height: compact ? 34 : 36,
+                              onPressed: () => audioService.playTrack(
+                                pl.tracks.first,
+                                newQueue: pl.tracks,
+                              ),
+                            ),
+                            if (pl.tracks.any(
+                              (t) => t.source != MusicSource.radio,
+                            ))
+                              MuxisButton(
+                                label: 'Download Playlist',
+                                icon: const Icon(
+                                  Icons.download_rounded,
+                                  size: 17,
+                                ),
+                                variant: MuxisButtonVariant.secondary,
+                                height: compact ? 34 : 36,
+                                onPressed: () {
+                                  ref
+                                      .read(trackDownloadProvider.notifier)
+                                      .downloadPlaylist(
+                                        pl.tracks,
+                                        collectionName: pl.title,
+                                      );
+                                },
+                              ),
+                          ],
                         ),
                     ],
                   );

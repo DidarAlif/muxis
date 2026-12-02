@@ -5,7 +5,9 @@ import '../../app/theme/muxis_colors.dart';
 import '../../app/theme/muxis_gradients.dart';
 import '../../app/theme/muxis_typography.dart';
 import '../../core/audio/audio_playback_service.dart';
+import '../../core/downloads/track_download_service.dart';
 import '../../shared/models/playlist.dart';
+import '../../shared/models/track.dart';
 import '../../shared/widgets/muxis_button.dart';
 import '../../shared/widgets/muxis_scroll_view.dart';
 import '../../shared/widgets/muxis_track_row.dart';
@@ -153,6 +155,23 @@ class PlaylistDetailScreen extends ConsumerWidget {
                           }
                         },
                       ),
+                      if (playlist.tracks.any(
+                        (t) => t.source != MusicSource.radio,
+                      ))
+                        MuxisButton(
+                          label: 'Download All',
+                          icon: const Icon(Icons.download_rounded, size: 17),
+                          variant: MuxisButtonVariant.secondary,
+                          height: isCompact ? 34 : 38,
+                          onPressed: () {
+                            ref
+                                .read(trackDownloadProvider.notifier)
+                                .downloadPlaylist(
+                                  playlist.tracks,
+                                  collectionName: playlist.title,
+                                );
+                          },
+                        ),
                     ],
                   ),
                 ],

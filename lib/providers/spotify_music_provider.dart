@@ -881,7 +881,10 @@ class SpotifyMusicProvider implements MusicProvider {
   }
 
   @override
-  Future<String?> resolveAudioStreamUrl(Track track) async {
+  Future<String?> resolveAudioStreamUrl(
+    Track track, {
+    bool forDownload = false,
+  }) async {
     final cleanId = track.id.startsWith('sp-')
         ? track.id.replaceFirst('sp-', '')
         : track.id;
@@ -892,6 +895,7 @@ class SpotifyMusicProvider implements MusicProvider {
         RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(cleanId)) {
       final direct = await _innerTubeBridge.resolveAudioStreamUrl(
         track.copyWith(id: cleanId),
+        forDownload: forDownload,
       );
       if (direct != null && direct.isNotEmpty) return direct;
     }
@@ -967,7 +971,10 @@ class SpotifyMusicProvider implements MusicProvider {
             ).compareTo(scoreMatch(a, effectiveTitle, effectiveArtist)),
           );
         for (final match in ranked.take(4)) {
-          final resolved = await _innerTubeBridge.resolveAudioStreamUrl(match);
+          final resolved = await _innerTubeBridge.resolveAudioStreamUrl(
+            match,
+            forDownload: forDownload,
+          );
           if (resolved != null && resolved.isNotEmpty) {
             return resolved;
           }

@@ -125,14 +125,16 @@ export function extractResponsiveItems(data: unknown): StreamTrackDTO[] {
 async function isPlayableAudioUrl(
   url: string,
   userAgent?: string,
-  minTotalBytes = 0
+  minTotalBytes = 0,
+  requireFullGet = false
 ): Promise<{ ok: boolean; status: number }> {
   try {
-    const headers: Record<string, string> = { Range: 'bytes=0-1023' };
+    const headers: Record<string, string> = {};
+    if (!requireFullGet) headers['Range'] = 'bytes=0-1023';
     if (userAgent) headers['User-Agent'] = userAgent;
     const r = await fetch(url, {
       headers,
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(4500),
     });
     await r.body?.cancel().catch(() => {});
     if (!(r.ok || r.status === 206)) return { ok: false, status: r.status };
@@ -162,28 +164,33 @@ interface ResolvedYtStream {
 
 const _ytResolveCache = new Map<string, { resolved: ResolvedYtStream; exp: number }>();
 
-async function getEdgeCachedYt(cleanId: string): Promise<ResolvedYtStream | null> {
-  const mem = _ytResolveCache.get(cleanId);
+function cacheKeyYt(cleanId: string, forDownload: boolean): string {
+  return `${cleanId}:${forDownload ? 'dl' : 'stream'}`;
+}
+
+async function getEdgeCachedYt(cleanId: string, forDownload = false): Promise<ResolvedYtStream | null> {
+  const mem = _ytResolveCache.get(cacheKeyYt(cleanId, forDownload));
   if (mem && mem.exp > Date.now()) return mem.resolved;
   return null;
 }
 
-async function putEdgeCachedYt(cleanId: string, resolved: ResolvedYtStream): Promise<void> {
-  _ytResolveCache.set(cleanId, { resolved, exp: Date.now() + 10 * 60 * 1000 });
+async function putEdgeCachedYt(cleanId: string, resolved: ResolvedYtStream, forDownload = false): Promise<void> {
+  _ytResolveCache.set(cacheKeyYt(cleanId, forDownload), { resolved, exp: Date.now() + 10 * 60 * 1000 });
 }
 
-async function deleteEdgeCachedYt(cleanId: string): Promise<void> {
-  _ytResolveCache.delete(cleanId);
+async function deleteEdgeCachedYt(cleanId: string, forDownload = false): Promise<void> {
+  _ytResolveCache.delete(cacheKeyYt(cleanId, forDownload));
 }
 
 async function probeCandidateList(
   candidates: Array<{ url?: string; mimeType?: string }>,
   via: string,
-  userAgent?: string
+  userAgent?: string,
+  requireFullGet = false
 ): Promise<ResolvedYtStream | null> {
   for (const candidate of candidates) {
     if (!candidate.url) continue;
-    const probe = await isPlayableAudioUrl(candidate.url, userAgent);
+    const probe = await isPlayableAudioUrl(candidate.url, userAgent, 0, requireFullGet);
     if (probe.ok) {
       return { url: candidate.url, userAgent, via };
     }
@@ -199,7 +206,11 @@ interface InnerTubeClientSpec {
   ua: string;
 }
 
-async function tryInnerTubeClient(cleanId: string, c: InnerTubeClientSpec): Promise<ResolvedYtStream | null> {
+async function tryInnerTubeClient(
+  cleanId: string,
+  c: InnerTubeClientSpec,
+  preferProgressive = false
+): Promise<ResolvedYtStream | null> {
   try {
     const res = await fetch(c.endpoint, {
       method: 'POST',
@@ -241,74 +252,101 @@ async function tryInnerTubeClient(cleanId: string, c: InnerTubeClientSpec): Prom
       });
     const progressiveCandidates = (sd.formats ?? [])
       .filter((f) => Boolean(f.url))
-      .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+      .sort((a, b) => {
+        const aMp4 = a.mimeType?.includes('mp4') ? 1 : 0;
+        const bMp4 = b.mimeType?.includes('mp4') ? 1 : 0;
+        if (aMp4 !== bMp4) return bMp4 - aMp4;
+        return (b.bitrate ?? 0) - (a.bitrate ?? 0);
+      });
 
-    return await probeCandidateList(
-      [...audioCandidates.slice(0, 2), ...progressiveCandidates.slice(0, 1)],
-      c.clientName,
-      c.ua
-    );
+    const ordered = preferProgressive
+      ? [...progressiveCandidates.slice(0, 2), ...audioCandidates.slice(0, 2)]
+      : [...audioCandidates.slice(0, 2), ...progressiveCandidates.slice(0, 1)];
+
+    return await probeCandidateList(ordered, c.clientName, c.ua, preferProgressive);
   } catch {
     return null;
   }
 }
 
-async function tryOembedAudioBridge(cleanId: string): Promise<ResolvedYtStream | null> {
+async function resolveBridgeDownloadStream(
+  query: string,
+  requireFullGet = true
+): Promise<ResolvedYtStream | null> {
+  const cleanQ = query.trim();
+  if (!cleanQ) return null;
+
+  const [audRes, scTracks] = await Promise.all([
+    fetch(
+      `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(cleanQ)}&app_name=MUXIS&limit=5`,
+      { signal: AbortSignal.timeout(4000) }
+    ).catch(() => null),
+    searchSoundCloudTracks(cleanQ).catch(() => []),
+  ]);
+
+  if (audRes?.ok) {
+    const ad = (await audRes.json()) as { data?: Array<{ id?: string; duration?: number }> };
+    for (const item of ad.data ?? []) {
+      if (!item.id || (item.duration && item.duration < 45)) continue;
+      const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=MUXIS`;
+      const probe = await isPlayableAudioUrl(streamUrl, undefined, 900_000, requireFullGet);
+      if (probe.ok) {
+        return { url: streamUrl, via: 'audius-bridge' };
+      }
+    }
+  }
+
+  for (const sc of scTracks.filter((t) => t.audioFormat !== 'SoundCloud Preview').slice(0, 4)) {
+    const scUrl = await resolveSoundCloudStreamUrl(sc.id, undefined, true).catch(() => null);
+    if (scUrl) {
+      const probe = await isPlayableAudioUrl(scUrl, undefined, 900_000, requireFullGet);
+      if (probe.ok) {
+        return { url: scUrl, via: 'soundcloud-bridge' };
+      }
+    }
+  }
+
+  return null;
+}
+
+async function tryOembedAudioBridge(
+  cleanId: string,
+  fallbackQuery = '',
+  requireFullGet = false
+): Promise<ResolvedYtStream | null> {
   try {
-    const oeRes = await fetch(
-      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${cleanId}`)}&format=json`,
-      { signal: AbortSignal.timeout(3000) }
-    );
-    if (!oeRes.ok) return null;
-    const oe = (await oeRes.json()) as { title?: string; author_name?: string };
-    const cleanTitle = (oe.title ?? '')
-      .replace(/\s*[(\[](?:official|music video|video|mv|lyrics?|audio|hd|4k|hq|remaster(?:ed)?|live)[^)\]]*[)\]]/gi, '')
-      .trim();
-    const cleanArtist = (oe.author_name ?? '')
-      .replace(/\s*-\s*Topic$/i, '')
-      .replace(/VEVO$/i, '')
-      .trim();
-    if (!cleanTitle) return null;
-    const query = `${cleanArtist} ${cleanTitle}`.trim();
-
-    const [audRes, scTracks] = await Promise.all([
-      fetch(
-        `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=MUXIS&limit=4`,
-        { signal: AbortSignal.timeout(3500) }
-      ).catch(() => null),
-      searchSoundCloudTracks(query).catch(() => []),
-    ]);
-
-    for (const sc of scTracks.filter((t) => t.audioFormat !== 'SoundCloud Preview').slice(0, 4)) {
-      const scUrl = await resolveSoundCloudStreamUrl(sc.id).catch(() => null);
-      if (scUrl) {
-        const probe = await isPlayableAudioUrl(scUrl, undefined, 1_100_000);
-        if (probe.ok) {
-          return { url: scUrl, via: 'soundcloud-bridge' };
-        }
-      }
+    let query = fallbackQuery.trim();
+    if (!query) {
+      const oeRes = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${cleanId}`)}&format=json`,
+        { signal: AbortSignal.timeout(3000) }
+      );
+      if (!oeRes.ok) return null;
+      const oe = (await oeRes.json()) as { title?: string; author_name?: string };
+      const cleanTitle = (oe.title ?? '')
+        .replace(/\s*[(\[](?:official|music video|video|mv|lyrics?|audio|hd|4k|hq|remaster(?:ed)?|live)[^)\]]*[)\]]/gi, '')
+        .trim();
+      const cleanArtist = (oe.author_name ?? '')
+        .replace(/\s*-\s*Topic$/i, '')
+        .replace(/VEVO$/i, '')
+        .trim();
+      if (!cleanTitle) return null;
+      query = `${cleanArtist} ${cleanTitle}`.trim();
     }
-
-    if (audRes?.ok) {
-      const ad = (await audRes.json()) as { data?: Array<{ id?: string; title?: string; duration?: number }> };
-      for (const item of ad.data ?? []) {
-        if (!item.id || (item.duration && item.duration < 45)) continue;
-        const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=MUXIS`;
-        const probe = await isPlayableAudioUrl(streamUrl, undefined, 1_100_000);
-        if (probe.ok) {
-          return { url: streamUrl, via: 'audius-bridge' };
-        }
-      }
-    }
+    return await resolveBridgeDownloadStream(query, requireFullGet);
   } catch {}
   return null;
 }
 
-async function resolveYtAudioUrl(videoId: string): Promise<ResolvedYtStream | null> {
+async function resolveYtAudioUrl(
+  videoId: string,
+  options: { preferDownload?: boolean; fallbackQuery?: string } = {}
+): Promise<ResolvedYtStream | null> {
   const cleanId = videoId.replace(/^yt-/, '').trim();
   if (!/^[a-zA-Z0-9_-]{8,16}$/.test(cleanId)) return null;
+  const forDownload = Boolean(options.preferDownload);
 
-  const cached = await getEdgeCachedYt(cleanId);
+  const cached = await getEdgeCachedYt(cleanId, forDownload);
   if (cached) return cached;
 
   const clients: InnerTubeClientSpec[] = [
@@ -338,24 +376,104 @@ async function resolveYtAudioUrl(videoId: string): Promise<ResolvedYtStream | nu
     try {
       const winner = await Promise.any(
         clients.map(async (c) => {
-          const hit = await tryInnerTubeClient(cleanId, c);
+          const hit = await tryInnerTubeClient(cleanId, c, forDownload);
           if (!hit) throw new Error('miss');
           return hit;
         })
       );
-      await putEdgeCachedYt(cleanId, winner);
+      await putEdgeCachedYt(cleanId, winner, forDownload);
       return winner;
     } catch {}
   }
 
-  // Fallback audio bridge via oEmbed + SoundCloud/Audius if datacenter IP hits LOGIN_REQUIRED
-  const bridged = await tryOembedAudioBridge(cleanId);
+  // Fallback audio bridge via oEmbed + Audius/SoundCloud if datacenter IP hits LOGIN_REQUIRED
+  const bridged = await tryOembedAudioBridge(cleanId, options.fallbackQuery ?? '', forDownload);
   if (bridged) {
-    await putEdgeCachedYt(cleanId, bridged);
+    await putEdgeCachedYt(cleanId, bridged, forDownload);
     return bridged;
   }
 
   return null;
+}
+
+function extFromAudioMime(contentType: string): string {
+  const ct = contentType.toLowerCase();
+  if (ct.includes('mpeg') || ct.includes('mp3')) return 'mp3';
+  if (ct.includes('flac')) return 'flac';
+  if (ct.includes('ogg')) return 'ogg';
+  if (ct.includes('opus')) return 'opus';
+  if (ct.includes('webm')) return 'webm';
+  if (ct.includes('aac')) return 'aac';
+  if (ct.includes('wav')) return 'wav';
+  return 'm4a';
+}
+
+function sanitizeDownloadBase(raw: string): string {
+  const clean = raw
+    .replace(/\.[a-z0-9]{2,5}$/i, '')
+    .replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return (clean || 'MUXIS_Track').slice(0, 96);
+}
+
+function isSafeExternalAudioUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.local') ||
+      host.includes(':')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function buildRelayAudioResponse(
+  upstream: Response,
+  corsHeaders: Record<string, string>,
+  isDownload: boolean,
+  rawFilename?: string
+): Response {
+  const upstreamCt = upstream.headers.get('Content-Type') || 'audio/mp4';
+  const ext = extFromAudioMime(upstreamCt);
+  const resHeaders = new Headers(corsHeaders);
+  resHeaders.set(
+    'Content-Type',
+    isDownload && upstreamCt.toLowerCase().includes('video/mp4') ? 'audio/mp4' : upstreamCt
+  );
+  resHeaders.set('Accept-Ranges', 'bytes');
+  const cl = upstream.headers.get('Content-Length');
+  if (cl) resHeaders.set('Content-Length', cl);
+  const cr = upstream.headers.get('Content-Range');
+  if (cr) resHeaders.set('Content-Range', cr);
+
+  if (isDownload) {
+    const safeName = `${sanitizeDownloadBase(rawFilename || 'MUXIS_Track')}.${ext}`;
+    resHeaders.set('Content-Disposition', `attachment; filename="${safeName}"`);
+    resHeaders.set(
+      'Access-Control-Expose-Headers',
+      'Content-Disposition, Content-Type, Content-Length, Content-Range'
+    );
+    resHeaders.set('Cache-Control', 'no-store');
+  }
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: resHeaders,
+  });
 }
 
 export async function handleStreamRoute(
@@ -489,13 +607,17 @@ export async function handleStreamRoute(
     return json({ tracks }, 200);
   }
 
-  // 3. YouTube Stream Proxy (Resolves fresh direct stream + relays bytes/Range for iOS Safari)
+  // 3. YouTube Stream Proxy (Resolves fresh direct stream + relays bytes/Range for iOS Safari & full downloads)
   if (path === '/api/stream/yt/audio' && request.method === 'GET') {
     const videoId = (url.searchParams.get('videoId') ?? '').trim();
     if (!videoId) return err('Missing videoId parameter.', 400);
     const cleanId = videoId.replace(/^yt-/, '').trim();
+    const isDownload = url.searchParams.get('download') === '1';
+    const wantFull = isDownload || !request.headers.get('Range');
+    const fallbackQ = [url.searchParams.get('artist'), url.searchParams.get('title')].filter(Boolean).join(' ').trim();
+    const filename = url.searchParams.get('filename') || url.searchParams.get('title') || cleanId;
 
-    let resolved = await resolveYtAudioUrl(videoId);
+    let resolved = await resolveYtAudioUrl(videoId, { preferDownload: wantFull, fallbackQuery: fallbackQ });
     if (!resolved) {
       return err('Could not resolve playable YouTube audio stream from upstream.', 502);
     }
@@ -503,18 +625,18 @@ export async function handleStreamRoute(
     const fetchUpstream = async (target: ResolvedYtStream) => {
       const reqHeaders = new Headers();
       const range = request.headers.get('Range');
-      if (range) reqHeaders.set('Range', range);
+      if (range && !isDownload) reqHeaders.set('Range', range);
       if (target.userAgent) reqHeaders.set('User-Agent', target.userAgent);
       return fetch(target.url, {
         headers: reqHeaders,
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(isDownload ? 28000 : 15000),
       });
     };
 
     let upstream = await fetchUpstream(resolved);
     if (!upstream.ok && upstream.status !== 206) {
-      await deleteEdgeCachedYt(cleanId);
-      const fresh = await resolveYtAudioUrl(videoId);
+      await deleteEdgeCachedYt(cleanId, wantFull);
+      const fresh = await resolveYtAudioUrl(videoId, { preferDownload: true, fallbackQuery: fallbackQ });
       if (fresh) {
         resolved = fresh;
         upstream = await fetchUpstream(resolved);
@@ -524,18 +646,7 @@ export async function handleStreamRoute(
       return err(`Upstream media fetch failed (${upstream.status}).`, 502);
     }
 
-    const resHeaders = new Headers(corsHeaders);
-    resHeaders.set('Content-Type', upstream.headers.get('Content-Type') || 'audio/mp4');
-    resHeaders.set('Accept-Ranges', 'bytes');
-    const cl = upstream.headers.get('Content-Length');
-    if (cl) resHeaders.set('Content-Length', cl);
-    const cr = upstream.headers.get('Content-Range');
-    if (cr) resHeaders.set('Content-Range', cr);
-
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: resHeaders,
-    });
+    return buildRelayAudioResponse(upstream, corsHeaders, isDownload, filename);
   }
 
   // 4. SoundCloud Search & Audio Stream Relay (handles iOS Safari Range & CORS)
@@ -549,29 +660,121 @@ export async function handleStreamRoute(
   if (path === '/api/stream/soundcloud/stream' && request.method === 'GET') {
     const trackId = (url.searchParams.get('trackId') ?? '').trim();
     if (!trackId) return err('Missing trackId parameter.', 400);
-    const directUrl = await resolveSoundCloudStreamUrl(trackId);
-    if (!directUrl) return err('SoundCloud stream unavailable for this track.', 502);
-    if (url.searchParams.get('mode') === 'url') {
-      return json({ streamUrl: directUrl }, 200);
+    const isDownload = url.searchParams.get('download') === '1';
+    const fallbackQ = [url.searchParams.get('artist'), url.searchParams.get('title')].filter(Boolean).join(' ').trim();
+    const filename = url.searchParams.get('filename') || url.searchParams.get('title') || trackId;
+
+    let target: ResolvedYtStream | null = null;
+    const directUrl = await resolveSoundCloudStreamUrl(trackId, undefined, isDownload);
+    if (directUrl) {
+      const probe = await isPlayableAudioUrl(directUrl, undefined, isDownload ? 900_000 : 0, isDownload);
+      if (probe.ok || !isDownload) {
+        target = { url: directUrl, via: 'soundcloud' };
+      }
     }
+    if (!target && isDownload && fallbackQ) {
+      target = await resolveBridgeDownloadStream(fallbackQ, true);
+    }
+    if (!target) return err('SoundCloud stream unavailable for this track.', 502);
+    if (url.searchParams.get('mode') === 'url') {
+      return json({ streamUrl: target.url }, 200);
+    }
+
     const reqHeaders = new Headers();
     const range = request.headers.get('Range');
-    if (range) reqHeaders.set('Range', range);
-    const upstream = await fetch(directUrl, {
+    if (range && !isDownload) reqHeaders.set('Range', range);
+    if (target.userAgent) reqHeaders.set('User-Agent', target.userAgent);
+    const upstream = await fetch(target.url, {
       headers: reqHeaders,
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(isDownload ? 28000 : 15000),
     });
     if (!upstream.ok && upstream.status !== 206) {
       return err(`Upstream SoundCloud stream failed (${upstream.status}).`, 502);
     }
-    const resHeaders = new Headers(corsHeaders);
-    resHeaders.set('Content-Type', upstream.headers.get('Content-Type') || 'audio/mpeg');
-    resHeaders.set('Accept-Ranges', 'bytes');
-    const cl = upstream.headers.get('Content-Length');
-    if (cl) resHeaders.set('Content-Length', cl);
-    const cr = upstream.headers.get('Content-Range');
-    if (cr) resHeaders.set('Content-Range', cr);
-    return new Response(upstream.body, { status: upstream.status, headers: resHeaders });
+    return buildRelayAudioResponse(upstream, corsHeaders, isDownload, filename);
+  }
+
+  // 4b. Unified Local Device Download Relay across YouTube Music, Spotify, SoundCloud, Audius & Open Streams
+  if (path === '/api/stream/download' && request.method === 'GET') {
+    const rawId = (url.searchParams.get('id') ?? '').trim();
+    const source = (url.searchParams.get('source') ?? '').trim().toLowerCase();
+    const rawDirectUrl = (url.searchParams.get('url') ?? '').trim();
+    const title = (url.searchParams.get('title') ?? '').trim();
+    const artist = (url.searchParams.get('artist') ?? '').trim();
+    const filename = (url.searchParams.get('filename') ?? `${artist ? `${artist} - ` : ''}${title}`).trim() || rawId || 'MUXIS_Track';
+    const query = [artist, title].filter((x) => x && x.toLowerCase() !== 'unknown artist').join(' ').trim();
+
+    let resolved: ResolvedYtStream | null = null;
+
+    // 1) Direct safe external audio URL (Audius, FreeMusicArchive, archive.org, etc.)
+    if (rawDirectUrl && isSafeExternalAudioUrl(rawDirectUrl)) {
+      const check = await isPlayableAudioUrl(rawDirectUrl, undefined, 0, true);
+      if (check.ok) {
+        resolved = { url: rawDirectUrl, via: 'direct' };
+      }
+    }
+
+    // 2) YouTube Music track
+    if (!resolved && (source === 'youtube' || rawId.startsWith('yt-'))) {
+      resolved = await resolveYtAudioUrl(rawId, { preferDownload: true, fallbackQuery: query });
+    }
+
+    // 3) SoundCloud progressive stream or bridge fallback
+    if (!resolved && (source === 'soundcloud' || rawId.startsWith('sc-'))) {
+      const scUrl = await resolveSoundCloudStreamUrl(rawId, undefined, true);
+      if (scUrl) {
+        const probe = await isPlayableAudioUrl(scUrl, undefined, 900_000, true);
+        if (probe.ok) resolved = { url: scUrl, via: 'soundcloud' };
+      }
+      if (!resolved && query) {
+        resolved = await resolveBridgeDownloadStream(query, true);
+      }
+    }
+
+    // 4) Spotify or any remaining catalog track -> search YouTube progressive or Audius/SoundCloud bridge
+    if (!resolved && query) {
+      resolved = await resolveBridgeDownloadStream(query, true);
+      if (!resolved) {
+        try {
+          const ytSearch = await fetch(YT_SEARCH_URL, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Origin: YT_MUSIC_ORIGIN,
+              Referer: `${YT_MUSIC_ORIGIN}/`,
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            },
+            body: JSON.stringify({ context: WEB_REMIX_CTX, query, params: 'EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D' }),
+            signal: AbortSignal.timeout(6000),
+          });
+          if (ytSearch.ok) {
+            const hits = extractResponsiveItems(await ytSearch.json());
+            for (const hit of hits.slice(0, 3)) {
+              const cand = await resolveYtAudioUrl(hit.id, { preferDownload: true, fallbackQuery: query });
+              if (cand) {
+                resolved = cand;
+                break;
+              }
+            }
+          }
+        } catch {}
+      }
+    }
+
+    if (!resolved) {
+      return err('Could not resolve a downloadable audio file for this track.', 502);
+    }
+
+    const reqHeaders = new Headers();
+    if (resolved.userAgent) reqHeaders.set('User-Agent', resolved.userAgent);
+    const upstream = await fetch(resolved.url, {
+      headers: reqHeaders,
+      signal: AbortSignal.timeout(28000),
+    });
+    if (!upstream.ok && upstream.status !== 206) {
+      return err(`Upstream download fetch failed (${upstream.status}).`, 502);
+    }
+    return buildRelayAudioResponse(upstream, corsHeaders, true, filename);
   }
 
   // 5. Spotify Audio Bridge Search & Stream Resolver (matches title/artist to open playable streams)
@@ -640,7 +843,7 @@ export async function handleStreamRoute(
       if (duration && Number(duration) > 0) qs.set('duration', duration);
 
       const getRes = await fetch(`https://lrclib.net/api/get?${qs.toString()}`, {
-        headers: { 'User-Agent': 'MUXIS/1.2.20 (Web Audio Player)' },
+        headers: { 'User-Agent': 'MUXIS/1.2.21 (Web Audio Player)' },
         signal: AbortSignal.timeout(5000),
       });
       if (getRes.ok) {
@@ -656,7 +859,7 @@ export async function handleStreamRoute(
 
       const srRes = await fetch(
         `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`.trim())}`,
-        { headers: { 'User-Agent': 'MUXIS/1.2.20 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
+        { headers: { 'User-Agent': 'MUXIS/1.2.21 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
       );
       if (srRes.ok) {
         const list = (await srRes.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string; instrumental?: boolean }>;

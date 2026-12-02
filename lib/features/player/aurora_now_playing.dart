@@ -11,10 +11,12 @@ import '../../app/theme/muxis_typography.dart';
 import '../../core/audio/audio_playback_service.dart';
 import '../../core/audio/dsp/equalizer_node.dart';
 import '../../core/audio/playback_state.dart';
+import '../../core/downloads/track_download_service.dart';
 import '../../core/lyrics/lyrics_service.dart';
 import '../../shared/models/lyrics_line.dart';
 import '../../shared/models/track.dart';
 import '../../shared/widgets/muxis_slider.dart';
+import '../../shared/widgets/track_download_button.dart';
 import 'audio_visualizer.dart';
 import 'synced_lyrics_view.dart';
 
@@ -139,6 +141,20 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
         if (prevId != nextId) {
           _loadLyricsForTrack(ref.read(playbackServiceProvider).currentTrack);
         }
+      },
+    );
+    ref.listen<int>(
+      trackDownloadProvider.select((s) => s.noticeVersion),
+      (prev, next) {
+        if (prev == next) return;
+        final dlState = ref.read(trackDownloadProvider);
+        final msg = dlState.statusNotice;
+        if (msg == null || msg.isEmpty) return;
+        showTrackDownloadSnackBar(
+          context,
+          message: msg,
+          isError: dlState.noticeIsError,
+        );
       },
     );
 
@@ -651,6 +667,13 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                         tooltip: 'Favorite',
                         onPressed: audioService.toggleFavoriteCurrentTrack,
                       ),
+                      if (track != null && track.source != MusicSource.radio)
+                        TrackDownloadButton(
+                          track: track,
+                          iconSize: 23,
+                          buttonSize: 38,
+                          idleColor: textSecondary,
+                        ),
                     ],
                   ),
                   SizedBox(height: isTightHeight ? 8 : 12),

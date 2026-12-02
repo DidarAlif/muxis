@@ -1552,8 +1552,10 @@ class InnerTubeMusicProvider implements MusicProvider {
   Future<String?> resolveAudioStreamUrl(
     Track track, {
     bool forceProgressive = false,
+    bool forDownload = false,
   }) async {
-    if (!forceProgressive &&
+    final useProgressive = forceProgressive || forDownload;
+    if (!useProgressive &&
         track.streamUrl != null &&
         track.streamUrl!.isNotEmpty) {
       return track.streamUrl;
@@ -1563,7 +1565,7 @@ class InnerTubeMusicProvider implements MusicProvider {
         ? track.id.replaceFirst('yt-', '')
         : track.id;
 
-    if (!forceProgressive) {
+    if (!useProgressive) {
       final cached = _streamUrlCache[videoId];
       if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
         return cached.url;
@@ -1571,7 +1573,7 @@ class InnerTubeMusicProvider implements MusicProvider {
     }
 
     String? cacheAndReturn(String? url) {
-      if (url != null && url.isNotEmpty) {
+      if (!forDownload && url != null && url.isNotEmpty) {
         _streamUrlCache[videoId] = (
           url: url,
           expiresAt: DateTime.now().add(const Duration(minutes: 15)),
@@ -1583,12 +1585,12 @@ class InnerTubeMusicProvider implements MusicProvider {
     final qualityPref = await _prefs.getAudioQuality();
     final isDataSaver = qualityPref.contains('Data Saver');
     final isStandard = qualityPref.contains('Standard');
-    final targetMaxBitrate = isStandard ? 165000 : null;
+    final targetMaxBitrate = isStandard && !forDownload ? 165000 : null;
     // Windows Media Foundation (just_audio_windows) handles progressive MP4 (ftypmp42)
-    // reliably without DASH fypdash/container stalls, falling back to audio/mp4 adaptive
-    // when progressive formats are unavailable. Android/iOS/macOS/Linux play adaptive M4A natively.
-    final preferProgFirst = forceProgressive || isDataSaver || Platform.isWindows;
-    final preferHighest = !isDataSaver;
+    // reliably without DASH fypdash/container stalls, and full-GET downloads across all
+    // OSes require progressive streams (adaptive streams frequently 403 without PoToken).
+    final preferProgFirst = useProgressive || isDataSaver || Platform.isWindows;
+    final preferHighest = forDownload || !isDataSaver;
 
     // Strategy 1: ANDROID 20.10.38 unauthenticated (fastest & most reliable past 1MB)
     final androidUrl = await _resolveWithClient(
@@ -1601,6 +1603,7 @@ class InnerTubeMusicProvider implements MusicProvider {
       preferProgressiveFormats: preferProgFirst,
       highestBitrate: preferHighest,
       targetMaxBitrateBps: targetMaxBitrate,
+      verifyFullGet: forDownload,
     );
     if (androidUrl != null) return cacheAndReturn(androidUrl);
 
@@ -1615,6 +1618,7 @@ class InnerTubeMusicProvider implements MusicProvider {
       preferProgressiveFormats: preferProgFirst,
       highestBitrate: preferHighest,
       targetMaxBitrateBps: targetMaxBitrate,
+      verifyFullGet: forDownload,
     );
     if (androidAuthedUrl != null) return cacheAndReturn(androidAuthedUrl);
 
@@ -1625,9 +1629,10 @@ class InnerTubeMusicProvider implements MusicProvider {
       clientVersion: '21.03.1',
       userAgent: _iosUserAgent,
       sendAuthHeaders: false,
-      preferProgressiveFormats: false,
+      preferProgressiveFormats: preferProgFirst,
       highestBitrate: preferHighest,
       targetMaxBitrateBps: targetMaxBitrate,
+      verifyFullGet: forDownload,
     );
     if (iosUrl != null) return cacheAndReturn(iosUrl);
 
@@ -1642,6 +1647,7 @@ class InnerTubeMusicProvider implements MusicProvider {
         preferProgressiveFormats: preferProgFirst,
         highestBitrate: preferHighest,
         targetMaxBitrateBps: targetMaxBitrate,
+        verifyFullGet: forDownload,
       ),
     );
   }
@@ -1649,13 +1655,49 @@ class InnerTubeMusicProvider implements MusicProvider {
   Future<bool> _isUrlDirectlyPlayable(
     String url, {
     bool checkPast1Mb = false,
+    bool verifyFullGet = false,
+    String? userAgent,
   }) async {
     try {
+      if (verifyFullGet) {
+        final reqHeaders = <String, String>{};
+        if (userAgent != null && userAgent.isNotEmpty) {
+          reqHeaders['User-Agent'] = userAgent;
+        }
+        final res = await _dio.get<ResponseBody>(
+          url,
+          options: Options(
+            responseType: ResponseType.stream,
+            headers: reqHeaders,
+            receiveTimeout: const Duration(seconds: 6),
+            sendTimeout: const Duration(seconds: 4),
+            validateStatus: (s) => s != null && s < 500,
+          ),
+        );
+        try {
+          await res.data?.stream.listen((_) {}).cancel();
+        } catch (_) {}
+        if (res.statusCode != 200) return false;
+        final ct =
+            (res.headers.value('content-type') ?? '').toLowerCase().trim();
+        if (ct.contains('mpegurl') ||
+            ct.contains('text/') ||
+            ct.contains('html') ||
+            ct.contains('json')) {
+          return false;
+        }
+        return true;
+      }
+
+      final reqHeaders = <String, String>{'Range': 'bytes=0-1023'};
+      if (userAgent != null && userAgent.isNotEmpty) {
+        reqHeaders['User-Agent'] = userAgent;
+      }
       final res = await _dio.get<List<int>>(
         url,
         options: Options(
           responseType: ResponseType.bytes,
-          headers: const {'Range': 'bytes=0-1023'},
+          headers: reqHeaders,
           receiveTimeout: const Duration(seconds: 4),
           sendTimeout: const Duration(seconds: 4),
           validateStatus: (s) => s != null && s < 500,
@@ -1665,11 +1707,15 @@ class InnerTubeMusicProvider implements MusicProvider {
         return false;
       }
       if (checkPast1Mb) {
+        final rangeHeaders = <String, String>{'Range': 'bytes=1048576-1049599'};
+        if (userAgent != null && userAgent.isNotEmpty) {
+          rangeHeaders['User-Agent'] = userAgent;
+        }
         final res2 = await _dio.get<List<int>>(
           url,
           options: Options(
             responseType: ResponseType.bytes,
-            headers: const {'Range': 'bytes=1048576-1049599'},
+            headers: rangeHeaders,
             receiveTimeout: const Duration(seconds: 4),
             sendTimeout: const Duration(seconds: 4),
             validateStatus: (s) => s != null && s < 500,
@@ -1697,6 +1743,7 @@ class InnerTubeMusicProvider implements MusicProvider {
     bool preferProgressiveFormats = false,
     bool highestBitrate = true,
     int? targetMaxBitrateBps,
+    bool verifyFullGet = false,
   }) async {
     try {
       final headers = sendAuthHeaders
@@ -1764,7 +1811,12 @@ class InnerTubeMusicProvider implements MusicProvider {
           });
           for (final candidate in mp4Candidates) {
             final url = candidate['url'] as String?;
-            if (url != null && await _isUrlDirectlyPlayable(url)) {
+            if (url != null &&
+                await _isUrlDirectlyPlayable(
+                  url,
+                  verifyFullGet: verifyFullGet,
+                  userAgent: userAgent,
+                )) {
               return url;
             }
           }
@@ -1811,7 +1863,12 @@ class InnerTubeMusicProvider implements MusicProvider {
           for (final candidate in audioStreams.take(2)) {
             final url = candidate['url'] as String?;
             if (url != null &&
-                await _isUrlDirectlyPlayable(url, checkPast1Mb: true)) {
+                await _isUrlDirectlyPlayable(
+                  url,
+                  checkPast1Mb: true,
+                  verifyFullGet: verifyFullGet,
+                  userAgent: userAgent,
+                )) {
               return url;
             }
           }

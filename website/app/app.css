@@ -368,14 +368,17 @@ a { color: inherit; text-decoration: none; }
 }
 .playback-hairline-track { width: 100%; height: 2.5px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
 .playback-hairline-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--secondary), var(--tertiary), var(--highlight)); transition: width .2s linear; }
-.playback-bar-row { flex: 1; display: flex; align-items: center; gap: 9px; padding: 0 10px; }
+.playback-bar-row { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 10px; }
 .pb-art-box { width: 42px; height: 42px; border-radius: 10px; background: var(--bg-surface); border: 1px solid var(--border); overflow: hidden; padding: 4px; flex-shrink: 0; }
 .pb-art-box img { width: 100%; height: 100%; object-fit: contain; border-radius: 6px; }
 .pb-info { flex: 1; min-width: 0; cursor: pointer; }
 .pb-info strong { display: block; font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pb-info span { display: block; font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pb-icon-btn { width: 34px; height: 34px; border-radius: 50%; border: none; background: transparent; color: var(--text-secondary); font-size: 16px; cursor: pointer; display: grid; place-items: center; }
+.pb-icon-btn { width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; border: none; background: transparent; color: var(--text-secondary); font-size: 16px; cursor: pointer; display: grid; place-items: center; }
 .pb-icon-btn.fav { color: var(--highlight); }
+.pb-icon-btn.downloaded { color: var(--accent); }
+.spin-dl { animation: muxisSpin 0.9s linear infinite; }
+@keyframes muxisSpin { to { transform: rotate(360deg); } }
 .pb-circle-play {
   width: 36px; height: 36px; border-radius: 50%; border: none; cursor: pointer; flex-shrink: 0;
   background: linear-gradient(135deg, var(--accent), var(--secondary), var(--tertiary));

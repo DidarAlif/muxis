@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/muxis_colors.dart';
 import '../../app/theme/muxis_typography.dart';
+import '../../core/downloads/track_download_service.dart';
 import '../models/track.dart';
 import 'muxis_badge.dart';
 import 'muxis_liquid_surface.dart';
+import 'track_download_button.dart';
 
-class MuxisTrackRow extends StatefulWidget {
+class MuxisTrackRow extends ConsumerStatefulWidget {
   final Track track;
   final int index;
   final bool isPlaying;
@@ -27,10 +30,10 @@ class MuxisTrackRow extends StatefulWidget {
   });
 
   @override
-  State<MuxisTrackRow> createState() => _MuxisTrackRowState();
+  ConsumerState<MuxisTrackRow> createState() => _MuxisTrackRowState();
 }
 
-class _MuxisTrackRowState extends State<MuxisTrackRow> {
+class _MuxisTrackRowState extends ConsumerState<MuxisTrackRow> {
   bool _isHovered = false;
 
   @override
@@ -208,6 +211,13 @@ class _MuxisTrackRowState extends State<MuxisTrackRow> {
               onPressed: widget.onFavoriteTap,
             ),
 
+            if (widget.track.source != MusicSource.radio)
+              TrackDownloadButton(
+                track: widget.track,
+                iconSize: 18,
+                buttonSize: 32,
+              ),
+
             // Duration (hidden on ultra-narrow rows so title stays legible)
             if (rowWidth >= 380)
               SizedBox(
@@ -244,8 +254,37 @@ class _MuxisTrackRowState extends State<MuxisTrackRow> {
               onSelected: (val) {
                 if (val == 'play_next') widget.onPlayNextTap?.call();
                 if (val == 'add_queue') widget.onAddToQueueTap?.call();
+                if (val == 'download') {
+                  ref.read(trackDownloadProvider.notifier).downloadTrack(
+                    widget.track,
+                  );
+                }
               },
               itemBuilder: (context) => [
+                if (widget.track.source != MusicSource.radio)
+                  PopupMenuItem(
+                    value: 'download',
+                    child: Row(
+                      children: [
+                        Icon(
+                          ref.read(trackDownloadProvider).isDownloaded(
+                                widget.track,
+                              )
+                              ? Icons.download_done_rounded
+                              : Icons.download_rounded,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          ref.read(trackDownloadProvider).isDownloaded(
+                                widget.track,
+                              )
+                              ? 'Saved Offline'
+                              : 'Download to Device',
+                        ),
+                      ],
+                    ),
+                  ),
                 const PopupMenuItem(
                   value: 'play_next',
                   child: Row(
