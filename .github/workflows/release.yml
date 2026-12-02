@@ -4,6 +4,16 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to publish (e.g. v1.2.18)'
+        required: true
+        default: 'v1.2.18'
+
+concurrency:
+  group: release-${{ github.event.inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -127,8 +137,8 @@ jobs:
         run: |
           echo "CMAKE_GENERATOR=Visual Studio 17 2022" >> $env:GITHUB_ENV
           flutter build windows --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
-          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath Muxis-Windows-x64-${{ github.ref_name }}.zip -Force
-          Copy-Item Muxis-Windows-x64-${{ github.ref_name }}.zip Muxis-Windows-x64.zip -Force
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath Muxis-Windows-x64-${{ github.event.inputs.release_tag || github.ref_name }}.zip -Force
+          Copy-Item Muxis-Windows-x64-${{ github.event.inputs.release_tag || github.ref_name }}.zip Muxis-Windows-x64.zip -Force
 
           # Build Standard Windows Installer (.exe) via Inno Setup
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -144,19 +154,19 @@ jobs:
           if (-not (Test-Path $iscc)) {
             throw "Inno Setup compiler not found at $iscc"
           }
-          $ver = "${{ github.ref_name }}".TrimStart('v')
+          $ver = "${{ github.event.inputs.release_tag || github.ref_name }}".TrimStart('v')
           if ([string]::IsNullOrWhiteSpace($ver)) { $ver = "1.1.7" }
-          & $iscc "/DMyAppVersion=$ver" "/DOutputBaseName=Muxis-Windows-x64-Setup-${{ github.ref_name }}" "installer\windows\muxis_setup.iss"
+          & $iscc "/DMyAppVersion=$ver" "/DOutputBaseName=Muxis-Windows-x64-Setup-${{ github.event.inputs.release_tag || github.ref_name }}" "installer\windows\muxis_setup.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
-          Copy-Item "Muxis-Windows-x64-Setup-${{ github.ref_name }}.exe" "Muxis-Windows-x64-Setup.exe" -Force
+          Copy-Item "Muxis-Windows-x64-Setup-${{ github.event.inputs.release_tag || github.ref_name }}.exe" "Muxis-Windows-x64-Setup.exe" -Force
 
       # Build macOS DMG Installer
       - name: Build macOS
         if: matrix.platform.target == 'macos'
         run: |
           flutter build macos --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
-          bash scripts/build_macos_dmg.sh "Muxis-macOS-Universal-${{ github.ref_name }}.dmg"
-          cp "Muxis-macOS-Universal-${{ github.ref_name }}.dmg" "Muxis-macOS-Universal.dmg"
+          bash scripts/build_macos_dmg.sh "Muxis-macOS-Universal-${{ github.event.inputs.release_tag || github.ref_name }}.dmg"
+          cp "Muxis-macOS-Universal-${{ github.event.inputs.release_tag || github.ref_name }}.dmg" "Muxis-macOS-Universal.dmg"
 
       # Build Linux
       - name: Build Linux
@@ -164,9 +174,9 @@ jobs:
         run: |
           flutter build linux --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
           cd build/linux/x64/release/bundle
-          tar -czvf ../../../../../Muxis-Linux-x64-${{ github.ref_name }}.tar.gz .
+          tar -czvf ../../../../../Muxis-Linux-x64-${{ github.event.inputs.release_tag || github.ref_name }}.tar.gz .
           cd ../../../../..
-          cp Muxis-Linux-x64-${{ github.ref_name }}.tar.gz Muxis-Linux-x64.tar.gz
+          cp Muxis-Linux-x64-${{ github.event.inputs.release_tag || github.ref_name }}.tar.gz Muxis-Linux-x64.tar.gz
 
       # Build Android
       - name: Build Android
@@ -183,10 +193,10 @@ jobs:
           fi
           sed -i '/REQUEST_INSTALL_PACKAGES/d' android/app/src/main/AndroidManifest.xml
           flutter build appbundle --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
-          cp build/app/outputs/flutter-apk/app-release.apk ./Muxis-Android-${{ github.ref_name }}.apk
-          cp build/app/outputs/bundle/release/app-release.aab ./Muxis-Android-${{ github.ref_name }}.aab
-          cp ./Muxis-Android-${{ github.ref_name }}.apk ./Muxis-Android.apk
-          cp ./Muxis-Android-${{ github.ref_name }}.aab ./Muxis-Android.aab
+          cp build/app/outputs/flutter-apk/app-release.apk ./Muxis-Android-${{ github.event.inputs.release_tag || github.ref_name }}.apk
+          cp build/app/outputs/bundle/release/app-release.aab ./Muxis-Android-${{ github.event.inputs.release_tag || github.ref_name }}.aab
+          cp ./Muxis-Android-${{ github.event.inputs.release_tag || github.ref_name }}.apk ./Muxis-Android.apk
+          cp ./Muxis-Android-${{ github.event.inputs.release_tag || github.ref_name }}.aab ./Muxis-Android.aab
 
       # Build iOS
       - name: Build iOS
@@ -196,18 +206,18 @@ jobs:
           cd build/ios/iphoneos
           rm -rf Payload && mkdir -p Payload
           cp -R Runner.app Payload/ || cp -R *.app Payload/
-          zip -r -y ../../../Muxis-iOS-${{ github.ref_name }}.ipa Payload
-          zip -r -y ../../../Muxis-iOS-Unsigned-${{ github.ref_name }}.zip Runner.app || zip -r -y ../../../Muxis-iOS-Unsigned-${{ github.ref_name }}.zip *.app
+          zip -r -y ../../../Muxis-iOS-${{ github.event.inputs.release_tag || github.ref_name }}.ipa Payload
+          zip -r -y ../../../Muxis-iOS-Unsigned-${{ github.event.inputs.release_tag || github.ref_name }}.zip Runner.app || zip -r -y ../../../Muxis-iOS-Unsigned-${{ github.event.inputs.release_tag || github.ref_name }}.zip *.app
           cd ../../..
-          cp ./Muxis-iOS-${{ github.ref_name }}.ipa ./Muxis-iOS.ipa
-          cp ./Muxis-iOS-Unsigned-${{ github.ref_name }}.zip ./Muxis-iOS-Unsigned.zip
+          cp ./Muxis-iOS-${{ github.event.inputs.release_tag || github.ref_name }}.ipa ./Muxis-iOS.ipa
+          cp ./Muxis-iOS-Unsigned-${{ github.event.inputs.release_tag || github.ref_name }}.zip ./Muxis-iOS-Unsigned.zip
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.platform.target }}
           path: |
-            Muxis-*-${{ github.ref_name }}.*
+            Muxis-*-${{ github.event.inputs.release_tag || github.ref_name }}.*
             Muxis-Windows-x64.zip
             Muxis-Windows-x64-Setup.exe
             Muxis-macOS-Universal.dmg
@@ -240,8 +250,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: MUXIS ${{ github.ref_name }} — Prismatic Aura
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: MUXIS ${{ github.event.inputs.release_tag || github.ref_name }} — Prismatic Aura
           draft: false
           prerelease: false
           generate_release_notes: true
