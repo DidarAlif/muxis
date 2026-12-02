@@ -66,23 +66,23 @@
   };
 
   const FALLBACK_ASSETS = {
-    'windows-exe': { name: 'Muxis-Windows-x64-Setup.exe', url: `${RELEASES_PAGE}/latest/download/Muxis-Windows-x64-Setup.exe`, size: 13082490 },
-    'windows-zip': { name: 'Muxis-Windows-x64.zip', url: `${RELEASES_PAGE}/latest/download/Muxis-Windows-x64.zip`, size: 15470498 },
-    'macos-dmg': { name: 'Muxis-macOS-Universal.dmg', url: `${RELEASES_PAGE}/latest/download/Muxis-macOS-Universal.dmg`, size: 27192084 },
-    'linux-tar': { name: 'Muxis-Linux-x64.tar.gz', url: `${RELEASES_PAGE}/latest/download/Muxis-Linux-x64.tar.gz`, size: 12842653 },
-    'android-apk': { name: 'Muxis-Android.apk', url: `${RELEASES_PAGE}/latest/download/Muxis-Android.apk`, size: 29807121 },
-    'android-aab': { name: 'Muxis-Android.aab', url: `${RELEASES_PAGE}/latest/download/Muxis-Android.aab`, size: 30594777 },
-    'ios-ipa': { name: 'Muxis-iOS.ipa', url: `${RELEASES_PAGE}/latest/download/Muxis-iOS.ipa`, size: 13059059 },
-    'ios-zip': { name: 'Muxis-iOS-Unsigned.zip', url: `${RELEASES_PAGE}/latest/download/Muxis-iOS-Unsigned.zip`, size: 13055411 },
+    'windows-exe': { name: 'Muxis-Windows-x64-Setup.exe', url: `${RELEASES_PAGE}/latest/download/Muxis-Windows-x64-Setup.exe`, size: 13137969 },
+    'windows-zip': { name: 'Muxis-Windows-x64.zip', url: `${RELEASES_PAGE}/latest/download/Muxis-Windows-x64.zip`, size: 15570915 },
+    'macos-dmg': { name: 'Muxis-macOS-Universal.dmg', url: `${RELEASES_PAGE}/latest/download/Muxis-macOS-Universal.dmg`, size: 25002626 },
+    'linux-tar': { name: 'Muxis-Linux-x64.tar.gz', url: `${RELEASES_PAGE}/latest/download/Muxis-Linux-x64.tar.gz`, size: 12910473 },
+    'android-apk': { name: 'Muxis-Android.apk', url: `${RELEASES_PAGE}/latest/download/Muxis-Android.apk`, size: 29964808 },
+    'android-aab': { name: 'Muxis-Android.aab', url: `${RELEASES_PAGE}/latest/download/Muxis-Android.aab`, size: 30752448 },
+    'ios-ipa': { name: 'Muxis-iOS.ipa', url: `${RELEASES_PAGE}/latest/download/Muxis-iOS.ipa`, size: 13112856 },
+    'ios-zip': { name: 'Muxis-iOS-Unsigned.zip', url: `${RELEASES_PAGE}/latest/download/Muxis-iOS-Unsigned.zip`, size: 13109208 },
     'checksums': { name: 'checksums-sha256.txt', url: `${RELEASES_PAGE}/latest/download/checksums-sha256.txt`, size: 1464 }
   };
 
   let currentRelease = {
-    version: '1.2.14',
-    tag: 'v1.2.14',
-    title: 'MUXIS v1.2.14 — Prismatic Aura',
-    publishedAt: '2026-11-28T08:13:47Z',
-    htmlUrl: `${RELEASES_PAGE}/tag/v1.2.14`,
+    version: '1.2.18',
+    tag: 'v1.2.18',
+    title: 'MUXIS v1.2.18 — Prismatic Aura',
+    publishedAt: '2026-12-02T19:39:28Z',
+    htmlUrl: `${RELEASES_PAGE}/tag/v1.2.18`,
     body: '',
     sourceLabel: 'Synced Baseline',
     assets: Object.assign({}, FALLBACK_ASSETS)
@@ -735,7 +735,7 @@
   }
 
   function applyWorkerPayload(wk) {
-    const cleanVer = String(wk.latest_version || '1.2.14').replace(/^v/i, '');
+    const cleanVer = String(wk.latest_version || '1.2.18').replace(/^v/i, '');
     const tag = `v${cleanVer}`;
     const p = wk.platforms || {};
     const assets = Object.assign({}, FALLBACK_ASSETS);

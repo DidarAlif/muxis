@@ -1,51 +1,51 @@
 {
-  "tag_name": "v1.2.17",
-  "name": "MUXIS v1.2.17 — Prismatic Aura",
-  "published_at": "2026-11-28T23:17:15Z",
+  "tag_name": "v1.2.18",
+  "name": "MUXIS v1.2.18 — Prismatic Aura",
+  "published_at": "2026-12-02T19:39:28Z",
   "draft": false,
   "prerelease": false,
-  "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.17",
-  "body": "### What's New in MUXIS v1.2.17\n- Fixed YouTube Music playlists showing `0 tracks` / \"No Playable Tracks Loaded Yet\" across InnerTube (`X-Goog-PageId` Brand Account support, unauthenticated public/unlisted fallback, HTML `initialData.push` extractor, `playlistVideoRenderer`/menu parsers, and updated `WEB_REMIX` client headers)\n- Upgraded Windows hidden WebView2 playlist hydration to capture `DELEGATED_SESSION_ID` (`ytPageId`) + `SESSION_INDEX`, extract `window.ytInitialData`, scrape rendered DOM playlist rows when needed, and hydrate public playlists cleanly\n- Prevented `Sync Library` from wiping already-hydrated playlist tracks, fixed `hydratePlaylistTracks` crashes on featured/carousel playlists, and added live track-state reconciliation plus a quick Sync Library action on empty playlist views",
+  "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.18",
+  "body": "### What's New in MUXIS v1.2.18\n- Fixed Up Next play queue drag-and-drop reordering and tap-to-play track selection by disabling overlapping default drag handles and wiring ReorderableDragStartListener + playQueueIndex\n- Fixed responsive panel shrinking layout distortion across narrow desktop windows by floating RightDrawerPanel as an overlay below 1180px and adapting hero banners, track rows, and scroll views to local LayoutBuilder bounds\n- Centered synchronized lyrics vertically in both Aurora Now Playing and the side drawer with previous lines above and upcoming lines below\n- Switched audio stream resolution to prioritize real-time highest-bitrate adaptive streams (with Boosted Lossless DSP headroom option) and kept database storage strictly for user credentials, preferences, Favorites, Playlists, local tracks, and a bounded 25-track recent cache\n- Built native drag-and-drop macOS Universal .dmg installer (Muxis-macOS-Universal.dmg) matching the Windows .exe setup experience\n- Added Community Reviews section on muxis.pages.dev backed by Cloudflare D1 with one-IP-one-review editing and collapsible shrink/expand layout",
   "assets": [
     {
       "name": "Muxis-Windows-x64-Setup.exe",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Windows-x64-Setup.exe",
-      "size": 13134956
+      "size": 13137969
     },
     {
       "name": "Muxis-Windows-x64.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Windows-x64.zip",
-      "size": 15566116
+      "size": 15570915
     },
     {
-      "name": "Muxis-macOS-Universal.zip",
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-macOS-Universal.zip",
-      "size": 24014469
+      "name": "Muxis-macOS-Universal.dmg",
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-macOS-Universal.dmg",
+      "size": 25002626
     },
     {
       "name": "Muxis-Linux-x64.tar.gz",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Linux-x64.tar.gz",
-      "size": 12902674
+      "size": 12910473
     },
     {
       "name": "Muxis-Android.apk",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Android.apk",
-      "size": 29952581
+      "size": 29964808
     },
     {
       "name": "Muxis-Android.aab",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Android.aab",
-      "size": 30740232
+      "size": 30752448
     },
     {
       "name": "Muxis-iOS.ipa",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-iOS.ipa",
-      "size": 13105652
+      "size": 13112856
     },
     {
       "name": "Muxis-iOS-Unsigned.zip",
       "browser_download_url": "https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-iOS-Unsigned.zip",
-      "size": 13102004
+      "size": 13109208
     },
     {
       "name": "checksums-sha256.txt",
