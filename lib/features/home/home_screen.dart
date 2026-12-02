@@ -142,23 +142,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             Row(
                               children: [
                                 if (compactHero) ...[
-                                  Container(
+                                  SizedBox(
                                     width: 44,
                                     height: 44,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(12),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withOpacity(0.24),
-                                          blurRadius: 10,
-                                          offset: const Offset(0, 4),
-                                        ),
-                                      ],
-                                    ),
-                                    clipBehavior: Clip.antiAlias,
                                     child: Image.asset(
                                       'assets/brand/app_icon_1024.png',
-                                      fit: BoxFit.cover,
+                                      fit: BoxFit.contain,
                                       filterQuality: FilterQuality.high,
                                     ),
                                   ),
@@ -294,23 +283,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
+                            SizedBox(
                               width: 112,
-                              height: 112,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(28),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.32),
-                                    blurRadius: 22,
-                                    offset: const Offset(0, 10),
-                                  ),
-                                ],
-                              ),
-                              clipBehavior: Clip.antiAlias,
+                              height: 92,
                               child: Image.asset(
                                 'assets/brand/app_icon_1024.png',
-                                fit: BoxFit.cover,
+                                fit: BoxFit.contain,
                                 filterQuality: FilterQuality.high,
                               ),
                             ),

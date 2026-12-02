@@ -248,13 +248,6 @@ class MobilePlaybackBar extends ConsumerWidget {
   }
 
   Widget _buildIdleLogo(bool isDark) {
-    if (!isDark) {
-      return Image.asset(
-        'assets/brand/app_icon_1024.png',
-        fit: BoxFit.cover,
-        filterQuality: FilterQuality.high,
-      );
-    }
     return Padding(
       padding: const EdgeInsets.all(6),
       child: Image.asset(

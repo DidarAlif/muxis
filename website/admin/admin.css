@@ -53,7 +53,7 @@ body {
 }
 
 .brand-row { display: flex; align-items: center; gap: 12px; }
-.app-tile { width: 42px; height: 42px; border-radius: 12px; background: #fff; padding: 2px; }
+.app-tile { width: 42px; height: 42px; border-radius: 0; background: transparent; padding: 0; object-fit: contain; }
 .title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .title-line strong { font-size: 16px; font-weight: 900; letter-spacing: 0.1em; }
 .badge-chip {

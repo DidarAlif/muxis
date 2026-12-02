@@ -2307,13 +2307,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     runSpacing: 6,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
+                      SizedBox(
+                        width: 40,
+                        height: 40,
                         child: Image.asset(
                           'assets/brand/app_icon_1024.png',
-                          width: 40,
-                          height: 40,
-                          fit: BoxFit.cover,
+                          fit: BoxFit.contain,
                           filterQuality: FilterQuality.high,
                         ),
                       ),

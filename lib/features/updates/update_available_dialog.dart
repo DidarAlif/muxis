@@ -88,27 +88,16 @@ class UpdateAvailableDialog extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Header with white-backgrounded app icon badge
+                    // Header with transparent app icon mark
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
+                        SizedBox(
                           width: isMobile ? 48 : 56,
                           height: isMobile ? 48 : 56,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: [
-                              BoxShadow(
-                                color: accent.withValues(alpha: 0.28),
-                                blurRadius: 14,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          clipBehavior: Clip.antiAlias,
                           child: Image.asset(
                             'assets/brand/app_icon_1024.png',
-                            fit: BoxFit.cover,
+                            fit: BoxFit.contain,
                             filterQuality: FilterQuality.high,
                           ),
                         ),

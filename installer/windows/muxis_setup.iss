@@ -8,7 +8,7 @@
 #define MyAppExeName "muxis.exe"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.19"
+  #define MyAppVersion "1.2.20"
 #endif
 
 #ifndef ReleaseDir

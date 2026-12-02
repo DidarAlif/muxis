@@ -208,24 +208,12 @@ class _AuthDialogState extends ConsumerState<AuthDialog> {
         children: [
           Row(
             children: [
-              Container(
+              SizedBox(
                 width: 44,
                 height: 44,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  color: Colors.white,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.18),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                clipBehavior: Clip.antiAlias,
                 child: Image.asset(
                   'assets/brand/app_icon_1024.png',
-                  fit: BoxFit.cover,
+                  fit: BoxFit.contain,
                   filterQuality: FilterQuality.high,
                 ),
               ),
@@ -329,17 +317,12 @@ class _AuthDialogState extends ConsumerState<AuthDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (!isWideShowcase) ...[
-                Container(
+                SizedBox(
                   width: 38,
                   height: 38,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    color: Colors.white,
-                  ),
-                  clipBehavior: Clip.antiAlias,
                   child: Image.asset(
                     'assets/brand/app_icon_1024.png',
-                    fit: BoxFit.cover,
+                    fit: BoxFit.contain,
                     filterQuality: FilterQuality.high,
                   ),
                 ),
