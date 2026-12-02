@@ -12,6 +12,7 @@ import '../../core/lyrics/lyrics_service.dart';
 import '../../shared/models/lyrics_line.dart';
 import '../../shared/models/track.dart';
 import 'audio_visualizer.dart';
+import 'synced_lyrics_view.dart';
 
 class RightDrawerPanel extends ConsumerStatefulWidget {
   final VoidCallback onClose;
@@ -158,7 +159,12 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
                   children: [
                     _buildQueueList(playback, audioService, isDark, accent),
                     hasLyrics
-                        ? _buildLyricsView(playback.position, isDark, accent)
+                        ? _buildLyricsView(
+                            playback,
+                            audioService,
+                            isDark,
+                            accent,
+                          )
                         : _buildSpectrumMonitorView(
                             playback: playback,
                             eq: eq,
@@ -220,6 +226,7 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
         ),
         Expanded(
           child: ReorderableListView.builder(
+            buildDefaultDragHandles: false,
             padding: const EdgeInsets.symmetric(horizontal: 12),
             itemCount: queue.length,
             onReorder: (oldIndex, newIndex) =>
@@ -231,7 +238,6 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
               return Container(
                 key: ValueKey('${track.id}_$i'),
                 margin: const EdgeInsets.symmetric(vertical: 3),
-                padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: isCurrent
                       ? (isDark
@@ -243,85 +249,135 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
                       ? Border.all(color: accent.withValues(alpha: 0.45))
                       : null,
                 ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.drag_indicator_rounded,
-                      size: 18,
-                      color: textMuted,
+                child: Material(
+                  color: Colors.transparent,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
                     ),
-                    const SizedBox(width: 8),
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        gradient: isDark
-                            ? MuxisGradients.prismaticPrimary
-                            : MuxisGradients.prismaticLightPrimary,
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child:
-                          track.artworkUrl != null &&
-                              track.artworkUrl!.isNotEmpty
-                          ? Image.network(
-                              track.artworkUrl!,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Center(
-                                child: Icon(
-                                  Icons.music_note_rounded,
-                                  size: 18,
-                                  color: isDark ? Colors.black : Colors.white,
-                                ),
+                    child: Row(
+                      children: [
+                        ReorderableDragStartListener(
+                          index: i,
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.grab,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 8,
                               ),
-                            )
-                          : Center(
                               child: Icon(
-                                Icons.music_note_rounded,
+                                Icons.drag_indicator_rounded,
                                 size: 18,
-                                color: isDark ? Colors.black : Colors.white,
+                                color: textMuted,
                               ),
                             ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            track.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: isCurrent
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: isCurrent
-                                  ? accent
-                                  : (isDark
-                                        ? MuxisColors.textPrimaryDark
-                                        : MuxisColors.textPrimaryLight),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => audioService.playQueueIndex(i),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(8),
+                                      gradient: isDark
+                                          ? MuxisGradients.prismaticPrimary
+                                          : MuxisGradients
+                                                .prismaticLightPrimary,
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child:
+                                        track.artworkUrl != null &&
+                                            track.artworkUrl!.isNotEmpty
+                                        ? Image.network(
+                                            track.artworkUrl!,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) =>
+                                                Center(
+                                                  child: Icon(
+                                                    Icons.music_note_rounded,
+                                                    size: 18,
+                                                    color: isDark
+                                                        ? Colors.black
+                                                        : Colors.white,
+                                                  ),
+                                                ),
+                                          )
+                                        : Center(
+                                            child: Icon(
+                                              Icons.music_note_rounded,
+                                              size: 18,
+                                              color: isDark
+                                                  ? Colors.black
+                                                  : Colors.white,
+                                            ),
+                                          ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          track.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: isCurrent
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: isCurrent
+                                                ? accent
+                                                : (isDark
+                                                      ? MuxisColors
+                                                            .textPrimaryDark
+                                                      : MuxisColors
+                                                            .textPrimaryLight),
+                                          ),
+                                        ),
+                                        Text(
+                                          track.artist,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: textMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          Text(
-                            track.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: textMuted),
+                        ),
+                        IconButton(
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: textMuted,
                           ),
-                        ],
-                      ),
+                          tooltip: 'Remove from queue',
+                          onPressed: () => audioService.removeFromQueue(i),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      icon: Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: textMuted,
-                      ),
-                      onPressed: () => audioService.removeFromQueue(i),
-                    ),
-                  ],
+                  ),
                 ),
               );
             },
@@ -518,49 +574,25 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
     );
   }
 
-  Widget _buildLyricsView(Duration currentPosition, bool isDark, Color accent) {
-    return ListView.builder(
-      padding: const EdgeInsets.all(20),
-      itemCount: _lyrics.length,
-      itemBuilder: (context, i) {
-        final line = _lyrics[i];
-        final isActive =
-            currentPosition >= line.startTime &&
-            (line.endTime == null || currentPosition < line.endTime!);
-
-        return Padding(
-          padding: EdgeInsets.symmetric(vertical: isActive ? 10 : 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                line.text,
-                style: TextStyle(
-                  fontSize: isActive ? 16 : 14,
-                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
-                  color: isActive
-                      ? accent
-                      : (isDark
-                            ? MuxisColors.textSecondaryDark
-                            : MuxisColors.textSecondaryLight),
-                ),
-              ),
-              if (line.translation != null) ...[
-                const SizedBox(height: 2),
-                Text(
-                  line.translation!,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark
-                        ? MuxisColors.textMutedDark
-                        : MuxisColors.textMutedLight,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
+  Widget _buildLyricsView(
+    PlaybackState playback,
+    AudioPlaybackService audioService,
+    bool isDark,
+    Color accent,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: MuxisSyncedLyricsView(
+        lyrics: _lyrics,
+        currentPosition: playback.position,
+        isDark: isDark,
+        accent: accent,
+        trackKey: playback.currentTrack?.id,
+        activeFontSize: 16.5,
+        inactiveFontSize: 13.5,
+        horizontalPadding: 6.0,
+        onSeek: audioService.seek,
+      ),
     );
   }
 }

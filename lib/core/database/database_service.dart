@@ -10,8 +10,14 @@ final databaseServiceProvider = Provider<DatabaseService>((ref) {
   return DatabaseService();
 });
 
+/// Stores ONLY user library state & credentials/preferences references:
+/// Favorites, Playlists, local audio file references, offline sync mutations,
+/// and a small bounded cache of recently played tracks. General streaming
+/// catalogs are NOT stored persistently and resolve live from the platform.
 class DatabaseService {
   static const String _dbFileName = 'muxis_library.json';
+  static const int maxCachedRecentTracks = 25;
+  static const int maxHistoryEntries = 30;
   File? _dataFile;
 
   final List<Track> _tracks = [];
@@ -89,13 +95,14 @@ class DatabaseService {
               )
               .map((t) => t.id)
               .toSet();
-          if (staleFakeIds.isNotEmpty) {
-            _tracks.removeWhere((t) => staleFakeIds.contains(t.id));
-            _favoriteIds.removeWhere(staleFakeIds.contains);
-            _historyIds.removeWhere(staleFakeIds.contains);
-            for (final list in _playlists.values) {
-              list.removeWhere(staleFakeIds.contains);
-            }
+          final historyTrimmed = _historyIds.length > maxHistoryEntries;
+          if (historyTrimmed) {
+            _historyIds.removeRange(maxHistoryEntries, _historyIds.length);
+          }
+
+          if (staleFakeIds.isNotEmpty ||
+              historyTrimmed ||
+              _pruneUnreferencedTracks()) {
             await _persist();
           } else {
             _revision++;
@@ -121,6 +128,51 @@ class DatabaseService {
       }
     }
     await _persist();
+  }
+
+  /// Retains only local audio, Favorites, Playlists, and up to [maxCachedRecentTracks]
+  /// recently played tracks so general catalog/discovery streams never bloat DB.
+  bool _pruneUnreferencedTracks() {
+    final retainedIds = <String>{
+      ..._favoriteIds,
+      ..._historyIds.take(maxCachedRecentTracks),
+      for (final list in _playlists.values) ...list,
+    };
+    final before = _tracks.length;
+    _tracks.removeWhere((t) {
+      final isLocalFile =
+          t.localFilePath != null && t.localFilePath!.isNotEmpty;
+      return !isLocalFile && !retainedIds.contains(t.id);
+    });
+    return _tracks.length != before;
+  }
+
+  /// Records playback of [track] into the bounded recent cache without persisting
+  /// unreferenced catalog tracks long-term.
+  Future<void> recordPlayedTrack(Track track) async {
+    final existingIdx = _tracks.indexWhere((t) => t.id == track.id);
+    if (existingIdx >= 0) {
+      _tracks[existingIdx] = track;
+    } else {
+      _tracks.add(track);
+    }
+    _historyIds.remove(track.id);
+    _historyIds.insert(0, track.id);
+    if (_historyIds.length > maxHistoryEntries) {
+      _historyIds.removeRange(maxHistoryEntries, _historyIds.length);
+    }
+    _pruneUnreferencedTracks();
+    await _persist();
+  }
+
+  /// Returns lightweight initial queue tracks (bounded recent cache, or Favorites
+  /// fallback) instead of dumping every DB entry on startup.
+  List<Track> getQueueSeedTracks({int limit = maxCachedRecentTracks}) {
+    final recent = getRecentlyPlayed();
+    if (recent.isNotEmpty) {
+      return recent.take(limit).toList();
+    }
+    return getFavoriteTracks().take(limit).toList();
   }
 
   List<Track> getAllTracks() => List.unmodifiable(_tracks);
@@ -187,8 +239,8 @@ class DatabaseService {
   Future<void> recordHistory(String trackId) async {
     _historyIds.remove(trackId);
     _historyIds.insert(0, trackId);
-    if (_historyIds.length > 100) {
-      _historyIds.removeLast();
+    if (_historyIds.length > maxHistoryEntries) {
+      _historyIds.removeRange(maxHistoryEntries, _historyIds.length);
     }
     await _persist();
   }
@@ -223,8 +275,8 @@ class DatabaseService {
         changed = true;
       }
     }
-    if (_historyIds.length > 100) {
-      _historyIds.removeRange(100, _historyIds.length);
+    if (_historyIds.length > maxHistoryEntries) {
+      _historyIds.removeRange(maxHistoryEntries, _historyIds.length);
       changed = true;
     }
     if (changed) {
@@ -291,6 +343,7 @@ class DatabaseService {
   }
 
   Future<void> _persist() async {
+    _pruneUnreferencedTracks();
     _revision++;
     if (_dataFile == null) return;
     try {

@@ -77,6 +77,8 @@ class Track {
   }
 
   Map<String, dynamic> toMap() {
+    final persistDirectStreamUrl =
+        source == MusicSource.radio || source == MusicSource.publicDomain;
     return {
       'id': id,
       'title': title,
@@ -87,7 +89,7 @@ class Track {
       'durationMs': duration.inMilliseconds,
       'artworkUrl': artworkUrl,
       'localFilePath': localFilePath,
-      'streamUrl': streamUrl,
+      'streamUrl': persistDirectStreamUrl ? streamUrl : null,
       'source': source.name,
       'isLocal': isLocal,
       'isFavorite': isFavorite ? 1 : 0,

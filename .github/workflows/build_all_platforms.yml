@@ -111,16 +111,14 @@ jobs:
       - name: Build macOS App
         run: flutter build macos --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
 
-      - name: Package macOS App
-        run: |
-          cd build/macos/Build/Products/Release
-          zip -r -y ../../../../../Muxis-macOS-Universal.zip muxis.app || zip -r -y ../../../../../Muxis-macOS-Universal.zip *.app
+      - name: Package macOS DMG Installer
+        run: bash scripts/build_macos_dmg.sh Muxis-macOS-Universal.dmg
 
       - name: Upload macOS Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Muxis-macOS-Universal
-          path: Muxis-macOS-Universal.zip
+          path: Muxis-macOS-Universal.dmg
           retention-days: 14
 
   build-linux:

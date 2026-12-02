@@ -13,6 +13,7 @@ import '../../providers/spotify_music_provider.dart';
 import '../../shared/models/track.dart';
 import '../../shared/utils/storage_scanner_utils.dart';
 import '../database/database_service.dart';
+import '../storage/preferences_service.dart';
 import 'dsp/equalizer_node.dart';
 import 'dsp/vocal_remover.dart';
 import 'muxis_audio_handler.dart';
@@ -62,6 +63,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
 
   EqualizerState _currentEq = EqualizerState.initial();
   AudioStudioState _currentStudio = const AudioStudioState();
+  bool _isBoostedLossless = false;
 
   AudioPlaybackService({
     AudioPlayer? player,
@@ -79,8 +81,9 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
        super(const PlaybackState()) {
     _bindAudioHandler();
     _initAudioListeners();
+    unawaited(refreshAudioQualityPreference());
     if (_databaseService != null) {
-      final saved = _databaseService!.getAllTracks();
+      final saved = _databaseService!.getQueueSeedTracks();
       if (saved.isNotEmpty) {
         loadInitialTracks(saved);
       }
@@ -128,11 +131,24 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     } catch (_) {}
   }
 
+  Future<void> refreshAudioQualityPreference() async {
+    try {
+      final quality = await PreferencesService().getAudioQuality();
+      final boosted = quality.contains('Boosted Lossless');
+      if (boosted != _isBoostedLossless) {
+        _isBoostedLossless = boosted;
+        _applyAcousticVolumeAndDsp();
+      }
+    } catch (_) {}
+  }
+
   void _applyAcousticVolumeAndDsp() {
     try {
       final baseVolume = state.isMuted ? 0.0 : state.volume;
       final acousticMultiplier = _currentEq.computeAcousticGainMultiplier();
-      final effectiveVolume = (baseVolume * acousticMultiplier).clamp(0.0, 1.0);
+      final losslessBoost = _isBoostedLossless ? 1.18 : 1.0;
+      final effectiveVolume = (baseVolume * acousticMultiplier * losslessBoost)
+          .clamp(0.0, 1.0);
       _player.setVolume(effectiveVolume);
     } catch (_) {}
   }
@@ -241,12 +257,29 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     _syncHandlerState();
   }
 
-  Future<void> playTrack(Track track, {List<Track>? newQueue}) async {
+  /// Plays the item at [index] in the current playback queue without ambiguity.
+  Future<void> playQueueIndex(int index) async {
+    if (index < 0 || index >= state.queue.length) return;
+    await playTrack(
+      state.queue[index],
+      newQueue: state.queue,
+      queueIndex: index,
+    );
+  }
+
+  Future<void> playTrack(
+    Track track, {
+    List<Track>? newQueue,
+    int? queueIndex,
+  }) async {
     final requestId = ++_playRequestId;
     final queue =
         newQueue ??
         (state.queue.contains(track) ? state.queue : [...state.queue, track]);
-    final index = queue.indexOf(track);
+    final index =
+        (queueIndex != null && queueIndex >= 0 && queueIndex < queue.length)
+        ? queueIndex
+        : queue.indexOf(track);
 
     _hasLoadedSource = false;
     state = state.copyWith(
@@ -293,11 +326,18 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
         if (_isDisposed || requestId != _playRequestId) return;
         _hasLoadedSource = true;
         await _player.play();
-        _databaseService?.recordHistory(track.id);
+        _databaseService?.recordPlayedTrack(track);
         return;
       }
 
-      if (track.streamUrl != null && track.streamUrl!.isNotEmpty) {
+      final useDirectStreamUrl =
+          track.streamUrl != null &&
+          track.streamUrl!.isNotEmpty &&
+          (track.source == MusicSource.radio ||
+              track.source == MusicSource.publicDomain ||
+              (!track.streamUrl!.contains('googlevideo.com') &&
+                  !track.streamUrl!.contains('sndcdn.com')));
+      if (useDirectStreamUrl) {
         playUri = track.streamUrl;
       } else if (track.source == MusicSource.youtube) {
         playUri = await _innerTubeProvider.resolveAudioStreamUrl(track);
@@ -389,7 +429,8 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
         if (_isDisposed || requestId != _playRequestId) return;
         _hasLoadedSource = true;
         await _player.play();
-        _databaseService?.recordHistory(track.id);
+        _databaseService?.recordPlayedTrack(track);
+        unawaited(refreshAudioQualityPreference());
       } else {
         state = state.copyWith(
           status: PlaybackStatus.error,
@@ -540,7 +581,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
       }
     }
 
-    playTrack(state.queue[nextIndex]);
+    playTrack(state.queue[nextIndex], queueIndex: nextIndex);
   }
 
   void playPrevious() {
@@ -555,7 +596,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     if (prevIndex < 0) {
       prevIndex = state.queue.length - 1;
     }
-    playTrack(state.queue[prevIndex]);
+    playTrack(state.queue[prevIndex], queueIndex: prevIndex);
   }
 
   void addToQueue(Track track, {bool playNext = false}) {
@@ -676,8 +717,11 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   void toggleFavoriteTrack(Track target) {
     final isFavNow =
         !(_databaseService?.isFavorite(target.id) ?? target.isFavorite);
-    _databaseService?.toggleFavorite(target.id);
     final updated = target.copyWith(isFavorite: isFavNow);
+    if (isFavNow) {
+      _databaseService?.importSyncedTrackMetadata(updated);
+    }
+    _databaseService?.toggleFavorite(target.id);
     final updatedQueue = state.queue
         .map((t) => t.id == target.id ? updated : t)
         .toList();

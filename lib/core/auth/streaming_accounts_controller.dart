@@ -977,10 +977,6 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
               )
               .toList(),
           'likedTracks': sp.likedTracks.take(60).map(_trackToCloudDto).toList(),
-          'recommendedTracks': sp.recommendedTracks
-              .take(30)
-              .map(_trackToCloudDto)
-              .toList(),
         },
       );
     } catch (_) {}

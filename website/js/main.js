@@ -68,7 +68,7 @@
   const FALLBACK_ASSETS = {
     'windows-exe': { name: 'Muxis-Windows-x64-Setup.exe', url: `${RELEASES_PAGE}/latest/download/Muxis-Windows-x64-Setup.exe`, size: 13082490 },
     'windows-zip': { name: 'Muxis-Windows-x64.zip', url: `${RELEASES_PAGE}/latest/download/Muxis-Windows-x64.zip`, size: 15470498 },
-    'macos-zip': { name: 'Muxis-macOS-Universal.zip', url: `${RELEASES_PAGE}/latest/download/Muxis-macOS-Universal.zip`, size: 27192084 },
+    'macos-dmg': { name: 'Muxis-macOS-Universal.dmg', url: `${RELEASES_PAGE}/latest/download/Muxis-macOS-Universal.dmg`, size: 27192084 },
     'linux-tar': { name: 'Muxis-Linux-x64.tar.gz', url: `${RELEASES_PAGE}/latest/download/Muxis-Linux-x64.tar.gz`, size: 12842653 },
     'android-apk': { name: 'Muxis-Android.apk', url: `${RELEASES_PAGE}/latest/download/Muxis-Android.apk`, size: 29807121 },
     'android-aab': { name: 'Muxis-Android.aab', url: `${RELEASES_PAGE}/latest/download/Muxis-Android.aab`, size: 30594777 },
@@ -99,6 +99,7 @@
     initAudioVisualizers();
     initPlatformDetection();
     initLiveReleaseSync();
+    initCommunityReviews();
     initPublicAdSense();
   });
 
@@ -643,7 +644,7 @@
 
     const map = {
       windows: { label: `Download for Windows (${tag})`, dock: `Get Windows (${tag})`, href: assets['windows-exe'].url, note: 'Windows 10/11 (x64 Installer • Portable .zip available)' },
-      macos: { label: `Download for macOS (${tag})`, dock: `Get macOS (${tag})`, href: assets['macos-zip'].url, note: 'macOS Universal (Apple Silicon + Intel)' },
+      macos: { label: `Download macOS Installer (${tag})`, dock: `Get macOS (${tag})`, href: assets['macos-dmg'].url, note: 'macOS Universal DMG Installer (Apple Silicon + Intel)' },
       linux: { label: `Download for Linux (${tag})`, dock: `Get Linux (${tag})`, href: assets['linux-tar'].url, note: 'Linux x86_64 App Bundle (.tar.gz)' },
       android: { label: `Download Android APK (${tag})`, dock: `Get APK (${tag})`, href: assets['android-apk'].url, note: 'Signed Universal APK • Android 6.0+' },
       ios: { label: 'Install iPhone Web App (1-Tap PWA)', dock: 'Open iOS App', href: 'app/', note: 'Safari -> Add to Home Screen (No PC needed) • .ipa also available on Download page' }
@@ -669,7 +670,7 @@
     const matchers = [
       ['windows-exe', (n) => /^Muxis-Windows-x64-Setup\.exe$/i.test(n), /setup.*\.exe$/i],
       ['windows-zip', (n) => /^Muxis-Windows-x64\.zip$/i.test(n), /^Muxis-Windows.*\.zip$/i],
-      ['macos-zip', (n) => /^Muxis-macOS-Universal\.zip$/i.test(n), /^Muxis-macOS.*\.zip$/i],
+      ['macos-dmg', (n) => /^Muxis-macOS-Universal\.dmg$/i.test(n), /^Muxis-macOS.*\.(dmg|zip)$/i],
       ['linux-tar', (n) => /^Muxis-Linux-x64\.tar\.gz$/i.test(n), /^Muxis-Linux.*\.tar\.gz$/i],
       ['android-apk', (n) => /^Muxis-Android\.apk$/i.test(n), /^Muxis-Android.*\.apk$/i],
       ['android-aab', (n) => /^Muxis-Android\.aab$/i.test(n), /^Muxis-Android.*\.aab$/i],
@@ -739,7 +740,7 @@
     const p = wk.platforms || {};
     const assets = Object.assign({}, FALLBACK_ASSETS);
     if (p.windows && p.windows.download_url) assets['windows-zip'].url = p.windows.download_url;
-    if (p.macos && p.macos.download_url) assets['macos-zip'].url = p.macos.download_url;
+    if (p.macos && p.macos.download_url) assets['macos-dmg'].url = p.macos.download_url;
     if (p.linux && p.linux.download_url) assets['linux-tar'].url = p.linux.download_url;
     if (p.android && p.android.download_url) assets['android-apk'].url = p.android.download_url;
     if (p.ios && p.ios.download_url) assets['ios-ipa'].url = p.ios.download_url;
@@ -845,5 +846,386 @@
         (window.adsbygoogle = window.adsbygoogle || []).push({});
       } catch (_) {}
     });
+  }
+
+  // =========================================================================
+  // 9. Public Website Community Reviews (1 IP = 1 Review, Editable & Collapsible)
+  // =========================================================================
+  function initCommunityReviews() {
+    const section = document.getElementById('reviews');
+    if (!section) return;
+
+    const REVIEWS_API = 'https://muxis-api-worker.a-leaf-org.workers.dev/api/reviews';
+    const PREVIEW_LIMIT = 3;
+
+    const collapsibleBody = document.getElementById('reviews-collapsible-body');
+    const collapseBtn = document.getElementById('reviews-collapse-btn');
+    const avgStarsEl = document.getElementById('reviews-avg-stars');
+    const avgScoreEl = document.getElementById('reviews-avg-score');
+    const totalCountEl = document.getElementById('reviews-total-count');
+
+    const composerToggle = document.getElementById('review-composer-toggle');
+    const formEl = document.getElementById('review-form-body');
+    const modeChipEl = document.getElementById('review-mode-chip');
+    const formHeadingEl = document.getElementById('review-form-heading');
+    const nameInput = document.getElementById('review-name');
+    const roleSelect = document.getElementById('review-role');
+    const commentInput = document.getElementById('review-comment');
+    const charCountEl = document.getElementById('review-char-count');
+    const statusEl = document.getElementById('review-status-msg');
+    const submitBtn = document.getElementById('review-submit-btn');
+    const starBtns = Array.from(document.querySelectorAll('#review-stars-input .star-btn'));
+
+    const listContainer = document.getElementById('reviews-list-container');
+    const expandRow = document.getElementById('reviews-expand-row');
+    const expandToggleBtn = document.getElementById('reviews-expand-toggle');
+
+    let selectedRating = 5;
+    let isSectionCollapsed = false;
+    let isFormShrunk = false;
+    let showAllReviews = false;
+    let cachedPayload = { totalCount: 0, averageRating: 0, reviews: [], myReview: null };
+
+    function renderStarButtons(hoverValue) {
+      const target = hoverValue || selectedRating;
+      starBtns.forEach((btn) => {
+        const val = Number(btn.dataset.star || 0);
+        btn.classList.toggle('active', val <= selectedRating);
+        btn.classList.toggle('hovered', Boolean(hoverValue && val <= target));
+      });
+    }
+
+    starBtns.forEach((btn) => {
+      const val = Number(btn.dataset.star || 5);
+      btn.addEventListener('click', () => {
+        selectedRating = val;
+        renderStarButtons(0);
+      });
+      btn.addEventListener('mouseenter', () => renderStarButtons(val));
+      btn.addEventListener('mouseleave', () => renderStarButtons(0));
+    });
+
+    function updateCharCounter() {
+      if (!commentInput || !charCountEl) return;
+      charCountEl.textContent = `${commentInput.value.length} / 800`;
+    }
+    if (commentInput) {
+      commentInput.addEventListener('input', updateCharCounter);
+    }
+
+    if (collapseBtn && collapsibleBody) {
+      collapseBtn.addEventListener('click', () => {
+        isSectionCollapsed = !isSectionCollapsed;
+        collapsibleBody.classList.toggle('is-collapsed', isSectionCollapsed);
+        collapseBtn.setAttribute('aria-expanded', String(!isSectionCollapsed));
+        collapseBtn.textContent = isSectionCollapsed ? 'Expand Reviews' : 'Collapse Reviews';
+      });
+    }
+
+    function setFormShrunk(shrunk) {
+      isFormShrunk = shrunk;
+      if (formEl) formEl.classList.toggle('is-shrunk', shrunk);
+      if (composerToggle) {
+        composerToggle.setAttribute('aria-expanded', String(!shrunk));
+        composerToggle.textContent = shrunk
+          ? (cachedPayload.myReview ? 'Edit Your Review' : 'Write Review')
+          : 'Shrink Form';
+      }
+    }
+
+    if (composerToggle) {
+      composerToggle.addEventListener('click', () => setFormShrunk(!isFormShrunk));
+    }
+
+    if (expandToggleBtn) {
+      expandToggleBtn.addEventListener('click', () => {
+        showAllReviews = !showAllReviews;
+        renderReviews();
+        if (!showAllReviews) {
+          section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }
+
+    function formatStarsText(rating) {
+      const n = Math.min(5, Math.max(1, Math.round(Number(rating) || 5)));
+      return '\u2605'.repeat(n) + '\u2606'.repeat(5 - n);
+    }
+
+    function formatReviewDate(iso) {
+      if (!iso) return 'Just now';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return 'Recent';
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    function applyFormState(myReview) {
+      if (myReview) {
+        if (modeChipEl) modeChipEl.textContent = 'Submitted on Your IP (Editable)';
+        if (formHeadingEl) formHeadingEl.textContent = 'Edit Your Review';
+        if (submitBtn) submitBtn.textContent = 'Update & Resubmit Review';
+        if (nameInput && !nameInput.value.trim()) nameInput.value = myReview.reviewer_name || '';
+        if (roleSelect && myReview.reviewer_role) {
+          const exists = Array.from(roleSelect.options).some((o) => o.value === myReview.reviewer_role);
+          if (!exists) {
+            const opt = document.createElement('option');
+            opt.value = myReview.reviewer_role;
+            opt.textContent = myReview.reviewer_role;
+            roleSelect.appendChild(opt);
+          }
+          roleSelect.value = myReview.reviewer_role;
+        }
+        if (commentInput && !commentInput.value.trim()) commentInput.value = myReview.comment || '';
+        if (myReview.rating) {
+          selectedRating = Number(myReview.rating);
+          renderStarButtons(0);
+        }
+        updateCharCounter();
+      } else {
+        if (modeChipEl) modeChipEl.textContent = 'One Review Per IP';
+        if (formHeadingEl) formHeadingEl.textContent = 'Share Your Experience';
+        if (submitBtn) submitBtn.textContent = 'Submit Review';
+      }
+      if (composerToggle) {
+        composerToggle.textContent = isFormShrunk
+          ? (myReview ? 'Edit Your Review' : 'Write Review')
+          : 'Shrink Form';
+      }
+    }
+
+    function openEditorForMyReview(review) {
+      if (isSectionCollapsed && collapseBtn) collapseBtn.click();
+      setFormShrunk(false);
+      if (review) {
+        if (nameInput) nameInput.value = review.reviewer_name || '';
+        if (roleSelect && review.reviewer_role) roleSelect.value = review.reviewer_role;
+        if (commentInput) commentInput.value = review.comment || '';
+        selectedRating = Number(review.rating || 5);
+        renderStarButtons(0);
+        updateCharCounter();
+      }
+      if (commentInput) {
+        commentInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        commentInput.focus();
+      }
+    }
+
+    function renderReviews() {
+      const reviews = Array.isArray(cachedPayload.reviews) ? cachedPayload.reviews : [];
+      const total = Number(cachedPayload.totalCount || reviews.length || 0);
+      const avg = Number(cachedPayload.averageRating || 0);
+
+      if (avgScoreEl) avgScoreEl.textContent = total > 0 ? `${avg.toFixed(1)} / 5.0` : 'No ratings yet';
+      if (avgStarsEl) avgStarsEl.textContent = total > 0 ? formatStarsText(Math.round(avg)) : '\u2606\u2606\u2606\u2606\u2606';
+      if (totalCountEl) totalCountEl.textContent = `${total} ${total === 1 ? 'Review' : 'Reviews'}`;
+
+      if (!listContainer) return;
+      listContainer.innerHTML = '';
+
+      if (reviews.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'glass-tile liquid-surface';
+        empty.style.gridColumn = '1 / -1';
+        const p = document.createElement('p');
+        p.textContent = 'No reviews yet — be the first listener to rate MUXIS.';
+        empty.appendChild(p);
+        listContainer.appendChild(empty);
+        if (expandRow) expandRow.style.display = 'none';
+        return;
+      }
+
+      const visible = showAllReviews ? reviews : reviews.slice(0, PREVIEW_LIMIT);
+      visible.forEach((rev) => {
+        const card = document.createElement('article');
+        card.className = `review-card liquid-surface${rev.is_mine ? ' is-mine' : ''}`;
+
+        const top = document.createElement('div');
+        top.className = 'review-card-top';
+
+        const left = document.createElement('div');
+        const nameEl = document.createElement('div');
+        nameEl.className = 'review-author';
+        nameEl.textContent = rev.reviewer_name || 'Listener';
+        left.appendChild(nameEl);
+
+        const metaRow = document.createElement('div');
+        metaRow.className = 'review-meta-row';
+        const roleTag = document.createElement('span');
+        roleTag.className = 'pill-tag';
+        roleTag.textContent = rev.reviewer_role || 'Listener';
+        metaRow.appendChild(roleTag);
+
+        if (rev.is_mine) {
+          const mineTag = document.createElement('span');
+          mineTag.className = 'pill-tag';
+          mineTag.style.borderColor = 'rgba(var(--accent-rgb), 0.45)';
+          mineTag.style.color = 'var(--accent)';
+          mineTag.textContent = 'Your Review';
+          metaRow.appendChild(mineTag);
+        }
+        left.appendChild(metaRow);
+
+        const starsEl = document.createElement('div');
+        starsEl.className = 'review-stars-display';
+        starsEl.title = `${rev.rating} out of 5 stars`;
+        starsEl.textContent = formatStarsText(rev.rating);
+
+        top.appendChild(left);
+        top.appendChild(starsEl);
+        card.appendChild(top);
+
+        const bodyEl = document.createElement('p');
+        bodyEl.className = 'review-comment-text';
+        const fullText = rev.comment || '';
+        bodyEl.textContent = fullText;
+        const isLong = fullText.length > 180 || fullText.split('\n').length > 4;
+        if (isLong) bodyEl.classList.add('is-clamped');
+        card.appendChild(bodyEl);
+
+        const foot = document.createElement('div');
+        foot.className = 'review-card-foot';
+        const dateSpan = document.createElement('span');
+        dateSpan.textContent = `${formatReviewDate(rev.updated_at || rev.created_at)}${rev.is_edited ? ' (edited)' : ''}`;
+        foot.appendChild(dateSpan);
+
+        const actions = document.createElement('span');
+        actions.style.display = 'inline-flex';
+        actions.style.gap = '10px';
+        if (isLong) {
+          const moreBtn = document.createElement('button');
+          moreBtn.type = 'button';
+          moreBtn.className = 'review-inline-btn';
+          moreBtn.textContent = 'Read more';
+          moreBtn.addEventListener('click', () => {
+            const clamped = bodyEl.classList.toggle('is-clamped');
+            moreBtn.textContent = clamped ? 'Read more' : 'Show less';
+          });
+          actions.appendChild(moreBtn);
+        }
+        if (rev.is_mine) {
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'review-inline-btn';
+          editBtn.textContent = 'Edit';
+          editBtn.addEventListener('click', () => openEditorForMyReview(rev));
+          actions.appendChild(editBtn);
+        }
+        foot.appendChild(actions);
+        card.appendChild(foot);
+        listContainer.appendChild(card);
+      });
+
+      if (expandRow && expandToggleBtn) {
+        if (reviews.length > PREVIEW_LIMIT) {
+          expandRow.style.display = 'flex';
+          const hiddenCount = reviews.length - PREVIEW_LIMIT;
+          expandToggleBtn.textContent = showAllReviews
+            ? `Shrink to Top ${PREVIEW_LIMIT}`
+            : `Show All ${reviews.length} Reviews (+${hiddenCount} more)`;
+        } else {
+          expandRow.style.display = 'none';
+        }
+      }
+    }
+
+    async function loadReviews() {
+      try {
+        const res = await fetch(REVIEWS_API, { cache: 'no-store' });
+        if (!res.ok) throw new Error('Failed to load reviews');
+        const data = await res.json();
+        cachedPayload = data || { totalCount: 0, averageRating: 0, reviews: [], myReview: null };
+        applyFormState(cachedPayload.myReview);
+        renderReviews();
+      } catch (_) {
+        if (listContainer) {
+          listContainer.innerHTML = '';
+          const fallback = document.createElement('div');
+          fallback.className = 'glass-tile liquid-surface';
+          fallback.style.gridColumn = '1 / -1';
+          const p = document.createElement('p');
+          p.textContent = 'Unable to reach the reviews service right now. You can still try submitting below.';
+          fallback.appendChild(p);
+          listContainer.appendChild(fallback);
+        }
+      }
+    }
+
+    if (formEl) {
+      formEl.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const reviewerName = (nameInput?.value || '').trim();
+        const reviewerRole = (roleSelect?.value || 'Listener').trim();
+        const comment = (commentInput?.value || '').trim();
+
+        if (reviewerName.length < 2) {
+          if (statusEl) {
+            statusEl.className = 'review-status err';
+            statusEl.textContent = 'Please enter your name (at least 2 characters).';
+          }
+          nameInput?.focus();
+          return;
+        }
+        if (comment.length < 5) {
+          if (statusEl) {
+            statusEl.className = 'review-status err';
+            statusEl.textContent = 'Please write at least 5 characters in your review.';
+          }
+          commentInput?.focus();
+          return;
+        }
+
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = cachedPayload.myReview ? 'Updating...' : 'Submitting...';
+        }
+        if (statusEl) {
+          statusEl.className = 'review-status';
+          statusEl.textContent = 'Saving your review to MUXIS Cloud D1...';
+        }
+
+        try {
+          const res = await fetch(REVIEWS_API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              reviewer_name: reviewerName,
+              reviewer_role: reviewerRole,
+              rating: selectedRating,
+              comment
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Could not submit review.');
+          }
+          cachedPayload = {
+            totalCount: data.totalCount ?? 0,
+            averageRating: data.averageRating ?? 0,
+            reviews: data.reviews || [],
+            myReview: data.myReview || data.review || null
+          };
+          applyFormState(cachedPayload.myReview);
+          renderReviews();
+          if (statusEl) {
+            statusEl.className = 'review-status ok';
+            statusEl.textContent = data.action === 'updated'
+              ? 'Your review was updated and resubmitted!'
+              : 'Thanks! Your review is live — you can edit and resubmit anytime.';
+          }
+        } catch (err) {
+          if (statusEl) {
+            statusEl.className = 'review-status err';
+            statusEl.textContent = err instanceof Error ? err.message : 'Network error submitting review.';
+          }
+          applyFormState(cachedPayload.myReview);
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
+    }
+
+    renderStarButtons(0);
+    updateCharCounter();
+    loadReviews();
   }
 })();

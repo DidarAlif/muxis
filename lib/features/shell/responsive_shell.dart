@@ -334,28 +334,55 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell>
 
                 // Top Main Workspace Area
                 Expanded(
-                  child: Row(
+                  child: Stack(
                     children: [
-                      if (isDesktop)
-                        MuxisSidebar(
-                          selectedIndex: _navIndex,
-                          onDestinationSelected: (i) =>
-                              setState(() => _navIndex = i),
-                          onOpenAudioStudio: _openAudioStudio,
-                        ),
+                      Row(
+                        children: [
+                          if (isDesktop)
+                            MuxisSidebar(
+                              selectedIndex: _navIndex,
+                              onDestinationSelected: (i) =>
+                                  setState(() => _navIndex = i),
+                              onOpenAudioStudio: _openAudioStudio,
+                            ),
 
-                      Expanded(
-                        child: Container(
-                          color: Colors.transparent,
-                          child: _buildScreen(_navIndex),
-                        ),
+                          Expanded(
+                            child: Container(
+                              color: Colors.transparent,
+                              child: _buildScreen(_navIndex),
+                            ),
+                          ),
+
+                          if (isDesktop && _isRightDrawerOpen && width >= 1180)
+                            RightDrawerPanel(
+                              onClose: () =>
+                                  setState(() => _isRightDrawerOpen = false),
+                            ),
+                        ],
                       ),
-
-                      if (isDesktop && _isRightDrawerOpen)
-                        RightDrawerPanel(
-                          onClose: () =>
-                              setState(() => _isRightDrawerOpen = false),
+                      if (isDesktop && _isRightDrawerOpen && width < 1180) ...[
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: () =>
+                                setState(() => _isRightDrawerOpen = false),
+                            child: Container(
+                              color: Colors.black.withValues(
+                                alpha: isDark ? 0.34 : 0.14,
+                              ),
+                            ),
+                          ),
                         ),
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: RightDrawerPanel(
+                            onClose: () =>
+                                setState(() => _isRightDrawerOpen = false),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

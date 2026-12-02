@@ -170,17 +170,25 @@ async function resolveYtAudioUrl(videoId: string): Promise<string | null> {
       if (!res.ok) continue;
       const json = (await res.json()) as {
         streamingData?: {
-          formats?: Array<{ url?: string; mimeType?: string; itag?: number }>;
-          adaptiveFormats?: Array<{ url?: string; mimeType?: string; audioQuality?: string }>;
+          formats?: Array<{ url?: string; mimeType?: string; itag?: number; bitrate?: number }>;
+          adaptiveFormats?: Array<{ url?: string; mimeType?: string; audioQuality?: string; bitrate?: number }>;
         };
       };
       const sd = json.streamingData;
       if (!sd) continue;
 
-      const audioFmt =
-        sd.adaptiveFormats?.find((f) => f.url && f.mimeType?.includes('audio/mp4')) ??
-        sd.adaptiveFormats?.find((f) => f.url && f.mimeType?.startsWith('audio/')) ??
-        sd.formats?.find((f) => f.url);
+      const audioCandidates = (sd.adaptiveFormats ?? [])
+        .filter((f) => Boolean(f.url) && Boolean(f.mimeType?.startsWith('audio/')))
+        .sort((a, b) => {
+          const aMp4 = a.mimeType?.includes('audio/mp4') ? 1 : 0;
+          const bMp4 = b.mimeType?.includes('audio/mp4') ? 1 : 0;
+          if (aMp4 !== bMp4) return bMp4 - aMp4;
+          return (b.bitrate ?? 0) - (a.bitrate ?? 0);
+        });
+      const progressiveCandidates = (sd.formats ?? [])
+        .filter((f) => Boolean(f.url))
+        .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+      const audioFmt = audioCandidates[0] ?? progressiveCandidates[0];
       if (audioFmt?.url) return audioFmt.url;
     } catch {}
   }
@@ -193,9 +201,15 @@ async function resolveYtAudioUrl(videoId: string): Promise<string | null> {
       });
       if (!r.ok) continue;
       const d = (await r.json()) as { audioStreams?: Array<{ url?: string; mimeType?: string; bitrate?: number }> };
-      const best =
-        d.audioStreams?.find((a) => a.url && a.mimeType?.includes('mp4')) ??
-        d.audioStreams?.find((a) => a.url);
+      const sorted = (d.audioStreams ?? [])
+        .filter((a) => Boolean(a.url))
+        .sort((a, b) => {
+          const aMp4 = a.mimeType?.includes('mp4') ? 1 : 0;
+          const bMp4 = b.mimeType?.includes('mp4') ? 1 : 0;
+          if (aMp4 !== bMp4) return bMp4 - aMp4;
+          return (b.bitrate ?? 0) - (a.bitrate ?? 0);
+        });
+      const best = sorted[0];
       if (best?.url) return best.url;
     } catch {}
   }
@@ -472,7 +486,7 @@ export async function handleStreamRoute(
       if (duration && Number(duration) > 0) qs.set('duration', duration);
 
       const getRes = await fetch(`https://lrclib.net/api/get?${qs.toString()}`, {
-        headers: { 'User-Agent': 'MUXIS/1.2.17 (Web Audio Player)' },
+        headers: { 'User-Agent': 'MUXIS/1.2.18 (Web Audio Player)' },
         signal: AbortSignal.timeout(5000),
       });
       if (getRes.ok) {
@@ -488,7 +502,7 @@ export async function handleStreamRoute(
 
       const srRes = await fetch(
         `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`.trim())}`,
-        { headers: { 'User-Agent': 'MUXIS/1.2.17 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
+        { headers: { 'User-Agent': 'MUXIS/1.2.18 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
       );
       if (srRes.ok) {
         const list = (await srRes.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string; instrumental?: boolean }>;

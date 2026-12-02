@@ -36,50 +36,58 @@ class _MuxisTrackRowState extends State<MuxisTrackRow> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final viewportWidth = MediaQuery.sizeOf(context).width;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      child: MuxisLiquidSurface(
-        onTap: widget.onTap,
-        enableGlass: false,
-        blurSigma: 0,
-        borderRadius: 12,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        colorOverride: widget.isPlaying
-            ? (isDark
-                  ? MuxisColors.elevatedSurface.withOpacity(0.85)
-                  : Colors.white.withOpacity(0.85))
-            : (_isHovered
-                  ? (isDark
-                        ? MuxisColors.hoverSurface.withOpacity(0.50)
-                        : Colors.white.withOpacity(0.55))
-                  : Colors.transparent),
-        borderOverride: widget.isPlaying
-            ? Border.all(
-                color: MuxisColors.accent(isDark).withOpacity(0.45),
-                width: 1,
-              )
-            : null,
-        child: Row(
-          children: [
-            // Index or Playing Equalizer Indicator (hidden on narrow mobile rows)
-            if (viewportWidth >= 540)
-              SizedBox(
-                width: 32,
-                child: widget.isPlaying
-                    ? _buildEqualizerIndicator()
-                    : Text(
-                        '${widget.index + 1}',
-                        style: MuxisTypography.timecode(isDark: isDark)
-                            .copyWith(
-                              color: isDark
-                                  ? MuxisColors.textMutedDark
-                                  : MuxisColors.textMutedLight,
-                            ),
-                      ),
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final rowWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+
+        return MouseRegion(
+          onEnter: (_) => setState(() => _isHovered = true),
+          onExit: (_) => setState(() => _isHovered = false),
+          child: MuxisLiquidSurface(
+            onTap: widget.onTap,
+            enableGlass: false,
+            blurSigma: 0,
+            borderRadius: 12,
+            padding: EdgeInsets.symmetric(
+              horizontal: rowWidth < 400 ? 10 : 16,
+              vertical: 8,
+            ),
+            colorOverride: widget.isPlaying
+                ? (isDark
+                      ? MuxisColors.elevatedSurface.withOpacity(0.85)
+                      : Colors.white.withOpacity(0.85))
+                : (_isHovered
+                      ? (isDark
+                            ? MuxisColors.hoverSurface.withOpacity(0.50)
+                            : Colors.white.withOpacity(0.55))
+                      : Colors.transparent),
+            borderOverride: widget.isPlaying
+                ? Border.all(
+                    color: MuxisColors.accent(isDark).withOpacity(0.45),
+                    width: 1,
+                  )
+                : null,
+            child: Row(
+              children: [
+                // Index or Playing Equalizer Indicator (hidden on narrow rows)
+                if (rowWidth >= 500)
+                  SizedBox(
+                    width: 32,
+                    child: widget.isPlaying
+                        ? _buildEqualizerIndicator()
+                        : Text(
+                            '${widget.index + 1}',
+                            style: MuxisTypography.timecode(isDark: isDark)
+                                .copyWith(
+                                  color: isDark
+                                      ? MuxisColors.textMutedDark
+                                      : MuxisColors.textMutedLight,
+                                ),
+                          ),
+                  ),
 
             // Small Cover Thumbnail
             Container(
@@ -263,6 +271,8 @@ class _MuxisTrackRowState extends State<MuxisTrackRow> {
           ],
         ),
       ),
+    );
+      },
     );
   }
 

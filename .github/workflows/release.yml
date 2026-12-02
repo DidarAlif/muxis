@@ -150,15 +150,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           Copy-Item "Muxis-Windows-x64-Setup-${{ github.ref_name }}.exe" "Muxis-Windows-x64-Setup.exe" -Force
 
-      # Build macOS
+      # Build macOS DMG Installer
       - name: Build macOS
         if: matrix.platform.target == 'macos'
         run: |
           flutter build macos --release --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }} --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
-          cd build/macos/Build/Products/Release
-          zip -r -y ../../../../../Muxis-macOS-Universal-${{ github.ref_name }}.zip muxis.app || zip -r -y ../../../../../Muxis-macOS-Universal-${{ github.ref_name }}.zip *.app
-          cd ../../../../..
-          cp Muxis-macOS-Universal-${{ github.ref_name }}.zip Muxis-macOS-Universal.zip
+          bash scripts/build_macos_dmg.sh "Muxis-macOS-Universal-${{ github.ref_name }}.dmg"
+          cp "Muxis-macOS-Universal-${{ github.ref_name }}.dmg" "Muxis-macOS-Universal.dmg"
 
       # Build Linux
       - name: Build Linux
@@ -212,7 +210,7 @@ jobs:
             Muxis-*-${{ github.ref_name }}.*
             Muxis-Windows-x64.zip
             Muxis-Windows-x64-Setup.exe
-            Muxis-macOS-Universal.zip
+            Muxis-macOS-Universal.dmg
             Muxis-Linux-x64.tar.gz
             Muxis-Android.apk
             Muxis-Android.aab

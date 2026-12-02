@@ -447,150 +447,158 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // --- PLATFORM ACCOUNT HERO HEADER ---
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              gradient: brandGradient,
-              boxShadow: [
-                BoxShadow(
-                  color: brandColor.withOpacity(isDark ? 0.35 : 0.28),
-                  blurRadius: 28,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.black.withOpacity(0.22),
-                    border: Border.all(
-                      color: Colors.white.withOpacity(0.65),
-                      width: 2,
-                    ),
+          LayoutBuilder(
+            builder: (context, heroConstraints) {
+              final compactHero = heroConstraints.maxWidth < 520;
+              final veryCompactHero = heroConstraints.maxWidth < 360;
+
+              Future<void> triggerSync() async {
+                final msg = _isSpotify
+                    ? await accountsNotifier.syncSpotifyLive()
+                    : (_isSoundCloud
+                          ? await accountsNotifier.syncSoundCloudLive()
+                          : await accountsNotifier.syncYouTubeLive());
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(msg),
+                    behavior: SnackBarBehavior.floating,
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: data.avatarUrl != null && data.avatarUrl!.isNotEmpty
-                      ? Image.network(
-                          data.avatarUrl!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Icon(
-                            _platformIcon,
-                            color: Colors.white,
-                            size: 32,
-                          ),
-                        )
-                      : Icon(_platformIcon, color: Colors.white, size: 32),
+                );
+              }
+
+              Widget buildSyncButton({required bool compact}) {
+                return MuxisButton(
+                  label: data.isSyncing ? 'Syncing...' : 'Sync Library',
+                  icon: Icon(
+                    Icons.sync_rounded,
+                    size: compact ? 15 : 16,
+                    color: Colors.black87,
+                  ),
+                  variant: MuxisButtonVariant.liquidGlass,
+                  height: compact ? 32 : 38,
+                  isLoading: data.isSyncing,
+                  onPressed: triggerSync,
+                );
+              }
+
+              final avatar = Container(
+                width: compactHero ? 52 : 64,
+                height: compactHero ? 52 : 64,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.black.withOpacity(0.22),
+                  border: Border.all(
+                    color: Colors.white.withOpacity(0.65),
+                    width: 2,
+                  ),
                 ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.28),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '${platformName.toUpperCase()} • ${data.planBadge ?? 'LINKED'}',
-                          style: const TextStyle(
-                            fontFamily: 'JetBrains Mono',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                            letterSpacing: 0.8,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        data.displayName ?? '$platformName Listener',
-                        style: TextStyle(
-                          fontSize: isMobile ? 19 : 24,
-                          fontWeight: FontWeight.w800,
+                clipBehavior: Clip.antiAlias,
+                child: data.avatarUrl != null && data.avatarUrl!.isNotEmpty
+                    ? Image.network(
+                        data.avatarUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Icon(
+                          _platformIcon,
                           color: Colors.white,
-                          letterSpacing: -0.3,
+                          size: compactHero ? 26 : 32,
                         ),
+                      )
+                    : Icon(
+                        _platformIcon,
+                        color: Colors.white,
+                        size: compactHero ? 26 : 32,
                       ),
-                      Text(
-                        '${data.playlists.length} Playlists • ${data.likedTracks.length} Liked Tracks',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.white.withOpacity(0.9),
-                        ),
-                      ),
-                      if (isMobile) ...[
-                        const SizedBox(height: 10),
-                        MuxisButton(
-                          label: data.isSyncing ? 'Syncing...' : 'Sync Library',
-                          icon: const Icon(
-                            Icons.sync_rounded,
-                            size: 15,
-                            color: Colors.black87,
-                          ),
-                          variant: MuxisButtonVariant.liquidGlass,
-                          height: 32,
-                          isLoading: data.isSyncing,
-                          onPressed: () async {
-                            final msg = _isSpotify
-                                ? await accountsNotifier.syncSpotifyLive()
-                                : (_isSoundCloud
-                                      ? await accountsNotifier
-                                            .syncSoundCloudLive()
-                                      : await accountsNotifier
-                                            .syncYouTubeLive());
-                            if (!mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(msg),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (!isMobile) ...[
-                  const SizedBox(width: 12),
-                  MuxisButton(
-                    label: data.isSyncing ? 'Syncing...' : 'Sync Library',
-                    icon: const Icon(
-                      Icons.sync_rounded,
-                      size: 16,
-                      color: Colors.black87,
+              );
+
+              final metaColumn = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
                     ),
-                    variant: MuxisButtonVariant.liquidGlass,
-                    height: 38,
-                    isLoading: data.isSyncing,
-                    onPressed: () async {
-                      final msg = _isSpotify
-                          ? await accountsNotifier.syncSpotifyLive()
-                          : (_isSoundCloud
-                                ? await accountsNotifier.syncSoundCloudLive()
-                                : await accountsNotifier.syncYouTubeLive());
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(msg),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    },
+                    decoration: BoxDecoration(
+                      color: Colors.black.withOpacity(0.28),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '${platformName.toUpperCase()} • ${data.planBadge ?? 'LINKED'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: 'JetBrains Mono',
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
                   ),
+                  const SizedBox(height: 6),
+                  Text(
+                    data.displayName ?? '$platformName Listener',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: compactHero ? 19 : 24,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  Text(
+                    '${data.playlists.length} Playlists • ${data.likedTracks.length} Liked Tracks',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.white.withOpacity(0.9),
+                    ),
+                  ),
+                  if (compactHero) ...[
+                    const SizedBox(height: 10),
+                    buildSyncButton(compact: true),
+                  ],
                 ],
-              ],
-            ),
+              );
+
+              return Container(
+                padding: EdgeInsets.all(compactHero ? 16 : 24),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: brandGradient,
+                  boxShadow: [
+                    BoxShadow(
+                      color: brandColor.withOpacity(isDark ? 0.35 : 0.28),
+                      blurRadius: 28,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: veryCompactHero
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          avatar,
+                          const SizedBox(height: 12),
+                          metaColumn,
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          avatar,
+                          const SizedBox(width: 14),
+                          Expanded(child: metaColumn),
+                          if (!compactHero) ...[
+                            const SizedBox(width: 12),
+                            buildSyncButton(compact: false),
+                          ],
+                        ],
+                      ),
+              );
+            },
           ),
           const SizedBox(height: 20),
 

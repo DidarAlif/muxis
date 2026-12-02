@@ -170,12 +170,17 @@ class MuxisUpdateSelector {
                   a.name.toLowerCase().endsWith('.zip'),
             );
       case 'macos':
-        return firstMatch((a) => a.name == 'Muxis-macOS-Universal.zip') ??
+        return firstMatch((a) => a.name == 'Muxis-macOS-Universal.dmg') ??
             firstMatch(
               (a) =>
                   a.name.toLowerCase().contains('macos') &&
-                  (a.name.toLowerCase().endsWith('.dmg') ||
-                      a.name.toLowerCase().endsWith('.zip')),
+                  a.name.toLowerCase().endsWith('.dmg'),
+            ) ??
+            firstMatch((a) => a.name == 'Muxis-macOS-Universal.zip') ??
+            firstMatch(
+              (a) =>
+                  a.name.toLowerCase().contains('macos') &&
+                  a.name.toLowerCase().endsWith('.zip'),
             );
       case 'linux':
         return firstMatch((a) => a.name == 'Muxis-Linux-x64.tar.gz') ??

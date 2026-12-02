@@ -19,6 +19,8 @@ class SoundCloudMusicProvider implements MusicProvider {
   static final Map<String, ({String url, DateTime expiresAt})> _streamCache =
       {};
 
+  static void clearStreamCache() => _streamCache.clear();
+
   static const String _apiBase = 'https://api-v2.soundcloud.com';
   static const String _webBase = 'https://soundcloud.com';
   static const String _browserUa =
@@ -517,18 +519,21 @@ class SoundCloudMusicProvider implements MusicProvider {
 
       // If track is a 30s Go+ snippet (SNIP), skip directly to full catalog bridge
       if (policy != 'SNIP' && transcodings.isNotEmpty) {
-        // Prefer progressive MP3 first (rock-solid across Windows Media Foundation & Android)
-        final ordered = <Map<String, dynamic>>[];
-        for (final t in transcodings.whereType<Map>()) {
-          if (t['format']?['protocol'] == 'progressive') {
-            ordered.add(Map<String, dynamic>.from(t));
-          }
-        }
-        for (final t in transcodings.whereType<Map>()) {
-          if (t['format']?['protocol'] != 'progressive') {
-            ordered.add(Map<String, dynamic>.from(t));
-          }
-        }
+        final qualityPref = await _prefs.getAudioQuality();
+        final isDataSaver = qualityPref.contains('Data Saver');
+
+        // Prefer progressive MP3/AAC (reliable on Windows/Android) ordered by quality
+        final ordered = transcodings.whereType<Map>().map(Map<String, dynamic>.from).toList();
+        ordered.sort((a, b) {
+          final aProg = a['format']?['protocol'] == 'progressive';
+          final bProg = b['format']?['protocol'] == 'progressive';
+          if (aProg != bProg) return aProg ? -1 : 1;
+          final aQuality = a['quality']?.toString().toLowerCase() == 'hq' ? 1 : 0;
+          final bQuality = b['quality']?.toString().toLowerCase() == 'hq' ? 1 : 0;
+          return isDataSaver
+              ? aQuality.compareTo(bQuality)
+              : bQuality.compareTo(aQuality);
+        });
 
         for (final trans in ordered) {
           final transUrl = trans['url']?.toString();
@@ -538,7 +543,7 @@ class SoundCloudMusicProvider implements MusicProvider {
           if (finalUrl != null && finalUrl.isNotEmpty) {
             _streamCache[track.id] = (
               url: finalUrl,
-              expiresAt: DateTime.now().add(const Duration(minutes: 45)),
+              expiresAt: DateTime.now().add(const Duration(minutes: 15)),
             );
             return finalUrl;
           }

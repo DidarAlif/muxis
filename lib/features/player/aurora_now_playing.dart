@@ -16,6 +16,7 @@ import '../../shared/models/lyrics_line.dart';
 import '../../shared/models/track.dart';
 import '../../shared/widgets/muxis_slider.dart';
 import 'audio_visualizer.dart';
+import 'synced_lyrics_view.dart';
 
 class AuroraNowPlaying extends ConsumerStatefulWidget {
   final VoidCallback onClose;
@@ -39,9 +40,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
   bool _loadingLyrics = false;
   String? _loadedTrackId;
   List<LyricsLine> _lyrics = const [];
-  final ScrollController _lyricsScroll = ScrollController();
   late final AnimationController _ambientCtrl;
-  int _lastActiveLyricIdx = -1;
 
   @override
   void initState() {
@@ -59,14 +58,12 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
   @override
   void dispose() {
     _ambientCtrl.dispose();
-    _lyricsScroll.dispose();
     super.dispose();
   }
 
   Future<void> _loadLyricsForTrack(Track? track) async {
     final targetId = track?.id;
     _loadedTrackId = targetId;
-    _lastActiveLyricIdx = -1;
 
     if (track == null) {
       if (mounted) {
@@ -126,21 +123,6 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
       case MusicSource.publicDomain:
         return 'OPEN ARCHIVE';
     }
-  }
-
-  void _syncLyricsScroll(int activeIdx) {
-    if (activeIdx < 0 || activeIdx == _lastActiveLyricIdx) return;
-    _lastActiveLyricIdx = activeIdx;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_lyricsScroll.hasClients) return;
-      final maxExt = _lyricsScroll.position.maxScrollExtent;
-      final approxOffset = (activeIdx * 54.0 - 110.0).clamp(0.0, maxExt);
-      _lyricsScroll.animateTo(
-        approxOffset,
-        duration: const Duration(milliseconds: 380),
-        curve: Curves.easeOutCubic,
-      );
-    });
   }
 
   @override
@@ -1282,29 +1264,8 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     required double maxH,
     required AudioPlaybackService audioService,
   }) {
-    final textPrimary = isDark
-        ? MuxisColors.textPrimaryDark
-        : MuxisColors.textPrimaryLight;
-    final textDim = isDark
-        ? Colors.white.withValues(alpha: 0.36)
-        : MuxisColors.textMutedLight;
-    final transDim = isDark
-        ? Colors.white.withValues(alpha: 0.24)
-        : MuxisColors.textMutedLight.withValues(alpha: 0.72);
-
-    int activeIdx = -1;
-    for (int i = 0; i < _lyrics.length; i++) {
-      final line = _lyrics[i];
-      if (currentPosition >= line.startTime &&
-          (line.endTime == null || currentPosition < line.endTime!)) {
-        activeIdx = i;
-        break;
-      }
-    }
-    _syncLyricsScroll(activeIdx);
-
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: math.max(160.0, maxH)),
+    return SizedBox(
+      height: math.max(160.0, maxH),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
         decoration: BoxDecoration(
@@ -1316,78 +1277,13 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
             color: Colors.white.withValues(alpha: isDark ? 0.10 : 0.65),
           ),
         ),
-        child: ShaderMask(
-          shaderCallback: (bounds) {
-            return const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.transparent,
-                Colors.white,
-                Colors.white,
-                Colors.transparent,
-              ],
-              stops: [0.0, 0.10, 0.90, 1.0],
-            ).createShader(bounds);
-          },
-          blendMode: BlendMode.dstIn,
-          child: ListView.builder(
-            controller: _lyricsScroll,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            itemCount: _lyrics.length,
-            itemBuilder: (context, i) {
-              final line = _lyrics[i];
-              final isActive = i == activeIdx;
-
-              return InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: () => audioService.seek(line.startTime),
-                child: AnimatedPadding(
-                  duration: const Duration(milliseconds: 220),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: isActive ? 11.0 : 7.0,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        line.text,
-                        style: TextStyle(
-                          fontSize: isActive ? 21 : 15.5,
-                          fontWeight: isActive
-                              ? FontWeight.w800
-                              : FontWeight.w500,
-                          color: isActive ? textPrimary : textDim,
-                          shadows: isActive
-                              ? [
-                                  Shadow(
-                                    color: accent.withValues(
-                                      alpha: isDark ? 0.78 : 0.35,
-                                    ),
-                                    blurRadius: 14,
-                                  ),
-                                ]
-                              : null,
-                        ),
-                      ),
-                      if (line.translation != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          line.translation!,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                            color: isActive ? accent : transDim,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              );
-            },
-          ),
+        child: MuxisSyncedLyricsView(
+          lyrics: _lyrics,
+          currentPosition: currentPosition,
+          isDark: isDark,
+          accent: accent,
+          trackKey: _loadedTrackId,
+          onSeek: audioService.seek,
         ),
       ),
     );

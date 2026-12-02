@@ -163,6 +163,7 @@
     <a href="index.html" class="nav-pill liquid-surface active"><span class="nav-item-text">Explore &amp; Stage</span></a>
     <a href="app/" rel="nofollow" class="nav-pill liquid-surface"><span class="nav-item-text">Open Web App (iOS PWA)</span></a>
     <a href="download.html" class="nav-pill liquid-surface"><span class="nav-item-text">Download Center</span><span class="nav-badge" data-release-tag>v1.2.14</span></a>
+    <a href="#reviews" class="nav-pill liquid-surface"><span class="nav-item-text">Community Reviews</span></a>
     <a href="documentation.html" class="nav-pill liquid-surface"><span class="nav-item-text">Documentation</span></a>
     <a href="privacy.html" class="nav-pill liquid-surface"><span class="nav-item-text">Privacy Policy</span></a>
     <a href="terms.html" class="nav-pill liquid-surface"><span class="nav-item-text">Terms of Service</span></a>
@@ -207,6 +208,10 @@
         <a href="#architecture" class="nav-pill liquid-surface">
           <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span>
           <span class="nav-item-text">Architecture</span>
+        </a>
+        <a href="#reviews" class="nav-pill liquid-surface">
+          <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>
+          <span class="nav-item-text">Reviews</span>
         </a>
       </nav>
 
@@ -461,9 +466,9 @@
                   <span class="asset-chip-top"><strong>iPhone &amp; iPad</strong><span class="asset-chip-ext">.IPA</span></span>
                   <span class="asset-chip-meta">iOS 13+ &middot; <span data-asset-size="ios-ipa">12.5 MB</span></span>
                 </a>
-                <a data-asset-url="macos-zip" href="https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-macOS-Universal.zip" class="asset-chip-link liquid-surface">
-                  <span class="asset-chip-top"><strong>macOS Universal</strong><span class="asset-chip-ext">.ZIP</span></span>
-                  <span class="asset-chip-meta">ARM64 + x64 &middot; <span data-asset-size="macos-zip">25.9 MB</span></span>
+                <a data-asset-url="macos-dmg" href="https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-macOS-Universal.dmg" class="asset-chip-link liquid-surface">
+                  <span class="asset-chip-top"><strong>macOS Universal</strong><span class="asset-chip-ext">.DMG</span></span>
+                  <span class="asset-chip-meta">Installer &middot; <span data-asset-size="macos-dmg">25.9 MB</span></span>
                 </a>
                 <a data-asset-url="linux-tar" href="https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-Linux-x64.tar.gz" class="asset-chip-link liquid-surface">
                   <span class="asset-chip-top"><strong>Linux x86_64</strong><span class="asset-chip-ext">.TAR.GZ</span></span>
@@ -546,6 +551,98 @@
 
         <!-- Optional Sponsored Ad Unit (Public Website Only — Hidden until AdSense Publisher ID is configured) -->
         <aside class="muxis-ad-shell liquid-surface" data-ad-placement="home" aria-label="Advertisement"></aside>
+
+        <!-- Listener Reviews (1 IP = 1 Review, Editable Anytime, Shrink & Collapse System) -->
+        <section id="reviews" class="section-block reveal">
+          <div class="block-head">
+            <div>
+              <h2>Listener Reviews</h2>
+              <p>Real community feedback synced via Cloudflare D1 &mdash; one review per IP, editable even after submission.</p>
+            </div>
+            <div class="review-head-actions">
+              <div id="reviews-summary-pill" class="chip-tag">
+                <span id="reviews-avg-stars">&#9733;&#9733;&#9733;&#9733;&#9733;</span>
+                <span id="reviews-avg-score">&mdash;</span>
+                <span>&middot;</span>
+                <span id="reviews-total-count">0 Reviews</span>
+              </div>
+              <button id="reviews-collapse-btn" type="button" class="eq-pill" aria-expanded="true" aria-controls="reviews-collapsible-body">
+                Collapse Reviews
+              </button>
+            </div>
+          </div>
+
+          <div id="reviews-collapsible-body" class="reviews-collapsible">
+            <div class="review-composer liquid-surface">
+              <div class="review-composer-head">
+                <div>
+                  <span id="review-mode-chip" class="chip-tag cyan">One Review Per IP</span>
+                  <h3 id="review-form-heading" style="margin-top: 8px; font-size: 18px; font-weight: 800;">Share Your Experience</h3>
+                </div>
+                <button id="review-composer-toggle" type="button" class="eq-pill" aria-expanded="true" aria-controls="review-form-body">
+                  Shrink Form
+                </button>
+              </div>
+
+              <form id="review-form-body" class="review-form" novalidate>
+                <div class="review-form-row">
+                  <div class="review-field">
+                    <label for="review-name">Display Name</label>
+                    <input id="review-name" type="text" maxlength="60" placeholder="e.g. Alex Carter" required>
+                  </div>
+                  <div class="review-field">
+                    <label for="review-role">Platform / Setup</label>
+                    <select id="review-role">
+                      <option value="Windows x64 Desktop">Windows x64 Desktop</option>
+                      <option value="macOS Universal">macOS Universal</option>
+                      <option value="Linux Desktop">Linux Desktop</option>
+                      <option value="Android Mobile">Android Mobile</option>
+                      <option value="iPhone / Web PWA">iPhone / Web PWA</option>
+                      <option value="Audiophile / Listener">Audiophile / Listener</option>
+                    </select>
+                  </div>
+                  <div class="review-field">
+                    <label>Your Rating</label>
+                    <div id="review-stars-input" class="star-picker" role="radiogroup" aria-label="Rating out of 5 stars">
+                      <button type="button" class="star-btn active" data-star="1" aria-label="1 star">&#9733;</button>
+                      <button type="button" class="star-btn active" data-star="2" aria-label="2 stars">&#9733;</button>
+                      <button type="button" class="star-btn active" data-star="3" aria-label="3 stars">&#9733;</button>
+                      <button type="button" class="star-btn active" data-star="4" aria-label="4 stars">&#9733;</button>
+                      <button type="button" class="star-btn active" data-star="5" aria-label="5 stars">&#9733;</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="review-field" style="margin-top: 12px;">
+                  <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <label for="review-comment">Your Review</label>
+                    <span id="review-char-count" style="font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);">0 / 800</span>
+                  </div>
+                  <textarea id="review-comment" rows="3" maxlength="800" placeholder="How does MUXIS sound on your headphones or desktop setup?" required></textarea>
+                </div>
+
+                <div class="review-form-foot">
+                  <span id="review-status-msg" class="review-status" role="status" aria-live="polite"></span>
+                  <button id="review-submit-btn" type="submit" class="btn btn-primary liquid-surface">
+                    Submit Review
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div id="reviews-list-container" class="reviews-grid" aria-live="polite">
+              <div class="glass-tile liquid-surface reviews-placeholder">
+                <p>Loading community reviews...</p>
+              </div>
+            </div>
+
+            <div id="reviews-expand-row" class="reviews-expand-row" style="display: none;">
+              <button id="reviews-expand-toggle" type="button" class="btn btn-glass liquid-surface">
+                Show All Reviews
+              </button>
+            </div>
+          </div>
+        </section>
 
         <!-- Frequently Asked Questions (Matches FAQPage Schema for Rich Results) -->
         <section id="faq" class="section-block reveal">

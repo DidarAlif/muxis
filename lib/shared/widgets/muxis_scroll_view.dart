@@ -41,30 +41,41 @@ class _MuxisScrollViewState extends State<MuxisScrollView> {
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final isMobile = width < 768;
-    final effectivePadding =
-        widget.padding ??
-        (isMobile
-            ? const EdgeInsets.fromLTRB(16, 14, 16, 20)
-            : const EdgeInsets.symmetric(horizontal: 32, vertical: 24));
-    final physics = isMobile
-        ? const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics())
-        : const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics());
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final isCompact = width < 640;
+        final horizontalPad = width < 460 ? 12.0 : (isCompact ? 16.0 : 32.0);
+        final effectivePadding =
+            widget.padding ??
+            (isCompact
+                ? EdgeInsets.fromLTRB(horizontalPad, 14, horizontalPad, 20)
+                : EdgeInsets.symmetric(horizontal: horizontalPad, vertical: 24));
+        final physics = isCompact
+            ? const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              )
+            : const AlwaysScrollableScrollPhysics(
+                parent: ClampingScrollPhysics(),
+              );
 
-    return Scrollbar(
-      controller: _controller,
-      interactive: !isMobile,
-      thickness: isMobile ? 3.5 : 6,
-      radius: const Radius.circular(8),
-      child: SingleChildScrollView(
-        controller: _controller,
-        primary: false,
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: effectivePadding,
-        physics: physics,
-        child: widget.child,
-      ),
+        return Scrollbar(
+          controller: _controller,
+          interactive: !isCompact,
+          thickness: isCompact ? 3.5 : 6,
+          radius: const Radius.circular(8),
+          child: SingleChildScrollView(
+            controller: _controller,
+            primary: false,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: effectivePadding,
+            physics: physics,
+            child: widget.child,
+          ),
+        );
+      },
     );
   }
 }

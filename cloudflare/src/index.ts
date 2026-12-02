@@ -11,6 +11,7 @@
 
 import { CloudEnv, handleCloudRoute } from './cloud_auth';
 import { handlePlatformLinksRoute } from './platform_links';
+import { handleReviewRoute } from './reviews';
 import { handleStreamRoute } from './stream_api';
 
 export interface Env extends CloudEnv {
@@ -117,6 +118,12 @@ export default {
         });
       }
 
+      // 2a2. Public Website Reviews API (One IP = One Review, editable anytime)
+      const reviewResp = await handleReviewRoute(request, env, jsonResponse, errorResponse);
+      if (reviewResp) {
+        return reviewResp;
+      }
+
       // 2b. MUXIS Cloud Auth & D1 Sync routes
       const cloudResp = await handleCloudRoute(request, env, jsonResponse, errorResponse);
       if (cloudResp) {
@@ -170,7 +177,7 @@ function handleVersionCheck(env: Env): Response {
     app_name: 'MUXIS — PRISMATIC AURA',
     latest_version: latestVersion,
     min_supported_version: minVersion,
-    release_date: '2026-11-21',
+    release_date: '2026-12-03',
     platforms: {
       windows: {
         version: latestVersion,
@@ -181,7 +188,7 @@ function handleVersionCheck(env: Env): Response {
       macos: {
         version: latestVersion,
         architecture: 'universal (arm64 + x64)',
-        download_url: 'https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-macOS-Universal.zip',
+        download_url: 'https://github.com/DidarAlif/muxis/releases/latest/download/Muxis-macOS-Universal.dmg',
       },
       linux: {
         version: latestVersion,

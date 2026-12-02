@@ -7,12 +7,15 @@ import '../../app/theme/muxis_colors.dart';
 import '../../app/theme/muxis_gradients.dart';
 import '../../app/theme/muxis_typography.dart';
 import '../../app/theme/theme_controller.dart';
+import '../../core/audio/audio_playback_service.dart';
 import '../../core/auth/streaming_accounts_controller.dart';
 import '../../core/auth/streaming_oauth_service.dart';
 import '../../core/auth/supabase_auth_service.dart';
 import '../../core/database/database_service.dart';
 import '../../core/storage/preferences_service.dart';
 import '../../core/updates/app_update_service.dart';
+import '../../providers/innertube_music_provider.dart';
+import '../../providers/soundcloud_music_provider.dart';
 import '../../shared/utils/theme_catalog.dart';
 import '../../shared/widgets/muxis_button.dart';
 import '../../shared/widgets/muxis_glass_card.dart';
@@ -1925,7 +1928,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ],
                       ),
                       DropdownButton<String>(
-                        value: _audioQuality,
+                        value: const {
+                          'Boosted Lossless (Hi-Res Studio DSP)',
+                          'FLAC 24-bit Lossless',
+                          'High Fidelity (AAC 256kbps / Opus)',
+                          'Standard (AAC 130kbps)',
+                          'Data Saver (96 kbps)',
+                        }.contains(_audioQuality)
+                            ? _audioQuality
+                            : 'FLAC 24-bit Lossless',
                         dropdownColor: MuxisColors.surface(isDark),
                         style: TextStyle(
                           color: MuxisColors.textPrimary(isDark),
@@ -1937,9 +1948,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ref
                                 .read(preferencesServiceProvider)
                                 .saveAudioQuality(val);
+                            InnerTubeMusicProvider.clearStreamUrlCache();
+                            SoundCloudMusicProvider.clearStreamCache();
+                            ref
+                                .read(playbackServiceProvider.notifier)
+                                .refreshAudioQualityPreference();
                           }
                         },
                         items: const [
+                          DropdownMenuItem(
+                            value: 'Boosted Lossless (Hi-Res Studio DSP)',
+                            child: Text('Boosted Lossless (Hi-Res Studio DSP)'),
+                          ),
                           DropdownMenuItem(
                             value: 'FLAC 24-bit Lossless',
                             child: Text('FLAC 24-bit Lossless'),

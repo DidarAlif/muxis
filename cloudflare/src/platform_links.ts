@@ -1408,7 +1408,7 @@ async function upsertSpotifyConnectionRow(
       JSON.stringify(cred),
       JSON.stringify(result.playlists),
       JSON.stringify(result.likedTracks),
-      JSON.stringify(result.recommendedTracks),
+      '[]',
       now
     )
     .run();
@@ -1418,7 +1418,8 @@ async function upsertSpotifyConnectionRow(
     .bind(userId)
     .first<ConnectionRow>();
 
-  return saved ? rowToHub(saved) : emptyHub('spotify');
+  const hub = saved ? rowToHub(saved) : emptyHub('spotify');
+  return { ...hub, recommendedTracks: result.recommendedTracks };
 }
 
 export async function handlePlatformLinksRoute(
@@ -1815,7 +1816,7 @@ export async function handlePlatformLinksRoute(
           JSON.stringify(cred),
           JSON.stringify(result.playlists),
           JSON.stringify(result.likedTracks),
-          JSON.stringify(result.recommendedTracks),
+          '[]',
           now
         )
         .run();
@@ -1825,7 +1826,11 @@ export async function handlePlatformLinksRoute(
         .bind(userId, platform)
         .first<ConnectionRow>();
 
-      return json({ ok: true, connection: saved ? rowToHub(saved) : emptyHub(platform) }, 200);
+      const hub = saved ? rowToHub(saved) : emptyHub(platform);
+      return json(
+        { ok: true, connection: { ...hub, recommendedTracks: result.recommendedTracks } },
+        200
+      );
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : `Failed to connect ${platform}.`;
       return err(msg, 400);
@@ -1873,7 +1878,7 @@ export async function handlePlatformLinksRoute(
           JSON.stringify(cred),
           JSON.stringify(result.playlists),
           JSON.stringify(result.likedTracks),
-          JSON.stringify(result.recommendedTracks),
+          '[]',
           now,
           userId,
           platform
@@ -1883,7 +1888,11 @@ export async function handlePlatformLinksRoute(
         .prepare('SELECT * FROM streaming_connections WHERE user_id = ? AND platform = ?')
         .bind(userId, platform)
         .first<ConnectionRow>();
-      return json({ ok: true, connection: fresh ? rowToHub(fresh) : emptyHub(platform) }, 200);
+      const hub = fresh ? rowToHub(fresh) : emptyHub(platform);
+      return json(
+        { ok: true, connection: { ...hub, recommendedTracks: result.recommendedTracks } },
+        200
+      );
     } catch (e: unknown) {
       return err(e instanceof Error ? e.message : `Sync failed for ${platform}.`, 400);
     }

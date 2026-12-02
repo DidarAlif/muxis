@@ -45,7 +45,7 @@ class AppUpdateState {
   const AppUpdateState({
     this.phase = UpdatePhase.idle,
     this.currentVersion = AppUpdateNotifier.fallbackAppVersion,
-    this.currentBuild = '37',
+    this.currentBuild = '38',
     this.availableUpdate,
     this.progress = 0.0,
     this.receivedBytes = 0,
@@ -115,7 +115,7 @@ final appUpdateProvider =
 class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
   static const String githubOwner = 'DidarAlif';
   static const String githubRepo = 'muxis';
-  static const String fallbackAppVersion = '1.2.17';
+  static const String fallbackAppVersion = '1.2.18';
 
   final PreferencesService _prefs;
   final Dio _dio = Dio(
@@ -124,7 +124,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
       receiveTimeout: const Duration(minutes: 10),
       headers: const {
         'Accept': 'application/vnd.github+json',
-        'User-Agent': 'MUXIS-App-Updater/1.2.17',
+        'User-Agent': 'MUXIS-App-Updater/1.2.18',
       },
     ),
   );
@@ -142,7 +142,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
     _initialized = true;
 
     String version = fallbackAppVersion;
-    String build = '37';
+    String build = '38';
     try {
       final info = await PackageInfo.fromPlatform();
       if (info.version.isNotEmpty) version = info.version;
@@ -579,6 +579,17 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
     }
 
     if (Platform.isMacOS) {
+      if (filePath.toLowerCase().endsWith('.dmg')) {
+        await Process.start('open', [filePath]);
+        if (mounted) {
+          state = state.copyWith(
+            phase: UpdatePhase.readyToInstall,
+            statusMessage:
+                'Mounted MUXIS installer DMG. Drag MUXIS.app to Applications to complete the update.',
+          );
+        }
+        return;
+      }
       if (filePath.toLowerCase().endsWith('.zip')) {
         final extractDir = p.join(
           p.dirname(filePath),
@@ -685,7 +696,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
         options: Options(
           headers: const {
             'Accept': 'text/html',
-            'User-Agent': 'MUXIS-App-Updater/1.2.17',
+            'User-Agent': 'MUXIS-App-Updater/1.2.18',
           },
           responseType: ResponseType.plain,
         ),
@@ -724,8 +735,8 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
               'size': 0,
             },
             {
-              'name': 'Muxis-macOS-Universal.zip',
-              'browser_download_url': '$dlBase/Muxis-macOS-Universal.zip',
+              'name': 'Muxis-macOS-Universal.dmg',
+              'browser_download_url': '$dlBase/Muxis-macOS-Universal.dmg',
               'size': 0,
             },
             {
