@@ -19,9 +19,24 @@ class InnerTubeMusicProvider implements MusicProvider {
       {};
 
   static void clearStreamUrlCache() => _streamUrlCache.clear();
+  static void invalidateCachedTrack(String trackId) {
+    final cleanId = trackId.startsWith('yt-')
+        ? trackId.replaceFirst('yt-', '')
+        : trackId;
+    _streamUrlCache.remove(cleanId);
+    _streamUrlCache.remove(trackId);
+  }
 
   InnerTubeMusicProvider({Dio? dio, PreferencesService? prefs})
-    : _dio = dio ?? Dio(),
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 5),
+              receiveTimeout: const Duration(seconds: 7),
+              sendTimeout: const Duration(seconds: 5),
+            ),
+          ),
       _prefs = prefs ?? PreferencesService();
 
   static const String _youtubeMusicOrigin = 'https://music.youtube.com';
@@ -1534,8 +1549,13 @@ class InnerTubeMusicProvider implements MusicProvider {
   }
 
   @override
-  Future<String?> resolveAudioStreamUrl(Track track) async {
-    if (track.streamUrl != null && track.streamUrl!.isNotEmpty) {
+  Future<String?> resolveAudioStreamUrl(
+    Track track, {
+    bool forceProgressive = false,
+  }) async {
+    if (!forceProgressive &&
+        track.streamUrl != null &&
+        track.streamUrl!.isNotEmpty) {
       return track.streamUrl;
     }
 
@@ -1543,9 +1563,11 @@ class InnerTubeMusicProvider implements MusicProvider {
         ? track.id.replaceFirst('yt-', '')
         : track.id;
 
-    final cached = _streamUrlCache[videoId];
-    if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
-      return cached.url;
+    if (!forceProgressive) {
+      final cached = _streamUrlCache[videoId];
+      if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
+        return cached.url;
+      }
     }
 
     String? cacheAndReturn(String? url) {
@@ -1562,63 +1584,13 @@ class InnerTubeMusicProvider implements MusicProvider {
     final isDataSaver = qualityPref.contains('Data Saver');
     final isStandard = qualityPref.contains('Standard');
     final targetMaxBitrate = isStandard ? 165000 : null;
-    final preferAdaptive = !isDataSaver;
+    // Windows Media Foundation (just_audio_windows) handles progressive MP4 (ftypmp42)
+    // reliably without DASH fypdash/container stalls, falling back to audio/mp4 adaptive
+    // when progressive formats are unavailable. Android/iOS/macOS/Linux play adaptive M4A natively.
+    final preferProgFirst = forceProgressive || isDataSaver || Platform.isWindows;
+    final preferHighest = !isDataSaver;
 
-    if (preferAdaptive) {
-      // Highest-bitrate real-time adaptive audio first (AAC 256kbps / M4A / Opus)
-      final iosUrl = await _resolveWithClient(
-        videoId: videoId,
-        clientName: 'IOS',
-        clientVersion: '21.03.1',
-        userAgent: _iosUserAgent,
-        sendAuthHeaders: true,
-        preferProgressiveFormats: false,
-        highestBitrate: true,
-        targetMaxBitrateBps: targetMaxBitrate,
-      );
-      if (iosUrl != null) return cacheAndReturn(iosUrl);
-
-      final vrUrl = await _resolveWithClient(
-        videoId: videoId,
-        clientName: 'ANDROID_VR',
-        clientVersion: '1.56.21',
-        userAgent: _androidVrUserAgent,
-        sendAuthHeaders: false,
-        preferProgressiveFormats: false,
-        highestBitrate: true,
-        targetMaxBitrateBps: targetMaxBitrate,
-      );
-      if (vrUrl != null) return cacheAndReturn(vrUrl);
-
-      final androidAuthedHiFi = await _resolveWithClient(
-        videoId: videoId,
-        clientName: 'ANDROID',
-        clientVersion: '20.10.38',
-        userAgent: _androidUserAgent,
-        androidSdkVersion: 34,
-        sendAuthHeaders: true,
-        preferProgressiveFormats: false,
-        highestBitrate: true,
-        targetMaxBitrateBps: targetMaxBitrate,
-      );
-      if (androidAuthedHiFi != null) return cacheAndReturn(androidAuthedHiFi);
-
-      return cacheAndReturn(
-        await _resolveWithClient(
-          videoId: videoId,
-          clientName: 'ANDROID',
-          clientVersion: '20.10.38',
-          userAgent: _androidUserAgent,
-          androidSdkVersion: 34,
-          sendAuthHeaders: false,
-          preferProgressiveFormats: false,
-          highestBitrate: true,
-          targetMaxBitrateBps: targetMaxBitrate,
-        ),
-      );
-    }
-
-    // Data Saver mode: low-bandwidth progressive MP4 first
+    // Strategy 1: ANDROID 20.10.38 unauthenticated (fastest & most reliable past 1MB)
     final androidUrl = await _resolveWithClient(
       videoId: videoId,
       clientName: 'ANDROID',
@@ -1626,11 +1598,13 @@ class InnerTubeMusicProvider implements MusicProvider {
       userAgent: _androidUserAgent,
       androidSdkVersion: 34,
       sendAuthHeaders: false,
-      preferProgressiveFormats: true,
-      highestBitrate: false,
+      preferProgressiveFormats: preferProgFirst,
+      highestBitrate: preferHighest,
+      targetMaxBitrateBps: targetMaxBitrate,
     );
     if (androidUrl != null) return cacheAndReturn(androidUrl);
 
+    // Strategy 2: ANDROID 20.10.38 authenticated (for age/library-gated tracks)
     final androidAuthedUrl = await _resolveWithClient(
       videoId: videoId,
       clientName: 'ANDROID',
@@ -1638,22 +1612,26 @@ class InnerTubeMusicProvider implements MusicProvider {
       userAgent: _androidUserAgent,
       androidSdkVersion: 34,
       sendAuthHeaders: true,
-      preferProgressiveFormats: true,
-      highestBitrate: false,
+      preferProgressiveFormats: preferProgFirst,
+      highestBitrate: preferHighest,
+      targetMaxBitrateBps: targetMaxBitrate,
     );
     if (androidAuthedUrl != null) return cacheAndReturn(androidAuthedUrl);
 
+    // Strategy 3: IOS 21.03.1 fallback
     final iosUrl = await _resolveWithClient(
       videoId: videoId,
       clientName: 'IOS',
       clientVersion: '21.03.1',
       userAgent: _iosUserAgent,
-      sendAuthHeaders: true,
-      preferProgressiveFormats: true,
-      highestBitrate: false,
+      sendAuthHeaders: false,
+      preferProgressiveFormats: false,
+      highestBitrate: preferHighest,
+      targetMaxBitrateBps: targetMaxBitrate,
     );
     if (iosUrl != null) return cacheAndReturn(iosUrl);
 
+    // Strategy 4: ANDROID_VR fallback
     return cacheAndReturn(
       await _resolveWithClient(
         videoId: videoId,
@@ -1661,8 +1639,9 @@ class InnerTubeMusicProvider implements MusicProvider {
         clientVersion: '1.56.21',
         userAgent: _androidVrUserAgent,
         sendAuthHeaders: false,
-        preferProgressiveFormats: true,
-        highestBitrate: false,
+        preferProgressiveFormats: preferProgFirst,
+        highestBitrate: preferHighest,
+        targetMaxBitrateBps: targetMaxBitrate,
       ),
     );
   }
@@ -1807,17 +1786,17 @@ class InnerTubeMusicProvider implements MusicProvider {
           }
           if (audioStreams.isEmpty) return null;
 
-          // Windows Media Foundation handles audio/mp4 (AAC M4A) most reliably natively.
+          // Prefer audio/mp4 (AAC M4A) over WebM across all platforms because
+          // WebM (itag=251) frequently returns 403 Forbidden without PoToken and
+          // audio/mp4 decodes reliably on Windows, macOS, iOS, Android & Linux.
           audioStreams.sort((a, b) {
-            if (Platform.isWindows) {
-              final aMp4 = ((a['mimeType'] as String?) ?? '').contains(
-                'audio/mp4',
-              );
-              final bMp4 = ((b['mimeType'] as String?) ?? '').contains(
-                'audio/mp4',
-              );
-              if (aMp4 != bMp4) return aMp4 ? -1 : 1;
-            }
+            final aMp4 = ((a['mimeType'] as String?) ?? '').contains(
+              'audio/mp4',
+            );
+            final bMp4 = ((b['mimeType'] as String?) ?? '').contains(
+              'audio/mp4',
+            );
+            if (aMp4 != bMp4) return aMp4 ? -1 : 1;
             final brA = (a['bitrate'] as num?)?.toInt() ?? 0;
             final brB = (b['bitrate'] as num?)?.toInt() ?? 0;
             if (targetMaxBitrateBps != null) {
@@ -1829,7 +1808,7 @@ class InnerTubeMusicProvider implements MusicProvider {
             return highestBitrate ? brB.compareTo(brA) : brA.compareTo(brB);
           });
 
-          for (final candidate in audioStreams.take(3)) {
+          for (final candidate in audioStreams.take(2)) {
             final url = candidate['url'] as String?;
             if (url != null &&
                 await _isUrlDirectlyPlayable(url, checkPast1Mb: true)) {

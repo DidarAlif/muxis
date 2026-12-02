@@ -260,6 +260,7 @@ class BottomPlaybackBar extends ConsumerWidget {
                                   ),
                                   const SizedBox(width: 10),
                                   GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
                                     onTap: audioService.togglePlay,
                                     child: MouseRegion(
                                       cursor: SystemMouseCursors.click,
@@ -284,16 +285,31 @@ class BottomPlaybackBar extends ConsumerWidget {
                                           ],
                                         ),
                                         child: Center(
-                                          child: Icon(
-                                            playback.isPlaying
-                                                ? Icons.pause_rounded
-                                                : Icons.play_arrow_rounded,
-                                            color: accent.computeLuminance() >
-                                                    0.44
-                                                ? Colors.black
-                                                : Colors.white,
-                                            size: 25,
-                                          ),
+                                          child: playback.isLoading
+                                              ? SizedBox(
+                                                  width: 18,
+                                                  height: 18,
+                                                  child: CircularProgressIndicator(
+                                                    strokeWidth: 2.2,
+                                                    color:
+                                                        accent.computeLuminance() >
+                                                            0.44
+                                                        ? Colors.black
+                                                        : Colors.white,
+                                                  ),
+                                                )
+                                              : Icon(
+                                                  playback.isPlaying
+                                                      ? Icons.pause_rounded
+                                                      : Icons
+                                                            .play_arrow_rounded,
+                                                  color:
+                                                      accent.computeLuminance() >
+                                                          0.44
+                                                      ? Colors.black
+                                                      : Colors.white,
+                                                  size: 25,
+                                                ),
                                         ),
                                       ),
                                     ),

@@ -430,6 +430,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
         ),
         SizedBox(width: isCompactWidth ? 10 : 16),
         GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: audioService.togglePlay,
           child: Container(
             width: isTightHeight ? 52 : 58,
@@ -455,15 +456,26 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
               ],
             ),
             child: Center(
-              child: Icon(
-                playback.isPlaying
-                    ? Icons.pause_rounded
-                    : Icons.play_arrow_rounded,
-                color: stageAccent.computeLuminance() > 0.44
-                    ? Colors.black
-                    : Colors.white,
-                size: isTightHeight ? 30 : 34,
-              ),
+              child: playback.isLoading
+                  ? SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        color: stageAccent.computeLuminance() > 0.44
+                            ? Colors.black
+                            : Colors.white,
+                      ),
+                    )
+                  : Icon(
+                      playback.isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      color: stageAccent.computeLuminance() > 0.44
+                          ? Colors.black
+                          : Colors.white,
+                      size: isTightHeight ? 30 : 34,
+                    ),
             ),
           ),
         ),

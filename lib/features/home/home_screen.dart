@@ -46,6 +46,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _trendingTracks = tracks;
           _loadingTrending = false;
         });
+        if (tracks.isNotEmpty) {
+          ref.read(playbackServiceProvider.notifier).seedIdleQueueIfEmpty(tracks);
+        }
       }
     } catch (_) {
       if (mounted) setState(() => _loadingTrending = false);
@@ -255,6 +258,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         _trendingTracks[0],
                                         newQueue: _trendingTracks,
                                       );
+                                    } else {
+                                      audioService.play();
                                     }
                                   },
                                 ),

@@ -122,96 +122,237 @@ export function extractResponsiveItems(data: unknown): StreamTrackDTO[] {
   return results;
 }
 
-async function resolveYtAudioUrl(videoId: string): Promise<string | null> {
+async function isPlayableAudioUrl(
+  url: string,
+  userAgent?: string,
+  minTotalBytes = 0
+): Promise<{ ok: boolean; status: number }> {
+  try {
+    const headers: Record<string, string> = { Range: 'bytes=0-1023' };
+    if (userAgent) headers['User-Agent'] = userAgent;
+    const r = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(3500),
+    });
+    await r.body?.cancel().catch(() => {});
+    if (!(r.ok || r.status === 206)) return { ok: false, status: r.status };
+    const ct = (r.headers.get('Content-Type') ?? '').toLowerCase();
+    if (ct.includes('mpegurl') || ct.includes('text/') || ct.includes('html') || ct.includes('json')) {
+      return { ok: false, status: r.status };
+    }
+    if (minTotalBytes > 0) {
+      const cr = r.headers.get('Content-Range') ?? '';
+      const totalMatch = cr.match(/\/(\d+)\s*$/);
+      const totalBytes = totalMatch ? Number(totalMatch[1]) : Number(r.headers.get('Content-Length') ?? '0');
+      if (Number.isFinite(totalBytes) && totalBytes > 0 && totalBytes < minTotalBytes) {
+        return { ok: false, status: r.status };
+      }
+    }
+    return { ok: true, status: r.status };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+
+interface ResolvedYtStream {
+  url: string;
+  userAgent?: string;
+  via: string;
+}
+
+const _ytResolveCache = new Map<string, { resolved: ResolvedYtStream; exp: number }>();
+
+async function getEdgeCachedYt(cleanId: string): Promise<ResolvedYtStream | null> {
+  const mem = _ytResolveCache.get(cleanId);
+  if (mem && mem.exp > Date.now()) return mem.resolved;
+  return null;
+}
+
+async function putEdgeCachedYt(cleanId: string, resolved: ResolvedYtStream): Promise<void> {
+  _ytResolveCache.set(cleanId, { resolved, exp: Date.now() + 10 * 60 * 1000 });
+}
+
+async function deleteEdgeCachedYt(cleanId: string): Promise<void> {
+  _ytResolveCache.delete(cleanId);
+}
+
+async function probeCandidateList(
+  candidates: Array<{ url?: string; mimeType?: string }>,
+  via: string,
+  userAgent?: string
+): Promise<ResolvedYtStream | null> {
+  for (const candidate of candidates) {
+    if (!candidate.url) continue;
+    const probe = await isPlayableAudioUrl(candidate.url, userAgent);
+    if (probe.ok) {
+      return { url: candidate.url, userAgent, via };
+    }
+  }
+  return null;
+}
+
+interface InnerTubeClientSpec {
+  clientName: string;
+  clientVersion: string;
+  androidSdkVersion?: number;
+  endpoint: string;
+  ua: string;
+}
+
+async function tryInnerTubeClient(cleanId: string, c: InnerTubeClientSpec): Promise<ResolvedYtStream | null> {
+  try {
+    const res = await fetch(c.endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': c.ua,
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: c.clientName,
+            clientVersion: c.clientVersion,
+            hl: 'en',
+            gl: 'US',
+            ...(c.androidSdkVersion ? { androidSdkVersion: c.androidSdkVersion } : {}),
+          },
+        },
+        videoId: cleanId,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      streamingData?: {
+        formats?: Array<{ url?: string; mimeType?: string; itag?: number; bitrate?: number }>;
+        adaptiveFormats?: Array<{ url?: string; mimeType?: string; audioQuality?: string; bitrate?: number }>;
+      };
+    };
+    const sd = json.streamingData;
+    if (!sd) return null;
+
+    const audioCandidates = (sd.adaptiveFormats ?? [])
+      .filter((f) => Boolean(f.url) && Boolean(f.mimeType?.startsWith('audio/')))
+      .sort((a, b) => {
+        const aMp4 = a.mimeType?.includes('audio/mp4') ? 1 : 0;
+        const bMp4 = b.mimeType?.includes('audio/mp4') ? 1 : 0;
+        if (aMp4 !== bMp4) return bMp4 - aMp4;
+        return (b.bitrate ?? 0) - (a.bitrate ?? 0);
+      });
+    const progressiveCandidates = (sd.formats ?? [])
+      .filter((f) => Boolean(f.url))
+      .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+
+    return await probeCandidateList(
+      [...audioCandidates.slice(0, 2), ...progressiveCandidates.slice(0, 1)],
+      c.clientName,
+      c.ua
+    );
+  } catch {
+    return null;
+  }
+}
+
+async function tryOembedAudioBridge(cleanId: string): Promise<ResolvedYtStream | null> {
+  try {
+    const oeRes = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${cleanId}`)}&format=json`,
+      { signal: AbortSignal.timeout(3000) }
+    );
+    if (!oeRes.ok) return null;
+    const oe = (await oeRes.json()) as { title?: string; author_name?: string };
+    const cleanTitle = (oe.title ?? '')
+      .replace(/\s*[(\[](?:official|music video|video|mv|lyrics?|audio|hd|4k|hq|remaster(?:ed)?|live)[^)\]]*[)\]]/gi, '')
+      .trim();
+    const cleanArtist = (oe.author_name ?? '')
+      .replace(/\s*-\s*Topic$/i, '')
+      .replace(/VEVO$/i, '')
+      .trim();
+    if (!cleanTitle) return null;
+    const query = `${cleanArtist} ${cleanTitle}`.trim();
+
+    const [audRes, scTracks] = await Promise.all([
+      fetch(
+        `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(query)}&app_name=MUXIS&limit=4`,
+        { signal: AbortSignal.timeout(3500) }
+      ).catch(() => null),
+      searchSoundCloudTracks(query).catch(() => []),
+    ]);
+
+    for (const sc of scTracks.filter((t) => t.audioFormat !== 'SoundCloud Preview').slice(0, 4)) {
+      const scUrl = await resolveSoundCloudStreamUrl(sc.id).catch(() => null);
+      if (scUrl) {
+        const probe = await isPlayableAudioUrl(scUrl, undefined, 1_100_000);
+        if (probe.ok) {
+          return { url: scUrl, via: 'soundcloud-bridge' };
+        }
+      }
+    }
+
+    if (audRes?.ok) {
+      const ad = (await audRes.json()) as { data?: Array<{ id?: string; title?: string; duration?: number }> };
+      for (const item of ad.data ?? []) {
+        if (!item.id || (item.duration && item.duration < 45)) continue;
+        const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=MUXIS`;
+        const probe = await isPlayableAudioUrl(streamUrl, undefined, 1_100_000);
+        if (probe.ok) {
+          return { url: streamUrl, via: 'audius-bridge' };
+        }
+      }
+    }
+  } catch {}
+  return null;
+}
+
+async function resolveYtAudioUrl(videoId: string): Promise<ResolvedYtStream | null> {
   const cleanId = videoId.replace(/^yt-/, '').trim();
   if (!/^[a-zA-Z0-9_-]{8,16}$/.test(cleanId)) return null;
 
-  const clients = [
-    {
-      clientName: 'IOS',
-      clientVersion: '21.03.1',
-      ua: 'com.google.ios.youtube/21.03.1 (iPhone16,2; U; CPU iOS 18_2 like Mac OS X;)',
-    },
+  const cached = await getEdgeCachedYt(cleanId);
+  if (cached) return cached;
+
+  const clients: InnerTubeClientSpec[] = [
     {
       clientName: 'ANDROID',
       clientVersion: '20.10.38',
       androidSdkVersion: 34,
+      endpoint: YT_PLAYER_URL,
       ua: 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip',
     },
     {
+      clientName: 'IOS',
+      clientVersion: '20.10.4',
+      endpoint: YT_PLAYER_URL,
+      ua: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
+    },
+    {
       clientName: 'ANDROID_VR',
-      clientVersion: '1.56.21',
-      ua: 'com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12; Quest 3) gzip',
+      clientVersion: '1.60.19',
+      endpoint: YT_PLAYER_URL,
+      ua: 'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip',
     },
   ];
 
-  for (const c of clients) {
+  // Try up to 2 parallel InnerTube rounds (Cloudflare edge IPs vary per subrequest connection)
+  for (let round = 0; round < 2; round++) {
     try {
-      const res = await fetch(YT_PLAYER_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': c.ua,
-        },
-        body: JSON.stringify({
-          context: {
-            client: {
-              clientName: c.clientName,
-              clientVersion: c.clientVersion,
-              hl: 'en',
-              gl: 'US',
-              ...(c.androidSdkVersion ? { androidSdkVersion: c.androidSdkVersion } : {}),
-            },
-          },
-          videoId: cleanId,
-        }),
-        signal: AbortSignal.timeout(7000),
-      });
-      if (!res.ok) continue;
-      const json = (await res.json()) as {
-        streamingData?: {
-          formats?: Array<{ url?: string; mimeType?: string; itag?: number; bitrate?: number }>;
-          adaptiveFormats?: Array<{ url?: string; mimeType?: string; audioQuality?: string; bitrate?: number }>;
-        };
-      };
-      const sd = json.streamingData;
-      if (!sd) continue;
-
-      const audioCandidates = (sd.adaptiveFormats ?? [])
-        .filter((f) => Boolean(f.url) && Boolean(f.mimeType?.startsWith('audio/')))
-        .sort((a, b) => {
-          const aMp4 = a.mimeType?.includes('audio/mp4') ? 1 : 0;
-          const bMp4 = b.mimeType?.includes('audio/mp4') ? 1 : 0;
-          if (aMp4 !== bMp4) return bMp4 - aMp4;
-          return (b.bitrate ?? 0) - (a.bitrate ?? 0);
-        });
-      const progressiveCandidates = (sd.formats ?? [])
-        .filter((f) => Boolean(f.url))
-        .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
-      const audioFmt = audioCandidates[0] ?? progressiveCandidates[0];
-      if (audioFmt?.url) return audioFmt.url;
+      const winner = await Promise.any(
+        clients.map(async (c) => {
+          const hit = await tryInnerTubeClient(cleanId, c);
+          if (!hit) throw new Error('miss');
+          return hit;
+        })
+      );
+      await putEdgeCachedYt(cleanId, winner);
+      return winner;
     } catch {}
   }
 
-  // Open Piped mirror fallback if Google blocks datacenter Player endpoint
-  for (const piped of ['https://pipedapi.kavin.rocks', 'https://pipedapi.adminforge.de']) {
-    try {
-      const r = await fetch(`${piped}/streams/${encodeURIComponent(cleanId)}`, {
-        signal: AbortSignal.timeout(6000),
-      });
-      if (!r.ok) continue;
-      const d = (await r.json()) as { audioStreams?: Array<{ url?: string; mimeType?: string; bitrate?: number }> };
-      const sorted = (d.audioStreams ?? [])
-        .filter((a) => Boolean(a.url))
-        .sort((a, b) => {
-          const aMp4 = a.mimeType?.includes('mp4') ? 1 : 0;
-          const bMp4 = b.mimeType?.includes('mp4') ? 1 : 0;
-          if (aMp4 !== bMp4) return bMp4 - aMp4;
-          return (b.bitrate ?? 0) - (a.bitrate ?? 0);
-        });
-      const best = sorted[0];
-      if (best?.url) return best.url;
-    } catch {}
+  // Fallback audio bridge via oEmbed + SoundCloud/Audius if datacenter IP hits LOGIN_REQUIRED
+  const bridged = await tryOembedAudioBridge(cleanId);
+  if (bridged) {
+    await putEdgeCachedYt(cleanId, bridged);
+    return bridged;
   }
 
   return null;
@@ -352,20 +493,33 @@ export async function handleStreamRoute(
   if (path === '/api/stream/yt/audio' && request.method === 'GET') {
     const videoId = (url.searchParams.get('videoId') ?? '').trim();
     if (!videoId) return err('Missing videoId parameter.', 400);
+    const cleanId = videoId.replace(/^yt-/, '').trim();
 
-    const directUrl = await resolveYtAudioUrl(videoId);
-    if (!directUrl) {
+    let resolved = await resolveYtAudioUrl(videoId);
+    if (!resolved) {
       return err('Could not resolve playable YouTube audio stream from upstream.', 502);
     }
 
-    const reqHeaders = new Headers();
-    const range = request.headers.get('Range');
-    if (range) reqHeaders.set('Range', range);
+    const fetchUpstream = async (target: ResolvedYtStream) => {
+      const reqHeaders = new Headers();
+      const range = request.headers.get('Range');
+      if (range) reqHeaders.set('Range', range);
+      if (target.userAgent) reqHeaders.set('User-Agent', target.userAgent);
+      return fetch(target.url, {
+        headers: reqHeaders,
+        signal: AbortSignal.timeout(15000),
+      });
+    };
 
-    const upstream = await fetch(directUrl, {
-      headers: reqHeaders,
-      signal: AbortSignal.timeout(15000),
-    });
+    let upstream = await fetchUpstream(resolved);
+    if (!upstream.ok && upstream.status !== 206) {
+      await deleteEdgeCachedYt(cleanId);
+      const fresh = await resolveYtAudioUrl(videoId);
+      if (fresh) {
+        resolved = fresh;
+        upstream = await fetchUpstream(resolved);
+      }
+    }
     if (!upstream.ok && upstream.status !== 206) {
       return err(`Upstream media fetch failed (${upstream.status}).`, 502);
     }
@@ -486,7 +640,7 @@ export async function handleStreamRoute(
       if (duration && Number(duration) > 0) qs.set('duration', duration);
 
       const getRes = await fetch(`https://lrclib.net/api/get?${qs.toString()}`, {
-        headers: { 'User-Agent': 'MUXIS/1.2.18 (Web Audio Player)' },
+        headers: { 'User-Agent': 'MUXIS/1.2.19 (Web Audio Player)' },
         signal: AbortSignal.timeout(5000),
       });
       if (getRes.ok) {
@@ -502,7 +656,7 @@ export async function handleStreamRoute(
 
       const srRes = await fetch(
         `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`.trim())}`,
-        { headers: { 'User-Agent': 'MUXIS/1.2.18 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
+        { headers: { 'User-Agent': 'MUXIS/1.2.19 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
       );
       if (srRes.ok) {
         const list = (await srRes.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string; instrumental?: boolean }>;

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag to publish (e.g. v1.2.18)'
+        description: 'Release tag to publish (e.g. v1.2.19)'
         required: true
-        default: 'v1.2.18'
+        default: 'v1.2.19'
 
 concurrency:
   group: release-${{ github.event.inputs.release_tag || github.ref_name }}

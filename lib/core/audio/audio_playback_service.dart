@@ -64,6 +64,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   EqualizerState _currentEq = EqualizerState.initial();
   AudioStudioState _currentStudio = const AudioStudioState();
   bool _isBoostedLossless = false;
+  DateTime? _loadingStartedAt;
 
   AudioPlaybackService({
     AudioPlayer? player,
@@ -184,6 +185,12 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
       },
       onError: (Object err) {
         if (!_isDisposed) {
+          _hasLoadedSource = false;
+          final failingTrack = state.currentTrack;
+          if (failingTrack != null) {
+            InnerTubeMusicProvider.invalidateCachedTrack(failingTrack.id);
+            SoundCloudMusicProvider.invalidateCachedTrack(failingTrack.id);
+          }
           state = state.copyWith(
             status: PlaybackStatus.error,
             errorMessage: 'Audio Engine Error: $err',
@@ -257,6 +264,12 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     _syncHandlerState();
   }
 
+  void seedIdleQueueIfEmpty(List<Track> tracks) {
+    if (tracks.isEmpty) return;
+    if (state.currentTrack != null || state.queue.isNotEmpty) return;
+    loadInitialTracks(tracks);
+  }
+
   /// Plays the item at [index] in the current playback queue without ambiguity.
   Future<void> playQueueIndex(int index) async {
     if (index < 0 || index >= state.queue.length) return;
@@ -282,6 +295,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
         : queue.indexOf(track);
 
     _hasLoadedSource = false;
+    _loadingStartedAt = DateTime.now();
     state = state.copyWith(
       currentTrack: track,
       queue: queue,
@@ -290,7 +304,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
       position: Duration.zero,
       duration: track.duration,
       bufferedPosition: Duration.zero,
-      errorMessage: null,
+      clearError: true,
     );
     _audioHandler?.activateAudioFocus();
     _audioHandler?.syncQueue(queue);
@@ -416,19 +430,47 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
       if (_isDisposed || requestId != _playRequestId) return;
 
       if (playUri != null && playUri.isNotEmpty) {
-        // Stop any active Windows Media Foundation threads safely before attaching new source
         try {
-          await _player.stop();
-        } catch (_) {}
-
+          await _openAndPlayUri(playUri, requestId);
+        } catch (firstErr) {
+          if (_isDisposed || requestId != _playRequestId) return;
+          if (!track.isLocal &&
+              track.source != MusicSource.radio &&
+              track.source != MusicSource.publicDomain) {
+            InnerTubeMusicProvider.invalidateCachedTrack(track.id);
+            SoundCloudMusicProvider.invalidateCachedTrack(track.id);
+            String? fallbackUri;
+            if (track.source == MusicSource.youtube) {
+              fallbackUri = await _innerTubeProvider.resolveAudioStreamUrl(
+                track,
+                forceProgressive: true,
+              );
+            } else {
+              final cleanQ = '${track.artist} ${track.title}'.trim();
+              final matches = await _innerTubeProvider.search(
+                cleanQ,
+                songsOnly: true,
+              );
+              if (matches.isNotEmpty) {
+                fallbackUri = await _innerTubeProvider.resolveAudioStreamUrl(
+                  matches.first,
+                  forceProgressive: true,
+                );
+              }
+            }
+            if (_isDisposed || requestId != _playRequestId) return;
+            if (fallbackUri != null &&
+                fallbackUri.isNotEmpty &&
+                fallbackUri != playUri) {
+              await _openAndPlayUri(fallbackUri, requestId);
+            } else {
+              rethrow;
+            }
+          } else {
+            rethrow;
+          }
+        }
         if (_isDisposed || requestId != _playRequestId) return;
-
-        // Resolved ANDROID progressive / verified direct URLs stream cleanly
-        // without custom request headers on Windows, Android, macOS, and Linux.
-        await _player.setUrl(playUri);
-        if (_isDisposed || requestId != _playRequestId) return;
-        _hasLoadedSource = true;
-        await _player.play();
         _databaseService?.recordPlayedTrack(track);
         unawaited(refreshAudioQualityPreference());
       } else {
@@ -445,6 +487,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
       }
     } catch (e) {
       if (!_isDisposed && requestId == _playRequestId) {
+        _hasLoadedSource = false;
         state = state.copyWith(
           status: PlaybackStatus.error,
           errorMessage: 'Playback error: $e',
@@ -459,6 +502,17 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     }
   }
 
+  Future<void> _openAndPlayUri(String uri, int requestId) async {
+    try {
+      await _player.stop();
+    } catch (_) {}
+    if (_isDisposed || requestId != _playRequestId) return;
+    await _player.setUrl(uri).timeout(const Duration(seconds: 12));
+    if (_isDisposed || requestId != _playRequestId) return;
+    _hasLoadedSource = true;
+    await _player.play();
+  }
+
   void togglePlay() {
     if (state.isPlaying) {
       pause();
@@ -468,12 +522,31 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   }
 
   void play() {
+    if (state.status == PlaybackStatus.loading &&
+        state.currentTrack != null &&
+        !_hasLoadedSource &&
+        _loadingStartedAt != null &&
+        DateTime.now().difference(_loadingStartedAt!).inSeconds < 12) {
+      return;
+    }
     if (!_hasLoadedSource && state.currentTrack != null) {
-      playTrack(state.currentTrack!);
+      if (state.status == PlaybackStatus.error) {
+        InnerTubeMusicProvider.invalidateCachedTrack(state.currentTrack!.id);
+        SoundCloudMusicProvider.invalidateCachedTrack(state.currentTrack!.id);
+      }
+      playTrack(
+        state.currentTrack!,
+        newQueue: state.queue.isNotEmpty ? state.queue : null,
+        queueIndex: state.currentIndex >= 0 ? state.currentIndex : null,
+      );
       return;
     }
     if (!state.hasTrack && state.queue.isNotEmpty) {
-      playTrack(state.queue[0]);
+      playTrack(state.queue[0], newQueue: state.queue, queueIndex: 0);
+      return;
+    }
+    if (!state.hasTrack && state.queue.isEmpty) {
+      unawaited(_autoSeedAndPlay());
       return;
     }
     _audioHandler?.activateAudioFocus();
@@ -488,6 +561,32 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
       speed: _currentStudio.playbackSpeed,
       forceActive: true,
     );
+  }
+
+  Future<void> _autoSeedAndPlay() async {
+    _loadingStartedAt = DateTime.now();
+    state = state.copyWith(status: PlaybackStatus.loading, clearError: true);
+    try {
+      List<Track> seeds = _databaseService?.getAllTracks() ?? const <Track>[];
+      if (seeds.isEmpty) {
+        seeds = await _innerTubeProvider.getFeaturedTracks();
+      }
+      if (_isDisposed) return;
+      if (seeds.isNotEmpty) {
+        await playTrack(seeds.first, newQueue: seeds, queueIndex: 0);
+        return;
+      }
+      state = state.copyWith(
+        status: PlaybackStatus.idle,
+        errorMessage: 'Select a track from Search or Home to start listening.',
+      );
+    } catch (e) {
+      if (_isDisposed) return;
+      state = state.copyWith(
+        status: PlaybackStatus.error,
+        errorMessage: 'Unable to load stream queue: $e',
+      );
+    }
   }
 
   void pause() {

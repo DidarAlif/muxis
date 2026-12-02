@@ -292,7 +292,7 @@ class DatabaseService {
     final result = <Track>[];
     for (final id in _historyIds) {
       final t = byId[id];
-      if (t != null && t.duration > Duration.zero) {
+      if (t != null) {
         result.add(t);
       }
     }

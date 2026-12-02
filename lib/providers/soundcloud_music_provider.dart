@@ -20,6 +20,8 @@ class SoundCloudMusicProvider implements MusicProvider {
       {};
 
   static void clearStreamCache() => _streamCache.clear();
+  static void invalidateCachedTrack(String trackId) =>
+      _streamCache.remove(trackId);
 
   static const String _apiBase = 'https://api-v2.soundcloud.com';
   static const String _webBase = 'https://soundcloud.com';

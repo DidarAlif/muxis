@@ -63,6 +63,7 @@ class PlaybackState {
     List<Track>? queue,
     int? currentIndex,
     String? errorMessage,
+    bool clearError = false,
   }) {
     return PlaybackState(
       status: status ?? this.status,
@@ -76,7 +77,7 @@ class PlaybackState {
       repeatMode: repeatMode ?? this.repeatMode,
       queue: queue ?? this.queue,
       currentIndex: currentIndex ?? this.currentIndex,
-      errorMessage: errorMessage ?? this.errorMessage,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
 }
