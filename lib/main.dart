@@ -12,10 +12,24 @@ import 'app/app.dart';
 import 'core/audio/muxis_audio_handler.dart';
 import 'core/config/app_config.dart';
 import 'core/database/database_service.dart';
+import 'core/platform/default_player_service.dart';
 import 'core/platform/desktop_window_fx.dart';
 
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Handle sub-window title-bar process if invoked by desktop_webview_window
+  if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+    if (runWebViewTitleBarWidget(args)) {
+      return;
+    }
+    // Single-instance check: if an audio file was clicked while MUXIS is already
+    // open, hand the path to the running window and exit immediately without flashing.
+    if (await DefaultPlayerService.handleStartupArgs(args)) {
+      exit(0);
+    }
+  }
+
   if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
     try {
       await windowManager.ensureInitialized();
@@ -32,13 +46,6 @@ void main(List<String> args) async {
         await windowManager.focus();
       });
     } catch (_) {}
-  }
-
-  // Handle sub-window title-bar process if invoked by desktop_webview_window
-  if (!kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
-    if (runWebViewTitleBarWidget(args)) {
-      return;
-    }
   }
 
   // 1. Safely attempt to load .env if present

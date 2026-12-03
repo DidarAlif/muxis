@@ -16,6 +16,7 @@ import '../../shared/models/track.dart';
 import '../audio/audio_playback_service.dart';
 import '../config/app_config.dart';
 import '../database/database_service.dart';
+import '../storage/preferences_service.dart';
 
 enum TrackDownloadStatus { idle, downloading, completed, failed }
 
@@ -35,30 +36,13 @@ class TrackDownloadItem {
     this.localPath,
     this.error,
   });
-
-  TrackDownloadItem copyWith({
-    TrackDownloadStatus? status,
-    double? progress,
-    bool clearProgress = false,
-    String? localPath,
-    String? error,
-    bool clearError = false,
-  }) {
-    return TrackDownloadItem(
-      trackId: trackId,
-      title: title,
-      status: status ?? this.status,
-      progress: clearProgress ? null : (progress ?? this.progress),
-      localPath: localPath ?? this.localPath,
-      error: clearError ? null : (error ?? this.error),
-    );
-  }
 }
 
 class TrackDownloadState {
   final Map<String, TrackDownloadItem> items;
   final Map<String, String> downloadedPaths;
   final String? downloadsDirPath;
+  final String? customDirPath;
   final String? statusNotice;
   final bool noticeIsError;
   final int noticeVersion;
@@ -67,15 +51,21 @@ class TrackDownloadState {
     this.items = const {},
     this.downloadedPaths = const {},
     this.downloadsDirPath,
+    this.customDirPath,
     this.statusNotice,
     this.noticeIsError = false,
     this.noticeVersion = 0,
   });
 
+  bool get hasCustomDirectory =>
+      customDirPath != null && customDirPath!.trim().isNotEmpty;
+
   TrackDownloadState copyWith({
     Map<String, TrackDownloadItem>? items,
     Map<String, String>? downloadedPaths,
     String? downloadsDirPath,
+    String? customDirPath,
+    bool clearCustomDir = false,
     String? statusNotice,
     bool? noticeIsError,
     int? noticeVersion,
@@ -84,6 +74,9 @@ class TrackDownloadState {
       items: items ?? this.items,
       downloadedPaths: downloadedPaths ?? this.downloadedPaths,
       downloadsDirPath: downloadsDirPath ?? this.downloadsDirPath,
+      customDirPath: clearCustomDir
+          ? null
+          : (customDirPath ?? this.customDirPath),
       statusNotice: statusNotice ?? this.statusNotice,
       noticeIsError: noticeIsError ?? this.noticeIsError,
       noticeVersion: noticeVersion ?? this.noticeVersion,
@@ -117,7 +110,8 @@ class TrackDownloadState {
 final trackDownloadProvider =
     StateNotifierProvider<TrackDownloadService, TrackDownloadState>((ref) {
       final db = ref.watch(databaseServiceProvider);
-      return TrackDownloadService(ref: ref, db: db);
+      final prefs = ref.watch(preferencesServiceProvider);
+      return TrackDownloadService(ref: ref, db: db, prefs: prefs);
     });
 
 /// Downloads tracks from connected streaming platforms (YouTube Music, Spotify,
@@ -131,6 +125,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
 
   final Ref _ref;
   final DatabaseService _db;
+  final PreferencesService _prefs;
   final Dio _dio;
   final InnerTubeMusicProvider _innerTubeProvider;
   final SpotifyMusicProvider _spotifyProvider;
@@ -141,20 +136,22 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
   TrackDownloadService({
     required Ref ref,
     required DatabaseService db,
+    required PreferencesService prefs,
     Dio? dio,
     InnerTubeMusicProvider? innerTubeProvider,
     SpotifyMusicProvider? spotifyProvider,
     SoundCloudMusicProvider? soundCloudProvider,
   }) : _ref = ref,
        _db = db,
+       _prefs = prefs,
        _dio =
            dio ??
            Dio(
              BaseOptions(
                connectTimeout: const Duration(seconds: 25),
-               receiveTimeout: const Duration(minutes: 5),
+               receiveTimeout: const Duration(minutes: 6),
                followRedirects: true,
-               maxRedirects: 5,
+               maxRedirects: 6,
              ),
            ),
        _innerTubeProvider = innerTubeProvider ?? InnerTubeMusicProvider(),
@@ -165,6 +162,10 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
   }
 
   Future<void> _initialize() async {
+    final customDir = await _prefs.getCustomDownloadDirectory();
+    if (mounted && customDir != null) {
+      state = state.copyWith(customDirPath: customDir);
+    }
     await refreshDownloadsIndex();
     await getDownloadsDirectoryPath();
   }
@@ -185,18 +186,85 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
     state = state.copyWith(downloadedPaths: nextPaths);
   }
 
-  /// Resolves the preferred local directory on the current OS where downloaded
-  /// tracks should be written for persistent offline playback.
-  Future<String> getDownloadsDirectoryPath() async {
+  /// Sets a user-chosen offline download directory and validates writability.
+  Future<bool> setCustomDownloadsDirectory(String dirPath) async {
+    if (kIsWeb) return false;
+    final cleaned = dirPath.trim();
+    if (cleaned.isEmpty) return false;
+
+    final isDirectWritable = await _isWritableDirectory(cleaned);
+    // On Android 10–15 Scoped Storage, users may select a public `/storage/emulated/0/...`
+    // Music or Download folder that isn't POSIX-writable but IS supported via MediaStore
+    // RELATIVE_PATH alongside in-app offline storage.
+    final isAndroidPublicScopedDir =
+        Platform.isAndroid &&
+        _androidRelativePathFromDir(cleaned) != null;
+
+    if (!isDirectWritable && !isAndroidPublicScopedDir) {
+      _emitNotice(
+        'Selected folder is read-only. Please choose another folder.',
+        isError: true,
+      );
+      return false;
+    }
+
+    await _prefs.saveCustomDownloadDirectory(cleaned);
+    if (mounted) {
+      state = state.copyWith(
+        customDirPath: cleaned,
+        downloadsDirPath: cleaned,
+      );
+    }
+    await getDownloadsDirectoryPath(forceRefresh: true);
+    _emitNotice('Download location set to: $cleaned');
+    return true;
+  }
+
+  /// Restores the OS default local downloads directory.
+  Future<void> resetDownloadsDirectory() async {
+    await _prefs.saveCustomDownloadDirectory(null);
+    if (mounted) {
+      state = state.copyWith(clearCustomDir: true, downloadsDirPath: '');
+    }
+    final resolved = await getDownloadsDirectoryPath(forceRefresh: true);
+    _emitNotice('Download location reset to default: $resolved');
+  }
+
+  String? _androidRelativePathFromDir(String? rawDir) {
+    if (rawDir == null || rawDir.isEmpty) return null;
+    final normalized = rawDir.replaceAll('\\', '/');
+    final match = RegExp(
+      r'^/storage/(?:emulated/\d+|[^/]+)/((?:Music|Download|Downloads)(?:/.*)?)$',
+      caseSensitive: false,
+    ).firstMatch(normalized);
+    if (match == null) return null;
+    var rel = match.group(1)!.replaceAll(RegExp(r'/+$'), '');
+    if (rel.toLowerCase() == 'downloads' ||
+        rel.toLowerCase().startsWith('downloads/')) {
+      rel = 'Download${rel.substring(9)}';
+    }
+    return rel;
+  }
+
+  /// Resolves the physical directory where downloaded audio files are written.
+  /// Returns the user's custom directory when writable, or the OS default folder.
+  Future<String> getDownloadsDirectoryPath({bool forceRefresh = false}) async {
     if (kIsWeb) return 'Browser IndexedDB & Downloads';
-    final cached = state.downloadsDirPath;
-    if (cached != null && cached.isNotEmpty) {
-      try {
-        if (await Directory(cached).exists()) return cached;
-      } catch (_) {}
+    final customDir = state.customDirPath ?? await _prefs.getCustomDownloadDirectory();
+
+    if (!forceRefresh) {
+      final cached = state.downloadsDirPath;
+      if (cached != null && cached.isNotEmpty) {
+        try {
+          if (await Directory(cached).exists()) return cached;
+        } catch (_) {}
+      }
     }
 
     final candidates = <String>[];
+    if (customDir != null && customDir.isNotEmpty) {
+      candidates.add(customDir);
+    }
 
     if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
       final home = Platform.isWindows
@@ -231,8 +299,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
       final docsDir = await getApplicationDocumentsDirectory();
       candidates.add(p.join(docsDir.path, 'MUXIS_Music'));
     } else {
-      // iOS: <Documents>/MUXIS_Music is exposed in the Files app via
-      // UIFileSharingEnabled and remains sandbox-safe.
+      // iOS: <Documents>/MUXIS_Music is exposed in the Files app via UIFileSharingEnabled.
       final docsDir = await getApplicationDocumentsDirectory();
       candidates.add(p.join(docsDir.path, 'MUXIS_Music'));
     }
@@ -246,9 +313,21 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
     }
 
     if (mounted) {
-      state = state.copyWith(downloadsDirPath: resolvedPath);
+      state = state.copyWith(
+        downloadsDirPath: resolvedPath,
+        customDirPath: customDir,
+      );
     }
     return resolvedPath;
+  }
+
+  /// Display string for Settings UI (honoring Android public MediaStore destination).
+  String getDisplayDestinationLabel() {
+    final custom = state.customDirPath;
+    if (custom != null && custom.isNotEmpty) return custom;
+    if (Platform.isAndroid) return 'Music/MUXIS (Public Music & Offline Vault)';
+    if (Platform.isIOS) return 'Files -> On My iPhone -> MUXIS -> MUXIS_Music';
+    return state.downloadsDirPath ?? 'Device Music/MUXIS';
   }
 
   Future<bool> _isWritableDirectory(String dirPath) async {
@@ -257,7 +336,12 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
       if (!await dir.exists()) {
         await dir.create(recursive: true);
       }
-      final probe = File(p.join(dirPath, '.muxis_write_probe'));
+      final probe = File(
+        p.join(
+          dirPath,
+          '.muxis_probe_${DateTime.now().microsecondsSinceEpoch}',
+        ),
+      );
       await probe.writeAsString('ok', flush: true);
       if (await probe.exists()) {
         await probe.delete();
@@ -337,7 +421,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
       );
     } else {
       _emitNotice(
-        'Could not download tracks right now. Please check your connection.',
+        'Could not download tracks right now. Check connection or permissions.',
         isError: true,
       );
     }
@@ -353,7 +437,6 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
       return null;
     }
 
-    // Check if we already have a verified local file on this device.
     final existingPath = state.resolvedLocalPath(track);
     if (existingPath != null && existingPath.isNotEmpty) {
       try {
@@ -368,6 +451,14 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
               localPath: existingPath,
             ),
           );
+          if (Platform.isAndroid) {
+            await _exportToAndroidPublicMusic(
+              sourcePath: existingPath,
+              fileName: p.basename(existingPath),
+              mimeType: _mimeTypeForExt(p.extension(existingPath).toLowerCase()),
+              track: track,
+            );
+          }
           _emitNotice('Already saved offline: ${track.title}');
           return existingPath;
         }
@@ -382,7 +473,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
         progress: null,
       ),
     );
-    _emitNotice('Downloading "${track.title}" to device...');
+    _emitNotice('Downloading "${track.title}" in highest quality...');
 
     final saveDir = await getDownloadsDirectoryPath();
     final safeBase = _sanitizeFileBase(
@@ -429,13 +520,21 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
 
       final finalPath = await _uniqueFilePath(saveDir, safeBase, detectedExt);
       final tempFile = File(tempPath);
-      final savedFile = await tempFile.rename(finalPath);
+      final File savedFile;
+      try {
+        savedFile = await tempFile.rename(finalPath);
+      } on FileSystemException {
+        savedFile = await tempFile.copy(finalPath);
+        await _safeDeleteFile(tempPath);
+      }
 
+      String? androidPublicRef;
       if (Platform.isAndroid) {
-        await _exportToAndroidPublicMusic(
+        androidPublicRef = await _exportToAndroidPublicMusic(
           sourcePath: savedFile.path,
           fileName: p.basename(savedFile.path),
           mimeType: _mimeTypeForExt(detectedExt),
+          track: track,
         );
       }
 
@@ -468,11 +567,12 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
         ),
       );
 
+      final customRel = _androidRelativePathFromDir(state.customDirPath);
       final locationLabel = Platform.isAndroid
-          ? 'Music/MUXIS & offline library'
-          : Platform.isIOS
-          ? 'Files -> MUXIS -> MUXIS_Music'
-          : saveDir;
+          ? (androidPublicRef != null
+                ? (customRel ?? 'Music/MUXIS')
+                : 'Offline Library')
+          : (Platform.isIOS ? 'Files -> MUXIS -> MUXIS_Music' : saveDir);
       _emitNotice('Saved "${track.title}" to $locationLabel');
       return savedFile.path;
     } catch (e) {
@@ -499,7 +599,8 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
       final url = rawUrl.trim();
       final lower = url.toLowerCase();
       if (!url.startsWith('http://') && !url.startsWith('https://')) return;
-      if (lower.contains('.m3u8') || lower.contains('manifest.googlevideo.com')) {
+      if (lower.contains('manifest.googlevideo.com')) return;
+      if (lower.contains('.m3u8') && track.source != MusicSource.soundcloud) {
         return;
       }
       if (seenUrls.add(url)) {
@@ -508,6 +609,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
             url: url,
             label: label,
             headers: _headersForDownloadUrl(url),
+            isHls: lower.contains('.m3u8'),
           ),
         );
       }
@@ -520,7 +622,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
             track,
             forDownload: true,
           ),
-          'innertube-direct',
+          'innertube-hq',
         );
       } else if (track.source == MusicSource.spotify) {
         addCandidate(
@@ -528,7 +630,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
             track,
             forDownload: true,
           ),
-          'spotify-direct',
+          'spotify-hq',
         );
       } else if (track.source == MusicSource.soundcloud) {
         addCandidate(
@@ -536,7 +638,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
             track,
             forDownload: true,
           ),
-          'soundcloud-direct',
+          'soundcloud-hq',
         );
       }
     } catch (_) {}
@@ -545,14 +647,14 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
       addCandidate(track.streamUrl, 'track-stream');
     }
 
-    // Worker progressive relay fallback across all sources (guaranteed full-GET).
     final workerUrl = _buildWorkerDownloadUrl(track);
     if (seenUrls.add(workerUrl)) {
       candidates.add(
         _DownloadCandidate(
           url: workerUrl,
-          label: 'worker-relay',
+          label: 'worker-hq-relay',
           headers: const {'Accept': '*/*'},
+          isHls: false,
         ),
       );
     }
@@ -601,9 +703,10 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
         'Accept': '*/*',
       };
     }
-    if (lower.contains('sndcdn.com') || lower.contains('soundcloud.com')) {
+    if (lower.contains('sndcdn.com') || lower.contains('soundcloud')) {
       return const {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+        'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         'Accept': '*/*',
       };
     }
@@ -616,12 +719,20 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
     required _DownloadCandidate candidate,
     required String tempPath,
   }) async {
+    if (candidate.isHls) {
+      return await _fetchHlsToTempFile(
+        trackId: trackId,
+        title: title,
+        candidate: candidate,
+        tempPath: tempPath,
+      );
+    }
+
     final response = await _dio.download(
       candidate.url,
       tempPath,
       options: Options(
         headers: candidate.headers,
-        responseType: ResponseType.stream,
         validateStatus: (status) =>
             status != null && status >= 200 && status < 300,
       ),
@@ -639,26 +750,106 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
       },
     );
 
+    return await _validateAndInferTempFile(
+      tempPath,
+      disposition: response.headers.value('content-disposition'),
+      contentType: response.headers.value('content-type'),
+    );
+  }
+
+  Future<String?> _fetchHlsToTempFile({
+    required String trackId,
+    required String title,
+    required _DownloadCandidate candidate,
+    required String tempPath,
+  }) async {
+    final manifestRes = await _dio.get<String>(
+      candidate.url,
+      options: Options(
+        headers: candidate.headers,
+        responseType: ResponseType.plain,
+        receiveTimeout: const Duration(seconds: 15),
+        validateStatus: (s) => s != null && s >= 200 && s < 300,
+      ),
+    );
+    final manifest = manifestRes.data ?? '';
+    if (!manifest.contains('#EXTM3U')) return null;
+
+    final baseUri = Uri.parse(candidate.url);
+    final segments = <String>[];
+    final mapMatch = RegExp(
+      r'#EXT-X-MAP:URI="([^"]+)"',
+      caseSensitive: false,
+    ).firstMatch(manifest);
+    if (mapMatch != null && mapMatch.group(1) != null) {
+      segments.add(baseUri.resolve(mapMatch.group(1)!).toString());
+    }
+    for (final rawLine in manifest.split(RegExp(r'\r?\n'))) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      segments.add(baseUri.resolve(line).toString());
+    }
+    if (segments.isEmpty) return null;
+
+    final outFile = File(tempPath);
+    final sink = outFile.openWrite();
+    try {
+      for (int i = 0; i < segments.length; i++) {
+        final segRes = await _dio.get<List<int>>(
+          segments[i],
+          options: Options(
+            headers: candidate.headers,
+            responseType: ResponseType.bytes,
+            receiveTimeout: const Duration(seconds: 25),
+            validateStatus: (s) => s != null && s >= 200 && s < 300,
+          ),
+        );
+        final bytes = segRes.data;
+        if (bytes == null || bytes.isEmpty) {
+          throw Exception('Empty HLS segment $i');
+        }
+        sink.add(bytes);
+        if (mounted) {
+          _updateItem(
+            TrackDownloadItem(
+              trackId: trackId,
+              title: title,
+              status: TrackDownloadStatus.downloading,
+              progress: ((i + 1) / segments.length).clamp(0.0, 1.0),
+            ),
+          );
+        }
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
+    }
+
+    return await _validateAndInferTempFile(
+      tempPath,
+      contentType: mapMatch != null ? 'audio/mp4' : 'audio/mpeg',
+    );
+  }
+
+  Future<String?> _validateAndInferTempFile(
+    String tempPath, {
+    String? disposition,
+    String? contentType,
+  }) async {
     final file = File(tempPath);
     if (!await file.exists()) return null;
     final length = await file.length();
-    if (length < 16384) {
-      return null;
-    }
+    if (length < 16384) return null;
 
     final headerBytes = await _readHeaderBytes(file, 64);
-    if (_looksLikeTextOrPlaylist(headerBytes)) {
-      return null;
-    }
+    if (_looksLikeTextOrPlaylist(headerBytes)) return null;
 
     final extFromMagic = _detectExtensionFromMagic(headerBytes);
     if (extFromMagic != null) return extFromMagic;
 
-    final disposition = response.headers.value('content-disposition');
     final extFromDisp = _extFromContentDisposition(disposition);
     if (extFromDisp != null) return extFromDisp;
 
-    final contentType = response.headers.value('content-type');
     return _extFromContentType(contentType);
   }
 
@@ -683,10 +874,9 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
 
   String? _detectExtensionFromMagic(List<int> b) {
     if (b.length >= 3 && b[0] == 0x49 && b[1] == 0x44 && b[2] == 0x33) {
-      return '.mp3'; // ID3
+      return '.mp3';
     }
     if (b.length >= 2 && b[0] == 0xFF && (b[1] & 0xE0) == 0xE0) {
-      // ADTS AAC syncword vs MPEG Layer III frame sync.
       return (b[1] & 0x06) == 0 ? '.aac' : '.mp3';
     }
     if (b.length >= 4 &&
@@ -694,7 +884,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
         b[1] == 0x4C &&
         b[2] == 0x61 &&
         b[3] == 0x43) {
-      return '.flac'; // fLaC
+      return '.flac';
     }
     if (b.length >= 4 &&
         b[0] == 0x4F &&
@@ -720,7 +910,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
         b[5] == 0x74 &&
         b[6] == 0x79 &&
         b[7] == 0x70) {
-      return '.m4a'; // ISO BMFF / ftyp (YouTube progressive & M4A)
+      return '.m4a';
     }
     return null;
   }
@@ -794,7 +984,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
       case '.wav':
         return 'Offline WAV';
       default:
-        return 'Offline M4A';
+        return 'Offline HQ M4A';
     }
   }
 
@@ -824,19 +1014,31 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
     return candidate;
   }
 
-  Future<void> _exportToAndroidPublicMusic({
+  Future<String?> _exportToAndroidPublicMusic({
     required String sourcePath,
     required String fileName,
     required String mimeType,
+    required Track track,
   }) async {
     try {
-      await _androidStorageChannel.invokeMethod('saveAudioFileToPublicMusic', {
-        'sourcePath': sourcePath,
-        'fileName': fileName,
-        'mimeType': mimeType,
-      });
+      final customRel = _androidRelativePathFromDir(state.customDirPath);
+      final res = await _androidStorageChannel.invokeMethod<String>(
+        'saveAudioFileToPublicMusic',
+        {
+          'srcPath': sourcePath,
+          'sourcePath': sourcePath,
+          'fileName': fileName,
+          'mimeType': mimeType,
+          'title': track.title,
+          'artist': track.artist,
+          'album': track.album,
+          if (customRel != null && customRel.isNotEmpty)
+            'relativeSubdir': customRel,
+        },
+      );
+      return res;
     } catch (_) {
-      // App external storage copy already succeeded for in-app offline play.
+      return null;
     }
   }
 
@@ -870,10 +1072,12 @@ class _DownloadCandidate {
   final String url;
   final String label;
   final Map<String, String> headers;
+  final bool isHls;
 
   const _DownloadCandidate({
     required this.url,
     required this.label,
     required this.headers,
+    this.isHls = false,
   });
 }

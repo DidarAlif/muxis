@@ -47,6 +47,7 @@ class PreferencesService {
   static const String _keyScPlaylistsCache = 'muxis_sc_playlists_cache';
   static const String _keyScFeaturedCache = 'muxis_sc_featured_cache';
   static const String _keyRadioCountryCode = 'muxis_radio_country_code';
+  static const String _keyCustomDownloadDir = 'muxis_custom_download_dir';
 
   Future<void> saveActiveSource(String source) async {
     final prefs = await SharedPreferences.getInstance();
@@ -475,5 +476,20 @@ class PreferencesService {
   Future<String?> getRadioCountryCode() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_keyRadioCountryCode);
+  }
+
+  Future<void> saveCustomDownloadDirectory(String? dirPath) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (dirPath == null || dirPath.trim().isEmpty) {
+      await prefs.remove(_keyCustomDownloadDir);
+    } else {
+      await prefs.setString(_keyCustomDownloadDir, dirPath.trim());
+    }
+  }
+
+  Future<String?> getCustomDownloadDirectory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final v = prefs.getString(_keyCustomDownloadDir);
+    return (v != null && v.trim().isNotEmpty) ? v.trim() : null;
   }
 }

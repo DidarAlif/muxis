@@ -94,13 +94,13 @@ class MobilePlaybackBar extends ConsumerWidget {
                 // Track info & compact controls
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Row(
                       children: [
                         // Artwork or wise logo badge
                         Container(
-                          width: 42,
-                          height: 42,
+                          width: 40,
+                          height: 40,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(10),
                             color: isDark
@@ -124,7 +124,7 @@ class MobilePlaybackBar extends ConsumerWidget {
                                 )
                               : _buildIdleLogo(isDark),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 9),
 
                         // Title & Artist
                         Expanded(
@@ -158,23 +158,27 @@ class MobilePlaybackBar extends ConsumerWidget {
 
                         // Favorite button
                         if (track != null)
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            constraints: const BoxConstraints(
-                              minWidth: 34,
-                              minHeight: 34,
+                          SizedBox(
+                            width: 30,
+                            height: 30,
+                            child: IconButton(
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 30,
+                                minHeight: 30,
+                              ),
+                              padding: EdgeInsets.zero,
+                              icon: Icon(
+                                track.isFavorite
+                                    ? Icons.favorite_rounded
+                                    : Icons.favorite_border_rounded,
+                                size: 18,
+                                color: track.isFavorite
+                                    ? MuxisColors.heartActive
+                                    : MuxisColors.textMuted(isDark),
+                              ),
+                              onPressed: audioService.toggleFavoriteCurrentTrack,
                             ),
-                            padding: EdgeInsets.zero,
-                            icon: Icon(
-                              track.isFavorite
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              size: 19,
-                              color: track.isFavorite
-                                  ? MuxisColors.heartActive
-                                  : MuxisColors.textMuted(isDark),
-                            ),
-                            onPressed: audioService.toggleFavoriteCurrentTrack,
                           ),
 
                         if (track != null && track.source != MusicSource.radio)

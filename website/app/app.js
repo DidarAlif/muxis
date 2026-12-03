@@ -1961,7 +1961,10 @@
       return;
     }
 
-    const avatarHtml = data.avatarUrl ? `<img src="${data.avatarUrl}" alt="">` : m.badge;
+    const validAvatar = data.avatarUrl && !String(data.avatarUrl).includes('default_avatar') ? data.avatarUrl : '';
+    const avatarHtml = validAvatar
+      ? `<img src="${validAvatar}" alt="" onerror="this.parentElement.innerHTML='${m.badge}'">`
+      : `<div class="platform-badge-circle ${m.cls}" style="width:100%;height:100%;border-radius:0;">${m.badge}</div>`;
     hero.innerHTML = `<div class="platform-hub-top"><button id="hub-back-home" type="button" class="pb-icon-btn">&larr;</button><div class="platform-hub-avatar">${avatarHtml}</div><div class="platform-card-info"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><strong></strong><span class="fmt-pill">${data.planBadge || 'CONNECTED'}</span></div><span>${m.name} &bull; ${(data.playlists || []).length} Playlists &bull; ${(data.likedTracks || []).length} Liked</span></div></div><div class="platform-hub-actions"><button id="hub-sync-btn" type="button" class="prism-btn-sm">&#8635; Sync Now</button><button id="hub-relink-btn" type="button" class="ghost-btn-sm">Update Link</button><button id="hub-dc-btn" type="button" class="ghost-btn-sm" style="color:#fca5a5;">Disconnect</button></div>`;
     hero.querySelector('.platform-card-info strong').textContent = data.displayName || m.name;
     hero.querySelector('#hub-back-home').addEventListener('click', () => switchTab('home'));

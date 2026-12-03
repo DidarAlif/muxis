@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../core/config/app_config.dart';
 import '../core/storage/preferences_service.dart';
 import '../shared/models/album.dart';
 import '../shared/models/featured_section.dart';
@@ -72,12 +73,11 @@ class SoundCloudMusicProvider implements MusicProvider {
         ),
       );
       final html = homeRes.data ?? '';
-      final scriptUrls = RegExp(r'https://a-v2\.sndcdn\.com/assets/[^"]+\.js')
-          .allMatches(html)
-          .map((m) => m.group(0)!)
-          .toList();
+      final scriptUrls = RegExp(
+        r'''https://[a-z0-9.-]*sndcdn\.com/assets/[^"'\s]+\.js''',
+      ).allMatches(html).map((m) => m.group(0)!).toList();
 
-      for (final scriptUrl in scriptUrls.reversed.take(8)) {
+      for (final scriptUrl in scriptUrls.reversed.take(12)) {
         try {
           final jsRes = await _dio.get<String>(
             scriptUrl,
@@ -87,8 +87,9 @@ class SoundCloudMusicProvider implements MusicProvider {
             ),
           );
           final js = jsRes.data ?? '';
-          final match = RegExp(r'client_id\s*:\s*"([a-zA-Z0-9]{20,40})"')
-              .firstMatch(js);
+          final match = RegExp(
+            r'''client_id\s*[:=]\s*["']([a-zA-Z0-9_-]{20,45})["']''',
+          ).firstMatch(js);
           if (match != null) {
             final cid = match.group(1)!;
             _cachedClientId = cid;
@@ -106,16 +107,21 @@ class SoundCloudMusicProvider implements MusicProvider {
     String pathOrUrl, {
     Map<String, dynamic>? query,
     bool withAuth = true,
+    bool allowUnauthFallback = true,
   }) async {
     var cid = await _ensureClientId();
     if (cid == null || cid.isEmpty) return null;
 
-    final oauth = withAuth ? await _prefs.getScOAuthToken() : null;
+    final rawOauth = withAuth ? await _prefs.getScOAuthToken() : null;
+    final cleanToken = (rawOauth ?? '')
+        .trim()
+        .replaceFirst(RegExp(r'^(?:OAuth|Bearer)\s+', caseSensitive: false), '')
+        .trim();
     final fullUrl = pathOrUrl.startsWith('http')
         ? pathOrUrl
         : '$_apiBase$pathOrUrl';
 
-    Future<Response<dynamic>> send(String clientId) {
+    Future<Response<dynamic>> send(String clientId, {String? authPrefix}) {
       final params = <String, dynamic>{...?query, 'client_id': clientId};
       return _dio.get(
         fullUrl,
@@ -126,22 +132,15 @@ class SoundCloudMusicProvider implements MusicProvider {
             'Accept': 'application/json',
             'Origin': _webBase,
             'Referer': '$_webBase/',
-            if (oauth != null && oauth.isNotEmpty)
-              'Authorization': 'OAuth $oauth',
+            if (authPrefix != null && cleanToken.isNotEmpty)
+              'Authorization': '$authPrefix $cleanToken',
           },
           validateStatus: (s) => s != null && s < 500,
         ),
       );
     }
 
-    try {
-      var res = await send(cid);
-      if (res.statusCode == 401 || res.statusCode == 403) {
-        cid = await _ensureClientId(forceRefresh: true);
-        if (cid != null && cid.isNotEmpty) {
-          res = await send(cid);
-        }
-      }
+    Map<String, dynamic>? parseMap(Response<dynamic> res) {
       if (res.statusCode == 200 && res.data != null) {
         if (res.data is Map<String, dynamic>) {
           return res.data as Map<String, dynamic>;
@@ -154,12 +153,48 @@ class SoundCloudMusicProvider implements MusicProvider {
           if (decoded is Map) return Map<String, dynamic>.from(decoded);
         }
       }
+      return null;
+    }
+
+    try {
+      var res = await send(
+        cid,
+        authPrefix: cleanToken.isNotEmpty ? 'OAuth' : null,
+      );
+      if ((res.statusCode == 401 || res.statusCode == 403) &&
+          cleanToken.isNotEmpty) {
+        final bearerRes = await send(cid, authPrefix: 'Bearer');
+        final bMap = parseMap(bearerRes);
+        if (bMap != null) return bMap;
+      }
+      if (res.statusCode == 401 || res.statusCode == 403) {
+        cid = await _ensureClientId(forceRefresh: true);
+        if (cid != null && cid.isNotEmpty) {
+          res = await send(
+            cid,
+            authPrefix: cleanToken.isNotEmpty ? 'OAuth' : null,
+          );
+          if ((res.statusCode == 401 || res.statusCode == 403) &&
+              allowUnauthFallback &&
+              cleanToken.isNotEmpty) {
+            res = await send(cid, authPrefix: null);
+          }
+        }
+      }
+      return parseMap(res);
     } catch (_) {}
     return null;
   }
 
   static String? _upgradeArtworkUrl(String? raw, {String? avatarFallback}) {
-    final chosen = (raw != null && raw.isNotEmpty) ? raw : avatarFallback;
+    bool isPlaceholder(String? u) =>
+        u == null ||
+        u.trim().isEmpty ||
+        u.toLowerCase().contains('default_avatar');
+
+    final chosen = !isPlaceholder(raw)
+        ? raw!.trim()
+        : (!isPlaceholder(avatarFallback) ? avatarFallback!.trim() : null);
     if (chosen == null || chosen.isEmpty) return null;
     return chosen.replaceFirst('-large.', '-t500x500.');
   }
@@ -240,21 +275,30 @@ class SoundCloudMusicProvider implements MusicProvider {
   }
 
   Future<Map<String, String?>> fetchUserProfile() async {
-    final data = await _getV2('/me');
+    final data = await _getV2('/me', allowUnauthFallback: false);
     if (data == null) return {};
     final name = (data['full_name']?.toString().trim().isNotEmpty ?? false)
         ? data['full_name'].toString().trim()
         : data['username']?.toString().trim();
     final avatar = _upgradeArtworkUrl(data['avatar_url']?.toString());
     if (name == null || name.isEmpty) return {};
-    return {'displayName': name, 'avatarUrl': avatar};
+    return {
+      'id': data['id']?.toString(),
+      'displayName': name,
+      'avatarUrl': avatar,
+    };
   }
 
-  Future<List<Playlist>> fetchUserPlaylists() async {
+  Future<List<Playlist>> fetchUserPlaylists({String? userId}) async {
     final out = <Playlist>[];
     final seenIds = <String>{};
 
-    for (final endpoint in const ['/me/library/all', '/me/playlists']) {
+    final endpoints = <String>[
+      '/me/library/all',
+      '/me/playlists',
+      if (userId != null && userId.isNotEmpty) '/users/$userId/playlists',
+    ];
+    for (final endpoint in endpoints) {
       final data = await _getV2(endpoint, query: {'limit': '40'});
       final coll = (data?['collection'] as List<dynamic>?) ?? const [];
       for (final item in coll) {
@@ -277,12 +321,30 @@ class SoundCloudMusicProvider implements MusicProvider {
     return out;
   }
 
-  Future<List<Track>> fetchLikedTracks() async {
+  Future<List<Track>> fetchLikedTracks({String? userId}) async {
     final out = <Track>[];
     final seen = <String>{};
 
-    for (final endpoint in const ['/me/track_likes', '/me/likes/tracks']) {
-      final data = await _getV2(endpoint, query: {'limit': '40'});
+    String? resolvedUid = userId;
+    if (resolvedUid == null || resolvedUid.isEmpty) {
+      final me = await _getV2('/me', allowUnauthFallback: false);
+      resolvedUid = me?['id']?.toString();
+    }
+
+    final endpoints = <String>[
+      '/me/track_likes',
+      '/me/likes/tracks',
+      if (resolvedUid != null && resolvedUid.isNotEmpty) ...[
+        '/users/$resolvedUid/track_likes',
+        '/users/$resolvedUid/likes',
+      ],
+    ];
+
+    for (final endpoint in endpoints) {
+      final data = await _getV2(
+        endpoint,
+        query: {'limit': '50', 'linked_partitioning': '1'},
+      );
       final coll = (data?['collection'] as List<dynamic>?) ?? const [];
       for (final item in coll) {
         final tr = _parseTrackMap(item, isFavorite: true);
@@ -392,7 +454,11 @@ class SoundCloudMusicProvider implements MusicProvider {
     }
 
     // 2. Mixed Selections ("Curated by SoundCloud", "Artists to watch", "Trending by genre")
-    final mixData = await _getV2('/mixed-selections', query: {'limit': '6'});
+    final mixData = await _getV2(
+      '/mixed-selections',
+      query: {'limit': '8'},
+      withAuth: false,
+    );
     final mixColl = (mixData?['collection'] as List<dynamic>?) ?? const [];
     for (final rawShelf in mixColl) {
       if (rawShelf is! Map) continue;
@@ -428,56 +494,29 @@ class SoundCloudMusicProvider implements MusicProvider {
       }
     }
 
-    // 3. SoundCloud Top 50 & New & Hot Charts
-    final topCharts = await _getV2(
-      '/charts',
-      query: {
-        'kind': 'top',
-        'genre': 'soundcloud:genres:all-music',
-        'limit': '20',
-      },
-      withAuth: false,
-    );
-    final topItems = (topCharts?['collection'] as List<dynamic>?) ?? const [];
-    final topTracks = topItems
-        .map((e) => _parseTrackMap(e))
-        .whereType<Track>()
-        .toList();
+    // 3. Curated SoundCloud Live Discovery (/charts was deprecated by SoundCloud, so query live search shelves)
+    final topTracks = await search('trending pop electronic hits');
     if (topTracks.isNotEmpty) {
       sections.add(
         FeaturedSection(
-          id: 'sc-charts-top',
-          title: 'SoundCloud Top Charts',
-          subtitle: 'Most streamed across SoundCloud',
+          id: 'sc-discovery-trending',
+          title: 'Trending on SoundCloud',
+          subtitle: 'Popular full-length streams across SoundCloud',
           source: MusicSource.soundcloud,
-          tracks: topTracks,
+          tracks: topTracks.take(18).toList(),
         ),
       );
     }
 
-    final trendingCharts = await _getV2(
-      '/charts',
-      query: {
-        'kind': 'trending',
-        'genre': 'soundcloud:genres:all-music',
-        'limit': '16',
-      },
-      withAuth: false,
-    );
-    final trendItems =
-        (trendingCharts?['collection'] as List<dynamic>?) ?? const [];
-    final trendTracks = trendItems
-        .map((e) => _parseTrackMap(e))
-        .whereType<Track>()
-        .toList();
-    if (trendTracks.isNotEmpty) {
+    final chillTracks = await search('lofi synthwave chill beats');
+    if (chillTracks.isNotEmpty) {
       sections.add(
         FeaturedSection(
-          id: 'sc-charts-trending',
-          title: 'New & Hot on SoundCloud',
-          subtitle: 'Rising independent & viral releases',
+          id: 'sc-discovery-chill',
+          title: 'Late Night & Lo-Fi',
+          subtitle: 'Independent electronic, chill & ambient picks',
           source: MusicSource.soundcloud,
-          tracks: trendTracks,
+          tracks: chillTracks.take(16).toList(),
         ),
       );
     }
@@ -489,13 +528,53 @@ class SoundCloudMusicProvider implements MusicProvider {
   Future<List<Track>> search(String query) async {
     final clean = query.trim();
     if (clean.isEmpty) return [];
+
+    // Public SoundCloud search works best WITHOUT user OAuth headers (avoids 401 on expired/PKCE tokens).
     final data = await _getV2(
       '/search/tracks',
       query: {'q': clean, 'limit': '24'},
-      withAuth: true,
+      withAuth: false,
     );
     final coll = (data?['collection'] as List<dynamic>?) ?? const [];
-    return coll.map((e) => _parseTrackMap(e)).whereType<Track>().toList();
+    final direct = coll.map((e) => _parseTrackMap(e)).whereType<Track>().toList();
+    if (direct.isNotEmpty) return direct;
+
+    // Edge relay fallback via MUXIS Cloudflare Worker when client network/client_id is restricted.
+    try {
+      final res = await _dio.get<dynamic>(
+        '${AppConfig.cloudflareWorkerUrl}/api/stream/soundcloud/search',
+        queryParameters: {'q': clean},
+        options: Options(
+          headers: const {'Accept': 'application/json'},
+          receiveTimeout: const Duration(seconds: 9),
+          validateStatus: (s) => s != null && s < 500,
+        ),
+      );
+      if (res.statusCode == 200 && res.data != null) {
+        final decoded = res.data is Map
+            ? Map<String, dynamic>.from(res.data as Map)
+            : (res.data is String
+                  ? Map<String, dynamic>.from(jsonDecode(res.data as String) as Map)
+                  : const <String, dynamic>{});
+        final list = (decoded['tracks'] as List<dynamic>?) ?? const [];
+        return list.whereType<Map>().map((raw) {
+          final m = Map<String, dynamic>.from(raw);
+          return Track(
+            id: m['id']?.toString() ?? '',
+            title: m['title']?.toString() ?? 'Unknown Track',
+            artist: m['artist']?.toString() ?? 'SoundCloud Artist',
+            album: m['album']?.toString() ?? 'SoundCloud',
+            duration: Duration(
+              seconds: (m['durationSec'] as num?)?.toInt() ?? 180,
+            ),
+            artworkUrl: _upgradeArtworkUrl(m['artworkUrl']?.toString()),
+            source: MusicSource.soundcloud,
+            audioFormat: m['audioFormat']?.toString() ?? 'SoundCloud Stream',
+          );
+        }).where((t) => t.id.isNotEmpty).toList();
+      }
+    } catch (_) {}
+    return [];
   }
 
   @override
@@ -531,33 +610,35 @@ class SoundCloudMusicProvider implements MusicProvider {
         final qualityPref = await _prefs.getAudioQuality();
         final isDataSaver = qualityPref.contains('Data Saver') && !forDownload;
 
-        // Prefer progressive MP3/AAC (reliable on Windows/Android) ordered by quality
+        int scoreTrans(Map<String, dynamic> t) {
+          final fmt = t['format'] is Map ? t['format'] as Map : const {};
+          final proto = fmt['protocol']?.toString() ?? '';
+          final mime = (fmt['mime_type']?.toString() ?? '').toLowerCase();
+          final q = (t['quality']?.toString() ?? '').toLowerCase();
+          if (isDataSaver) {
+            return (proto == 'progressive' ? 50 : 10) + (q == 'lq' ? 30 : 0);
+          }
+          var s = 0;
+          if (q == 'hq') s += 100;
+          if (proto == 'progressive') s += forDownload ? 45 : 65;
+          if (mime.contains('mp4a') || mime.contains('aac')) s += 40;
+          if (mime.contains('opus')) s += 20;
+          if (q == 'lq') s -= 30;
+          return s;
+        }
+
         final parsedTrans = transcodings
             .whereType<Map>()
             .map(Map<String, dynamic>.from)
-            .where(
-              (t) => !forDownload || t['format']?['protocol'] == 'progressive',
-            )
-            .toList();
-        parsedTrans.sort((a, b) {
-          final aProg = a['format']?['protocol'] == 'progressive';
-          final bProg = b['format']?['protocol'] == 'progressive';
-          if (aProg != bProg) return aProg ? -1 : 1;
-          final aQuality = a['quality']?.toString().toLowerCase() == 'hq' ? 1 : 0;
-          final bQuality = b['quality']?.toString().toLowerCase() == 'hq' ? 1 : 0;
-          return isDataSaver
-              ? aQuality.compareTo(bQuality)
-              : bQuality.compareTo(aQuality);
-        });
+            .toList()
+          ..sort((a, b) => scoreTrans(b).compareTo(scoreTrans(a)));
 
         for (final trans in parsedTrans) {
           final transUrl = trans['url']?.toString();
           if (transUrl == null || transUrl.isEmpty) continue;
           final resolved = await _getV2(transUrl);
           final finalUrl = resolved?['url']?.toString();
-          if (finalUrl != null &&
-              finalUrl.isNotEmpty &&
-              (!forDownload || !finalUrl.contains('.m3u8'))) {
+          if (finalUrl != null && finalUrl.isNotEmpty) {
             _streamCache[track.id] = (
               url: finalUrl,
               expiresAt: DateTime.now().add(const Duration(minutes: 15)),

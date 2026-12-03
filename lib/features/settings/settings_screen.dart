@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,6 +15,7 @@ import '../../core/auth/streaming_oauth_service.dart';
 import '../../core/auth/supabase_auth_service.dart';
 import '../../core/database/database_service.dart';
 import '../../core/downloads/track_download_service.dart';
+import '../../core/platform/default_player_service.dart';
 import '../../core/storage/preferences_service.dart';
 import '../../core/updates/app_update_service.dart';
 import '../../providers/innertube_music_provider.dart';
@@ -46,6 +49,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   int _dbSizeBytes = 0;
   bool _isLoading = true;
   bool _isBrowserAuthRunning = false;
+  bool _isConfiguringDefaultPlayer = false;
+  String? _defaultPlayerStatus;
 
   @override
   void initState() {
@@ -2049,121 +2054,299 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             isDark,
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+              child: Builder(
+                builder: (context) {
+                  final dlState = ref.watch(trackDownloadProvider);
+                  final dlNotifier = ref.read(trackDownloadProvider.notifier);
+                  final dlPath = dlNotifier.getDisplayDestinationLabel();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: MuxisColors.secondaryBg(isDark),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: MuxisColors.border(isDark)),
-                        ),
-                        child: Icon(
-                          Icons.storage_rounded,
-                          color: MuxisColors.accent(isDark),
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Flexible(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Offline Database & Stream Cache',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: MuxisColors.textPrimary(isDark),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: MuxisColors.secondaryBg(isDark),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: MuxisColors.border(isDark),
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Database: ${(_dbSizeBytes / 1024).toStringAsFixed(1)} KB • Temporary streaming and artwork buffers',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: MuxisColors.textSecondary(isDark),
-                              ),
+                            child: Icon(
+                              Icons.storage_rounded,
+                              color: MuxisColors.accent(isDark),
+                              size: 22,
                             ),
-                            const SizedBox(height: 4),
-                            Builder(
-                              builder: (context) {
-                                final dlState = ref.watch(
-                                  trackDownloadProvider,
-                                );
-                                final dlPath =
-                                    dlState.downloadsDirPath ??
-                                    'Device Music/MUXIS';
-                                return Text(
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment:
+                                      WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Offline Database & Download Destination',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                        color: MuxisColors.textPrimary(isDark),
+                                      ),
+                                    ),
+                                    if (dlState.hasCustomDirectory)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: MuxisColors.accent(
+                                            isDark,
+                                          ).withValues(alpha: 0.16),
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: MuxisColors.accent(
+                                              isDark,
+                                            ).withValues(alpha: 0.45),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Custom Folder',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: MuxisColors.accent(isDark),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Database: ${(_dbSizeBytes / 1024).toStringAsFixed(1)} KB • Temporary streaming & artwork buffers',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: MuxisColors.textSecondary(isDark),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
                                   'Offline Downloads (${dlState.downloadedPaths.length} saved): $dlPath',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: MuxisColors.textMuted(isDark),
                                   ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (!kIsWeb)
+                            MuxisButton(
+                              label: 'Change Folder',
+                              icon: const Icon(
+                                Icons.drive_file_move_rounded,
+                                size: 16,
+                              ),
+                              variant: MuxisButtonVariant.secondary,
+                              height: 34,
+                              onPressed: () async {
+                                final selected = await FilePicker.platform
+                                    .getDirectoryPath(
+                                  dialogTitle: 'Select Offline Download Folder',
                                 );
+                                if (selected == null || selected.isEmpty) {
+                                  return;
+                                }
+                                await ref
+                                    .read(trackDownloadProvider.notifier)
+                                    .setCustomDownloadsDirectory(selected);
                               },
                             ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (Platform.isWindows ||
-                          Platform.isMacOS ||
-                          Platform.isLinux)
-                        MuxisButton(
-                          label: 'Open Downloads',
-                          icon: const Icon(
-                            Icons.folder_open_rounded,
-                            size: 16,
-                          ),
-                          variant: MuxisButtonVariant.secondary,
-                          height: 34,
-                          onPressed: () {
-                            ref
-                                .read(trackDownloadProvider.notifier)
-                                .openDownloadsFolder();
-                          },
-                        ),
-                      MuxisButton(
-                        label: 'Clear Cache',
-                        variant: MuxisButtonVariant.secondary,
-                        height: 34,
-                        onPressed: () async {
-                          final db = ref.read(databaseServiceProvider);
-                          await db.clearCache();
-                          if (mounted) {
-                            _loadSettings();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Temporary audio and artwork cache successfully cleared',
-                                ),
-                                backgroundColor: MuxisColors.success,
-                                behavior: SnackBarBehavior.floating,
+                          if (!kIsWeb && dlState.hasCustomDirectory)
+                            MuxisButton(
+                              label: 'Reset Default',
+                              icon: const Icon(
+                                Icons.restart_alt_rounded,
+                                size: 16,
                               ),
-                            );
-                          }
-                        },
+                              variant: MuxisButtonVariant.ghost,
+                              height: 34,
+                              onPressed: () async {
+                                await ref
+                                    .read(trackDownloadProvider.notifier)
+                                    .resetDownloadsDirectory();
+                              },
+                            ),
+                          if (!kIsWeb &&
+                              (Platform.isWindows ||
+                                  Platform.isMacOS ||
+                                  Platform.isLinux))
+                            MuxisButton(
+                              label: 'Open Downloads',
+                              icon: const Icon(
+                                Icons.folder_open_rounded,
+                                size: 16,
+                              ),
+                              variant: MuxisButtonVariant.secondary,
+                              height: 34,
+                              onPressed: () {
+                                ref
+                                    .read(trackDownloadProvider.notifier)
+                                    .openDownloadsFolder();
+                              },
+                            ),
+                          MuxisButton(
+                            label: 'Clear Cache',
+                            variant: MuxisButtonVariant.secondary,
+                            height: 34,
+                            onPressed: () async {
+                              final db = ref.read(databaseServiceProvider);
+                              await db.clearCache();
+                              if (mounted) {
+                                _loadSettings();
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Temporary audio and artwork cache successfully cleared',
+                                    ),
+                                    backgroundColor: MuxisColors.success,
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        ],
                       ),
                     ],
-                  ),
-                ],
+                  );
+                },
               ),
             ),
           ),
+
+          if (!kIsWeb) ...[
+            const SizedBox(height: 12),
+            _buildCard(
+              isDark,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: MuxisColors.accent(
+                              isDark,
+                            ).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: MuxisColors.accent(
+                                isDark,
+                              ).withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.play_lesson_rounded,
+                            color: MuxisColors.accent(isDark),
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Default System Audio Player',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: MuxisColors.textPrimary(isDark),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Play MP3, FLAC, M4A, AAC, WAV, OGG & Opus files on click with zero setup — opens and plays directly in MUXIS.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: MuxisColors.textSecondary(isDark),
+                                ),
+                              ),
+                              if (_defaultPlayerStatus != null) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  _defaultPlayerStatus!,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    color: MuxisColors.accent(isDark),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    MuxisButton(
+                      label: _isConfiguringDefaultPlayer
+                          ? 'Configuring...'
+                          : 'Set as Default Audio Player',
+                      icon: const Icon(Icons.music_note_rounded, size: 16),
+                      variant: MuxisButtonVariant.primary,
+                      height: 36,
+                      isLoading: _isConfiguringDefaultPlayer,
+                      onPressed: _isConfiguringDefaultPlayer
+                          ? null
+                          : () async {
+                              setState(
+                                () => _isConfiguringDefaultPlayer = true,
+                              );
+                              final res = await DefaultPlayerService
+                                  .setAsDefaultAudioPlayer();
+                              if (!mounted) return;
+                              setState(() {
+                                _isConfiguringDefaultPlayer = false;
+                                _defaultPlayerStatus = res.message;
+                              });
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(res.message),
+                                  backgroundColor: res.ok
+                                      ? MuxisColors.success
+                                      : MuxisColors.warning,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
 
           const SizedBox(height: 22),
 

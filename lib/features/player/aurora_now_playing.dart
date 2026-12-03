@@ -18,6 +18,7 @@ import '../../shared/models/track.dart';
 import '../../shared/widgets/muxis_slider.dart';
 import '../../shared/widgets/track_download_button.dart';
 import 'audio_visualizer.dart';
+import 'right_drawer_panel.dart';
 import 'synced_lyrics_view.dart';
 
 class AuroraNowPlaying extends ConsumerStatefulWidget {
@@ -263,9 +264,10 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isCompactWidth = constraints.maxWidth < 820;
+                final isPhoneWidth = constraints.maxWidth < 520;
                 final isTightHeight = constraints.maxHeight < 710;
-                final horizontalPad = isCompactWidth ? 18.0 : 36.0;
-                final verticalPad = isTightHeight ? 12.0 : 18.0;
+                final horizontalPad = isPhoneWidth ? 12.0 : (isCompactWidth ? 18.0 : 36.0);
+                final verticalPad = isTightHeight ? 10.0 : 18.0;
 
                 return Padding(
                   padding: EdgeInsets.symmetric(
@@ -277,6 +279,8 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                       // Top Command Bar
                       _buildTopBar(
                         isDark: isDark,
+                        isCompactWidth: isCompactWidth,
+                        isPhoneWidth: isPhoneWidth,
                         accent: stageAccent,
                         textPrimary: textPrimary,
                         textSecondary: textSecondary,
@@ -285,7 +289,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                         eq: eq,
                         track: track,
                       ),
-                      SizedBox(height: isTightHeight ? 10 : 16),
+                      SizedBox(height: isTightHeight ? 8 : 14),
 
                       // Adaptive Center Stage (guarantees zero clipping at all allowed window sizes)
                       Expanded(
@@ -301,7 +305,9 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                                 showLyricsPane: showLyricsPane,
                                 bandGains: bandGains,
                                 effectiveVolume: effectiveVolume,
+                                eq: eq,
                                 maxStageH: stageConstraints.maxHeight,
+                                maxStageW: stageConstraints.maxWidth,
                                 audioService: audioService,
                               );
                             }
@@ -420,107 +426,131 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
       ],
     );
 
-    final transportCluster = Row(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          icon: Icon(
-            Icons.shuffle_rounded,
-            size: 20,
-            color: playback.isShuffle ? stageAccent : textMuted,
-          ),
-          tooltip: 'Shuffle',
-          onPressed: audioService.toggleShuffle,
-        ),
-        SizedBox(width: isCompactWidth ? 6 : 14),
-        IconButton(
-          icon: Icon(
-            Icons.skip_previous_rounded,
-            size: isTightHeight ? 30 : 34,
-            color: textPrimary,
-          ),
-          tooltip: 'Previous',
-          onPressed: audioService.playPrevious,
-        ),
-        SizedBox(width: isCompactWidth ? 10 : 16),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: audioService.togglePlay,
-          child: Container(
-            width: isTightHeight ? 52 : 58,
-            height: isTightHeight ? 52 : 58,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [stageAccent, stageSecondary],
-              ),
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: stageAccent.withValues(alpha: 0.48),
-                  blurRadius: 18,
-                  spreadRadius: 1,
-                ),
-                BoxShadow(
-                  color: stageSecondary.withValues(alpha: 0.30),
-                  blurRadius: 24,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+    final isPhone = maxWidth < 520;
+    final transportCluster = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(
+              width: isCompactWidth ? 38 : 44,
+              height: isCompactWidth ? 38 : 44,
             ),
-            child: Center(
-              child: playback.isLoading
-                  ? SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.4,
+            icon: Icon(
+              Icons.shuffle_rounded,
+              size: isCompactWidth ? 19 : 20,
+              color: playback.isShuffle ? stageAccent : textMuted,
+            ),
+            tooltip: 'Shuffle',
+            onPressed: audioService.toggleShuffle,
+          ),
+          SizedBox(width: isPhone ? 4 : (isCompactWidth ? 8 : 14)),
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(
+              width: isCompactWidth ? 40 : 48,
+              height: isCompactWidth ? 40 : 48,
+            ),
+            icon: Icon(
+              Icons.skip_previous_rounded,
+              size: isTightHeight ? 28 : 34,
+              color: textPrimary,
+            ),
+            tooltip: 'Previous',
+            onPressed: audioService.playPrevious,
+          ),
+          SizedBox(width: isPhone ? 8 : (isCompactWidth ? 10 : 16)),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: audioService.togglePlay,
+            child: Container(
+              width: isTightHeight ? 50 : 58,
+              height: isTightHeight ? 50 : 58,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [stageAccent, stageSecondary],
+                ),
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: stageAccent.withValues(alpha: 0.48),
+                    blurRadius: 18,
+                    spreadRadius: 1,
+                  ),
+                  BoxShadow(
+                    color: stageSecondary.withValues(alpha: 0.30),
+                    blurRadius: 24,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Center(
+                child: playback.isLoading
+                    ? SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: stageAccent.computeLuminance() > 0.44
+                              ? Colors.black
+                              : Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        playback.isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
                         color: stageAccent.computeLuminance() > 0.44
                             ? Colors.black
                             : Colors.white,
+                        size: isTightHeight ? 28 : 34,
                       ),
-                    )
-                  : Icon(
-                      playback.isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      color: stageAccent.computeLuminance() > 0.44
-                          ? Colors.black
-                          : Colors.white,
-                      size: isTightHeight ? 30 : 34,
-                    ),
+              ),
             ),
           ),
-        ),
-        SizedBox(width: isCompactWidth ? 10 : 16),
-        IconButton(
-          icon: Icon(
-            Icons.skip_next_rounded,
-            size: isTightHeight ? 30 : 34,
-            color: textPrimary,
+          SizedBox(width: isPhone ? 8 : (isCompactWidth ? 10 : 16)),
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(
+              width: isCompactWidth ? 40 : 48,
+              height: isCompactWidth ? 40 : 48,
+            ),
+            icon: Icon(
+              Icons.skip_next_rounded,
+              size: isTightHeight ? 28 : 34,
+              color: textPrimary,
+            ),
+            tooltip: 'Next',
+            onPressed: audioService.playNext,
           ),
-          tooltip: 'Next',
-          onPressed: audioService.playNext,
-        ),
-        SizedBox(width: isCompactWidth ? 6 : 14),
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          icon: Icon(
-            playback.repeatMode == RepeatMode.one
-                ? Icons.repeat_one_rounded
-                : Icons.repeat_rounded,
-            size: 20,
-            color: playback.repeatMode != RepeatMode.off
-                ? stageAccent
-                : textMuted,
+          SizedBox(width: isPhone ? 4 : (isCompactWidth ? 8 : 14)),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: BoxConstraints.tightFor(
+              width: isCompactWidth ? 38 : 44,
+              height: isCompactWidth ? 38 : 44,
+            ),
+            icon: Icon(
+              playback.repeatMode == RepeatMode.one
+                  ? Icons.repeat_one_rounded
+                  : Icons.repeat_rounded,
+              size: isCompactWidth ? 19 : 20,
+              color: playback.repeatMode != RepeatMode.off
+                  ? stageAccent
+                  : textMuted,
+            ),
+            tooltip: 'Repeat: ${playback.repeatMode.name}',
+            onPressed: audioService.cycleRepeatMode,
           ),
-          tooltip: 'Repeat: ${playback.repeatMode.name}',
-          onPressed: audioService.cycleRepeatMode,
-        ),
-      ],
+        ],
+      ),
     );
 
     return ConstrainedBox(
@@ -557,8 +587,8 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
             filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
             child: Container(
               padding: EdgeInsets.symmetric(
-                horizontal: isCompactWidth ? 18 : 26,
-                vertical: isTightHeight ? 14 : 18,
+                horizontal: isPhone ? 14 : (isCompactWidth ? 18 : 26),
+                vertical: isTightHeight ? 12 : 16,
               ),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -651,13 +681,19 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 4),
                       IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: BoxConstraints.tightFor(
+                          width: isPhone ? 34 : 38,
+                          height: isPhone ? 34 : 38,
+                        ),
                         icon: Icon(
                           (track?.isFavorite ?? false)
                               ? Icons.favorite_rounded
                               : Icons.favorite_border_rounded,
-                          size: 25,
+                          size: isPhone ? 22 : 24,
                           color: (track?.isFavorite ?? false)
                               ? (isDark
                                     ? MuxisColors.coralPulse
@@ -670,8 +706,8 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                       if (track != null && track.source != MusicSource.radio)
                         TrackDownloadButton(
                           track: track,
-                          iconSize: 23,
-                          buttonSize: 38,
+                          iconSize: isPhone ? 21 : 23,
+                          buttonSize: isPhone ? 34 : 38,
                           idleColor: textSecondary,
                         ),
                     ],
@@ -844,8 +880,30 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     );
   }
 
+  void _openMobileQueueSheet(BuildContext context, bool isDark) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        height: MediaQuery.sizeOf(ctx).height * 0.72,
+        decoration: BoxDecoration(
+          color: isDark ? MuxisColors.deepSpace : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: RightDrawerPanel(
+          width: double.infinity,
+          onClose: () => Navigator.of(ctx).pop(),
+        ),
+      ),
+    );
+  }
+
   Widget _buildTopBar({
     required bool isDark,
+    required bool isCompactWidth,
+    required bool isPhoneWidth,
     required Color accent,
     required Color textPrimary,
     required Color textSecondary,
@@ -857,8 +915,8 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     return Row(
       children: [
         Container(
-          width: 40,
-          height: 40,
+          width: isPhoneWidth ? 36 : 40,
+          height: isPhoneWidth ? 36 : 40,
           decoration: BoxDecoration(
             color: isDark
                 ? Colors.white.withValues(alpha: 0.07)
@@ -872,20 +930,20 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
             padding: EdgeInsets.zero,
             icon: Icon(
               Icons.keyboard_arrow_down_rounded,
-              size: 26,
+              size: isPhoneWidth ? 24 : 26,
               color: textPrimary,
             ),
             tooltip: 'Collapse Fullscreen Player',
             onPressed: widget.onClose,
           ),
         ),
-        const SizedBox(width: 12),
+        SizedBox(width: isPhoneWidth ? 8 : 12),
         Expanded(
           child: Center(
             child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: 7,
+              padding: EdgeInsets.symmetric(
+                horizontal: isPhoneWidth ? 11 : 14,
+                vertical: isPhoneWidth ? 6 : 7,
               ),
               decoration: BoxDecoration(
                 color: isDark
@@ -912,24 +970,26 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                     size: 14,
                     color: accent,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      showLyricsPane
-                          ? 'AURORA NOW PLAYING'
-                          : 'STUDIO SPECTRUM STAGE',
+                      isPhoneWidth
+                          ? (showLyricsPane ? 'LYRICS' : 'NOW PLAYING')
+                          : (showLyricsPane
+                                ? 'AURORA NOW PLAYING'
+                                : 'STUDIO SPECTRUM STAGE'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontFamily: 'JetBrains Mono',
-                        fontSize: 11,
+                        fontSize: isPhoneWidth ? 10 : 11,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: 1.3,
+                        letterSpacing: isPhoneWidth ? 1.0 : 1.3,
                         color: accent,
                       ),
                     ),
                   ),
-                  if (track != null) ...[
+                  if (track != null && !isPhoneWidth) ...[
                     const SizedBox(width: 8),
                     Container(
                       width: 4,
@@ -940,13 +1000,17 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      eq.isEnabled ? eq.activePreset.toUpperCase() : 'DIRECT',
-                      style: TextStyle(
-                        fontFamily: 'JetBrains Mono',
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: textSecondary,
+                    Flexible(
+                      child: Text(
+                        eq.isEnabled ? eq.activePreset.toUpperCase() : 'DIRECT',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'JetBrains Mono',
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: textSecondary,
+                        ),
                       ),
                     ),
                   ],
@@ -955,9 +1019,9 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
             ),
           ),
         ),
-        const SizedBox(width: 12),
+        SizedBox(width: isPhoneWidth ? 8 : 12),
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
           decoration: BoxDecoration(
             color: isDark
                 ? MuxisColors.elevatedSurface.withValues(alpha: 0.50)
@@ -980,12 +1044,27 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                   ),
                   icon: Icon(
                     Icons.tune_rounded,
-                    size: 19,
+                    size: 18,
                     color: eq.isEnabled ? accent : textSecondary,
                   ),
                   tooltip: 'Audio Studio (DSP & EQ)',
                   onPressed: widget.onOpenAudioStudio,
                 ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 32,
+                  height: 32,
+                ),
+                icon: Icon(
+                  Icons.queue_music_rounded,
+                  size: 18,
+                  color: textSecondary,
+                ),
+                tooltip: 'Up Next Queue',
+                onPressed: () => _openMobileQueueSheet(context, isDark),
+              ),
               if (widget.onEnterMiniPlayer != null)
                 IconButton(
                   visualDensity: VisualDensity.compact,
@@ -996,7 +1075,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                   ),
                   icon: Icon(
                     Icons.picture_in_picture_alt_rounded,
-                    size: 19,
+                    size: 18,
                     color: textSecondary,
                   ),
                   tooltip: 'Floating Mini-Player',
@@ -1014,33 +1093,13 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                     _showLyrics
                         ? Icons.lyrics_rounded
                         : Icons.graphic_eq_rounded,
-                    size: 19,
+                    size: 18,
                     color: accent,
                   ),
                   tooltip: _showLyrics
                       ? 'Switch to Studio Spectrum'
                       : 'Show Synced Lyrics',
                   onPressed: () => setState(() => _showLyrics = !_showLyrics),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  child: Text(
-                    _loadingLyrics
-                        ? 'SYNCING...'
-                        : (eq.isEnabled
-                              ? 'DSP ${eq.activePreset.toUpperCase()}'
-                              : 'DSP BYPASS'),
-                    style: TextStyle(
-                      fontFamily: 'JetBrains Mono',
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: accent,
-                    ),
-                  ),
                 ),
             ],
           ),
@@ -1166,11 +1225,13 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     required bool showLyricsPane,
     required List<double>? bandGains,
     required double effectiveVolume,
+    required EqualizerState eq,
     required double maxStageH,
+    required double maxStageW,
     required AudioPlaybackService audioService,
   }) {
     if (showLyricsPane) {
-      final artSize = (maxStageH * 0.32).clamp(108.0, 176.0);
+      final artSize = math.min(maxStageH * 0.27, maxStageW * 0.44).clamp(84.0, 152.0);
       return Column(
         children: [
           _buildArtworkCard(
@@ -1181,22 +1242,23 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
             secondary: secondary,
             isPlaying: playback.isPlaying,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Expanded(
             child: _buildLyricsStageCard(
               currentPosition: playback.position,
               isDark: isDark,
               accent: accent,
-              maxH: maxStageH - artSize - 16,
+              maxH: math.max(0.0, maxStageH - artSize - 10),
               audioService: audioService,
+              enforceMinHeight: false,
             ),
           ),
         ],
       );
     }
 
-    final artSize = (maxStageH * 0.44).clamp(124.0, 210.0);
-    final vizH = (maxStageH * 0.32).clamp(72.0, 145.0);
+    final artSize = math.min(maxStageH * 0.46, maxStageW * 0.62).clamp(112.0, 224.0);
+    final vizH = (maxStageH * 0.26).clamp(56.0, 122.0);
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -1208,13 +1270,23 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
           secondary: secondary,
           isPlaying: playback.isPlaying,
         ),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: vizH,
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            color: isDark
+                ? MuxisColors.elevatedSurface.withValues(alpha: 0.40)
+                : Colors.white.withValues(alpha: 0.68),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: isDark ? 0.12 : 0.85),
+            ),
+          ),
           child: AudioVisualizer(
             isPlaying: playback.isPlaying,
             expandedStudio: true,
-            barCount: 44,
+            barCount: 40,
             height: vizH,
             color: accent,
             bandGains: bandGains,
@@ -1298,11 +1370,18 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     required Color accent,
     required double maxH,
     required AudioPlaybackService audioService,
+    bool enforceMinHeight = true,
   }) {
+    final targetHeight = enforceMinHeight
+        ? math.max(160.0, maxH)
+        : (maxH > 0 ? maxH : null);
     return SizedBox(
-      height: math.max(160.0, maxH),
+      height: targetHeight,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+        padding: EdgeInsets.symmetric(
+          horizontal: enforceMinHeight ? 22 : 14,
+          vertical: enforceMinHeight ? 14 : 10,
+        ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
           color: isDark
@@ -1318,6 +1397,8 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
           isDark: isDark,
           accent: accent,
           trackKey: _loadedTrackId,
+          activeFontSize: enforceMinHeight ? 21.0 : 18.0,
+          inactiveFontSize: enforceMinHeight ? 15.5 : 14.0,
           onSeek: audioService.seek,
         ),
       ),

@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -109,203 +111,289 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           LayoutBuilder(
             builder: (context, heroConstraints) {
               final compactHero = heroConstraints.maxWidth < 560;
+              final accent = MuxisColors.accent(isDark);
+              final secondary = MuxisColors.teal(isDark);
               return Container(
-                padding: EdgeInsets.all(compactHero ? 16 : 28),
+                padding: const EdgeInsets.all(1.5),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(compactHero ? 18 : 22),
+                  borderRadius: BorderRadius.circular(compactHero ? 20 : 24),
                   gradient: MuxisGradients.activeHero(isDark),
                   boxShadow: [
                     BoxShadow(
-                      color: MuxisColors.accent(isDark).withOpacity(0.28),
-                      blurRadius: 28,
-                      offset: const Offset(0, 10),
+                      color: accent.withValues(alpha: isDark ? 0.24 : 0.16),
+                      blurRadius: 34,
+                      offset: const Offset(0, 12),
                     ),
                   ],
                 ),
-                foregroundDecoration: null,
-                child: Container(
-                  padding: EdgeInsets.all(compactHero ? 14 : 20),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(compactHero ? 14 : 16),
-                    color: isDark
-                        ? const Color(0xBD060A12)
-                        : const Color(0x9E0B1320),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Row(
-                              children: [
-                                if (compactHero) ...[
-                                  SizedBox(
-                                    width: 44,
-                                    height: 44,
-                                    child: Image.asset(
-                                      'assets/brand/app_icon_1024.png',
-                                      fit: BoxFit.contain,
-                                      filterQuality: FilterQuality.high,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                ],
-                                Expanded(
-                                  child: Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: [
-                                      _heroBadge(
-                                        accounts.hasAnyConnected
-                                            ? '${accounts.connectedCount} STREAM PLATFORM${accounts.connectedCount > 1 ? 'S' : ''} LINKED'
-                                            : 'MULTI-PLATFORM AD-FREE AUDIO',
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(compactHero ? 18.5 : 22.5),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: isDark
+                              ? const [Color(0xF0090E1A), Color(0xEC111829)]
+                              : const [Color(0xF5FFFFFF), Color(0xEDF1F6FB)],
+                        ),
+                      ),
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            top: -70,
+                            right: -40,
+                            child: IgnorePointer(
+                              child: Container(
+                                width: 220,
+                                height: 220,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: RadialGradient(
+                                    colors: [
+                                      accent.withValues(
+                                        alpha: isDark ? 0.24 : 0.15,
                                       ),
-                                      if (accounts.youtube.isConnected)
-                                        _heroBadge('YT MUSIC LIVE'),
-                                      if (accounts.spotify.isConnected)
-                                        _heroBadge('SPOTIFY BRIDGE LIVE'),
-                                      if (accounts.soundcloud.isConnected)
-                                        _heroBadge('SOUNDCLOUD LIVE'),
+                                      secondary.withValues(
+                                        alpha: isDark ? 0.10 : 0.06,
+                                      ),
+                                      Colors.transparent,
                                     ],
                                   ),
                                 ),
-                              ],
-                            ),
-                            SizedBox(height: compactHero ? 10 : 12),
-                            Text(
-                              'Prismatic Horizons',
-                              style: TextStyle(
-                                fontSize: compactHero ? 22 : 28,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                letterSpacing: -0.4,
                               ),
                             ),
-                            const SizedBox(height: 5),
-                            Text(
-                              accounts.hasAnyConnected
-                                  ? 'Your connected streaming libraries are synced below and ready for instant ad-free playback.'
-                                  : 'Sign in through the web browser to link YouTube Music, Spotify, and SoundCloud and stream seamlessly without ads.',
-                              maxLines: compactHero ? 3 : 2,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: Color(0xFFE2E8F0),
-                              ),
-                            ),
-                            SizedBox(height: compactHero ? 12 : 16),
-                            Wrap(
-                              spacing: 10,
-                              runSpacing: 8,
+                          ),
+                          Padding(
+                            padding: EdgeInsets.all(compactHero ? 18 : 26),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
                               children: [
-                                MuxisButton(
-                                  label: 'Play Spotlight',
-                                  icon: const Icon(
-                                    Icons.play_arrow_rounded,
-                                    color: Colors.black,
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          if (compactHero) ...[
+                                            SizedBox(
+                                              width: 44,
+                                              height: 44,
+                                              child: Image.asset(
+                                                'assets/brand/app_icon_1024.png',
+                                                fit: BoxFit.contain,
+                                                filterQuality:
+                                                    FilterQuality.high,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                          ],
+                                          Expanded(
+                                            child: Wrap(
+                                              spacing: 6,
+                                              runSpacing: 6,
+                                              children: [
+                                                _heroBadge(
+                                                  accounts.hasAnyConnected
+                                                      ? '${accounts.connectedCount} STREAM PLATFORM${accounts.connectedCount > 1 ? 'S' : ''} LINKED'
+                                                      : 'MULTI-PLATFORM AD-FREE AUDIO',
+                                                  isDark: isDark,
+                                                  dotColor: accent,
+                                                ),
+                                                if (accounts
+                                                    .youtube.isConnected)
+                                                  _heroBadge(
+                                                    'YT MUSIC LIVE',
+                                                    isDark: isDark,
+                                                    dotColor:
+                                                        MuxisColors.youtubeRed,
+                                                  ),
+                                                if (accounts
+                                                    .spotify.isConnected)
+                                                  _heroBadge(
+                                                    'SPOTIFY BRIDGE LIVE',
+                                                    isDark: isDark,
+                                                    dotColor:
+                                                        MuxisColors
+                                                            .spotifyGreen,
+                                                  ),
+                                                if (accounts
+                                                    .soundcloud.isConnected)
+                                                  _heroBadge(
+                                                    'SOUNDCLOUD LIVE',
+                                                    isDark: isDark,
+                                                    dotColor: MuxisColors
+                                                        .soundcloudOrange,
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      SizedBox(height: compactHero ? 10 : 12),
+                                      Text(
+                                        'Prismatic Horizons',
+                                        style: TextStyle(
+                                          fontSize: compactHero ? 22 : 29,
+                                          fontWeight: FontWeight.w900,
+                                          color: MuxisColors.textPrimary(
+                                            isDark,
+                                          ),
+                                          letterSpacing: -0.5,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        accounts.hasAnyConnected
+                                            ? 'Your connected streaming libraries are synced below and ready for instant ad-free playback & offline downloads.'
+                                            : 'Sign in through the web browser to link YouTube Music, Spotify, and SoundCloud and stream seamlessly without ads.',
+                                        maxLines: compactHero ? 3 : 2,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                          color: MuxisColors.textSecondary(
+                                            isDark,
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(height: compactHero ? 14 : 18),
+                                      Wrap(
+                                        spacing: 10,
+                                        runSpacing: 8,
+                                        children: [
+                                          MuxisButton(
+                                            label: 'Play Spotlight',
+                                            icon: Icon(
+                                              Icons.play_arrow_rounded,
+                                              color: isDark
+                                                  ? Colors.black
+                                                  : Colors.white,
+                                            ),
+                                            variant: MuxisButtonVariant.primary,
+                                            height: compactHero ? 34 : 38,
+                                            onPressed: () {
+                                              if (queue.isNotEmpty) {
+                                                audioService.playTrack(
+                                                  queue[0],
+                                                );
+                                              } else if (accounts
+                                                  .youtube
+                                                  .recommendedTracks
+                                                  .isNotEmpty) {
+                                                audioService.playTrack(
+                                                  accounts
+                                                      .youtube
+                                                      .recommendedTracks[0],
+                                                  newQueue: accounts
+                                                      .youtube
+                                                      .recommendedTracks,
+                                                );
+                                              } else if (accounts
+                                                  .spotify
+                                                  .recommendedTracks
+                                                  .isNotEmpty) {
+                                                audioService.playTrack(
+                                                  accounts
+                                                      .spotify
+                                                      .recommendedTracks[0],
+                                                  newQueue: accounts
+                                                      .spotify
+                                                      .recommendedTracks,
+                                                );
+                                              } else if (accounts
+                                                  .soundcloud
+                                                  .recommendedTracks
+                                                  .isNotEmpty) {
+                                                audioService.playTrack(
+                                                  accounts
+                                                      .soundcloud
+                                                      .recommendedTracks[0],
+                                                  newQueue: accounts
+                                                      .soundcloud
+                                                      .recommendedTracks,
+                                                );
+                                              } else if (_trendingTracks
+                                                  .isNotEmpty) {
+                                                audioService.playTrack(
+                                                  _trendingTracks[0],
+                                                  newQueue: _trendingTracks,
+                                                );
+                                              } else {
+                                                audioService.play();
+                                              }
+                                            },
+                                          ),
+                                          MuxisButton(
+                                            label: 'Search Catalog',
+                                            variant:
+                                                MuxisButtonVariant.secondary,
+                                            height: compactHero ? 34 : 38,
+                                            onPressed: () =>
+                                                widget.onNavigate(2),
+                                          ),
+                                          if (!authState.isAuthenticated)
+                                            MuxisButton(
+                                              label: 'Cloud Sign In',
+                                              icon: Icon(
+                                                Icons.cloud_outlined,
+                                                size: 16,
+                                                color: MuxisColors.textPrimary(
+                                                  isDark,
+                                                ),
+                                              ),
+                                              variant: MuxisButtonVariant
+                                                  .liquidGlass,
+                                              height: compactHero ? 34 : 38,
+                                              onPressed: () => showDialog(
+                                                context: context,
+                                                builder: (_) =>
+                                                    const AuthDialog(),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                  variant: MuxisButtonVariant.primary,
-                                  height: compactHero ? 34 : 38,
-                                  onPressed: () {
-                                    if (queue.isNotEmpty) {
-                                      audioService.playTrack(queue[0]);
-                                    } else if (accounts
-                                        .youtube
-                                        .recommendedTracks
-                                        .isNotEmpty) {
-                                      audioService.playTrack(
-                                        accounts.youtube.recommendedTracks[0],
-                                        newQueue:
-                                            accounts.youtube.recommendedTracks,
-                                      );
-                                    } else if (accounts
-                                        .spotify
-                                        .recommendedTracks
-                                        .isNotEmpty) {
-                                      audioService.playTrack(
-                                        accounts.spotify.recommendedTracks[0],
-                                        newQueue:
-                                            accounts.spotify.recommendedTracks,
-                                      );
-                                    } else if (accounts
-                                        .soundcloud
-                                        .recommendedTracks
-                                        .isNotEmpty) {
-                                      audioService.playTrack(
-                                        accounts
-                                            .soundcloud
-                                            .recommendedTracks[0],
-                                        newQueue: accounts
-                                            .soundcloud
-                                            .recommendedTracks,
-                                      );
-                                    } else if (_trendingTracks.isNotEmpty) {
-                                      audioService.playTrack(
-                                        _trendingTracks[0],
-                                        newQueue: _trendingTracks,
-                                      );
-                                    } else {
-                                      audioService.play();
-                                    }
-                                  },
                                 ),
-                                MuxisButton(
-                                  label: 'Search Catalog',
-                                  variant: MuxisButtonVariant.secondary,
-                                  height: compactHero ? 34 : 38,
-                                  onPressed: () => widget.onNavigate(2),
-                                ),
-                                if (!authState.isAuthenticated)
-                                  MuxisButton(
-                                    label: 'Cloud Sign In',
-                                    icon: Icon(
-                                      Icons.cloud_outlined,
-                                      size: 16,
-                                      color: MuxisColors.textPrimary(isDark),
-                                    ),
-                                    variant: MuxisButtonVariant.liquidGlass,
-                                    height: compactHero ? 34 : 38,
-                                    onPressed: () => showDialog(
-                                      context: context,
-                                      builder: (_) => const AuthDialog(),
-                                    ),
+                                if (!compactHero) ...[
+                                  const SizedBox(width: 24),
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      SizedBox(
+                                        width: 108,
+                                        height: 90,
+                                        child: Image.asset(
+                                          'assets/brand/app_icon_1024.png',
+                                          fit: BoxFit.contain,
+                                          filterQuality: FilterQuality.high,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'by A Leaf',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 1.0,
+                                          color: MuxisColors.textSecondary(
+                                            isDark,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
+                                ],
                               ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      if (!compactHero) ...[
-                        const SizedBox(width: 24),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            SizedBox(
-                              width: 112,
-                              height: 92,
-                              child: Image.asset(
-                                'assets/brand/app_icon_1024.png',
-                                fit: BoxFit.contain,
-                                filterQuality: FilterQuality.high,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'by A Leaf',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.0,
-                                color: Colors.white.withOpacity(0.9),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
               );
@@ -609,7 +697,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 index: i,
                 isPlaying: playingTrackId == track.id && isPlaying,
                 onTap: () => audioService.playTrack(track),
-                onFavoriteTap: () => audioService.toggleFavoriteCurrentTrack(),
+                onFavoriteTap: () => audioService.toggleFavoriteTrack(track),
               );
             }),
         ],
@@ -627,22 +715,56 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return ((availableWidth - spacing * (cols - 1)) / cols).clamp(132.0, 210.0);
   }
 
-  Widget _heroBadge(String text) {
+  Widget _heroBadge(
+    String text, {
+    required bool isDark,
+    Color? dotColor,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xCC060910),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withOpacity(0.18), width: 0.8),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.7,
-          color: Colors.white,
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.06)
+            : Colors.black.withValues(alpha: 0.045),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: (dotColor ?? Colors.white).withValues(
+            alpha: isDark ? 0.34 : 0.28,
+          ),
+          width: 0.9,
         ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (dotColor != null) ...[
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dotColor,
+                boxShadow: [
+                  BoxShadow(
+                    color: dotColor.withValues(alpha: 0.65),
+                    blurRadius: 6,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+          Text(
+            text,
+            style: TextStyle(
+              fontFamily: 'JetBrains Mono',
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.65,
+              color: MuxisColors.textPrimary(isDark),
+            ),
+          ),
+        ],
       ),
     );
   }

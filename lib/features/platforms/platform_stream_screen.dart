@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -457,8 +458,7 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
                   isPlaying: playingTrackId == track.id && isPlaying,
                   onTap: () =>
                       audioService.playTrack(track, newQueue: pl.tracks),
-                  onFavoriteTap: () =>
-                      audioService.toggleFavoriteCurrentTrack(),
+                  onFavoriteTap: () => audioService.toggleFavoriteTrack(track),
                   onPlayNextTap: () =>
                       audioService.addToQueue(track, playNext: true),
                   onAddToQueueTap: () => audioService.addToQueue(track),
@@ -495,47 +495,171 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
               }
 
               Widget buildSyncButton({required bool compact}) {
-                return MuxisButton(
-                  label: data.isSyncing ? 'Syncing...' : 'Sync Library',
-                  icon: Icon(
-                    Icons.sync_rounded,
-                    size: compact ? 15 : 16,
-                    color: Colors.black87,
+                final textOnBrand =
+                    brandColor.computeLuminance() > 0.44
+                    ? Colors.black
+                    : Colors.white;
+                return GestureDetector(
+                  onTap: data.isSyncing ? null : triggerSync,
+                  child: MouseRegion(
+                    cursor: data.isSyncing
+                        ? SystemMouseCursors.basic
+                        : SystemMouseCursors.click,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      height: compact ? 36 : 42,
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compact ? 14 : 18,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        gradient: brandGradient,
+                        boxShadow: [
+                          BoxShadow(
+                            color: brandColor.withValues(
+                              alpha: isDark ? 0.38 : 0.24,
+                            ),
+                            blurRadius: 18,
+                            offset: const Offset(0, 6),
+                          ),
+                        ],
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.28),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (data.isSyncing)
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: textOnBrand,
+                              ),
+                            )
+                          else
+                            Icon(
+                              Icons.sync_rounded,
+                              size: compact ? 16 : 17,
+                              color: textOnBrand,
+                            ),
+                          const SizedBox(width: 8),
+                          Text(
+                            data.isSyncing ? 'Syncing...' : 'Sync Library',
+                            style: TextStyle(
+                              fontSize: compact ? 12.5 : 13.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.1,
+                              color: textOnBrand,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  variant: MuxisButtonVariant.liquidGlass,
-                  height: compact ? 32 : 38,
-                  isLoading: data.isSyncing,
-                  onPressed: triggerSync,
                 );
               }
 
+              Widget buildStatChip(IconData chipIcon, String text) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Colors.black.withValues(alpha: 0.045),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.11)
+                          : Colors.black.withValues(alpha: 0.08),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(chipIcon, size: 13, color: brandColor),
+                      const SizedBox(width: 5),
+                      Text(
+                        text,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? const Color(0xFFE2E8F0)
+                              : const Color(0xFF334155),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+
+              final hasCustomAvatar =
+                  data.avatarUrl != null &&
+                  data.avatarUrl!.isNotEmpty &&
+                  !data.avatarUrl!.toLowerCase().contains('default_avatar');
+
               final avatar = Container(
-                width: compactHero ? 52 : 64,
-                height: compactHero ? 52 : 64,
+                width: compactHero ? 56 : 68,
+                height: compactHero ? 56 : 68,
+                padding: const EdgeInsets.all(2.4),
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.black.withOpacity(0.22),
-                  border: Border.all(
-                    color: Colors.white.withOpacity(0.65),
-                    width: 2,
-                  ),
+                  gradient: brandGradient,
+                  boxShadow: [
+                    BoxShadow(
+                      color: brandColor.withValues(alpha: isDark ? 0.42 : 0.24),
+                      blurRadius: 20,
+                      spreadRadius: 1,
+                    ),
+                  ],
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: data.avatarUrl != null && data.avatarUrl!.isNotEmpty
-                    ? Image.network(
-                        data.avatarUrl!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Icon(
-                          _platformIcon,
-                          color: Colors.white,
-                          size: compactHero ? 26 : 32,
+                child: Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isDark
+                        ? const Color(0xFF0E1422)
+                        : const Color(0xFFF8FAFC),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: hasCustomAvatar
+                      ? Image.network(
+                          data.avatarUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Center(
+                            child: Icon(
+                              _platformIcon,
+                              color: brandColor,
+                              size: compactHero ? 26 : 32,
+                            ),
+                          ),
+                        )
+                      : Center(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              gradient: RadialGradient(
+                                colors: [
+                                  brandColor.withValues(alpha: 0.28),
+                                  brandColor.withValues(alpha: 0.04),
+                                ],
+                              ),
+                            ),
+                            child: Center(
+                              child: Icon(
+                                _platformIcon,
+                                color: brandColor,
+                                size: compactHero ? 26 : 32,
+                              ),
+                            ),
+                          ),
                         ),
-                      )
-                    : Icon(
-                        _platformIcon,
-                        color: Colors.white,
-                        size: compactHero ? 26 : 32,
-                      ),
+                ),
               );
 
               final metaColumn = Column(
@@ -543,87 +667,216 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
+                      horizontal: 10,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.28),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '${platformName.toUpperCase()} • ${data.planBadge ?? 'LINKED'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'JetBrains Mono',
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                        letterSpacing: 0.8,
+                      color: brandColor.withValues(
+                        alpha: isDark ? 0.16 : 0.11,
+                      ),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: brandColor.withValues(alpha: 0.36),
                       ),
                     ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6.5,
+                          height: 6.5,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: data.isSyncing
+                                ? const Color(0xFFFBBF24)
+                                : const Color(0xFF00FF88),
+                            boxShadow: [
+                              BoxShadow(
+                                color:
+                                    (data.isSyncing
+                                            ? const Color(0xFFFBBF24)
+                                            : const Color(0xFF00FF88))
+                                        .withValues(alpha: 0.7),
+                                blurRadius: 8,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            '${platformName.toUpperCase()}  •  ${data.planBadge ?? 'LINKED HUB'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: 'JetBrains Mono',
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.94)
+                                  : MuxisColors.textPrimary(false),
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 9),
                   Text(
                     data.displayName ?? '$platformName Listener',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: compactHero ? 19 : 24,
+                      fontSize: compactHero ? 19.5 : 24,
                       fontWeight: FontWeight.w800,
-                      color: Colors.white,
-                      letterSpacing: -0.3,
+                      color: MuxisColors.textPrimary(isDark),
+                      letterSpacing: -0.45,
+                      height: 1.15,
                     ),
                   ),
-                  Text(
-                    '${data.playlists.length} Playlists • ${data.likedTracks.length} Liked Tracks',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.white.withOpacity(0.9),
-                    ),
+                  const SizedBox(height: 9),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      buildStatChip(
+                        Icons.queue_music_rounded,
+                        '${data.playlists.length} Playlists',
+                      ),
+                      buildStatChip(
+                        Icons.favorite_rounded,
+                        '${data.likedTracks.length} Liked Tracks',
+                      ),
+                      buildStatChip(
+                        Icons.graphic_eq_rounded,
+                        'Lossless Bridge Ready',
+                      ),
+                    ],
                   ),
                   if (compactHero) ...[
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                     buildSyncButton(compact: true),
                   ],
                 ],
               );
 
               return Container(
-                padding: EdgeInsets.all(compactHero ? 16 : 24),
+                padding: const EdgeInsets.all(1.4),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(20),
-                  gradient: brandGradient,
+                  borderRadius: BorderRadius.circular(22),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      brandColor.withValues(alpha: isDark ? 0.72 : 0.48),
+                      Colors.white.withValues(alpha: isDark ? 0.22 : 0.85),
+                      brandColor.withValues(alpha: isDark ? 0.34 : 0.25),
+                    ],
+                  ),
                   boxShadow: [
                     BoxShadow(
-                      color: brandColor.withOpacity(isDark ? 0.35 : 0.28),
-                      blurRadius: 28,
-                      offset: const Offset(0, 10),
+                      color: brandColor.withValues(
+                        alpha: isDark ? 0.22 : 0.14,
+                      ),
+                      blurRadius: 30,
+                      offset: const Offset(0, 12),
                     ),
                   ],
                 ),
-                child: veryCompactHero
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20.6),
+                  child: BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: isDark
+                              ? [
+                                  const Color(0xF00B101D),
+                                  const Color(0xEB111829),
+                                ]
+                              : [
+                                  const Color(0xF5FFFFFF),
+                                  const Color(0xEBEEF4FA),
+                                ],
+                        ),
+                      ),
+                      child: Stack(
                         children: [
-                          avatar,
-                          const SizedBox(height: 12),
-                          metaColumn,
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          avatar,
-                          const SizedBox(width: 14),
-                          Expanded(child: metaColumn),
-                          if (!compactHero) ...[
-                            const SizedBox(width: 12),
-                            buildSyncButton(compact: false),
-                          ],
+                          Positioned(
+                            top: -54,
+                            right: -36,
+                            child: IgnorePointer(
+                              child: Container(
+                                width: 185,
+                                height: 185,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: RadialGradient(
+                                    colors: [
+                                      brandColor.withValues(
+                                        alpha: isDark ? 0.26 : 0.16,
+                                      ),
+                                      Colors.transparent,
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            bottom: -48,
+                            left: -24,
+                            child: IgnorePointer(
+                              child: Container(
+                                width: 145,
+                                height: 145,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: RadialGradient(
+                                    colors: [
+                                      brandColor.withValues(
+                                        alpha: isDark ? 0.14 : 0.08,
+                                      ),
+                                      Colors.transparent,
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Padding(
+                            padding: EdgeInsets.all(compactHero ? 16 : 22),
+                            child: veryCompactHero
+                                ? Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      avatar,
+                                      const SizedBox(height: 12),
+                                      metaColumn,
+                                    ],
+                                  )
+                                : Row(
+                                    children: [
+                                      avatar,
+                                      const SizedBox(width: 16),
+                                      Expanded(child: metaColumn),
+                                      if (!compactHero) ...[
+                                        const SizedBox(width: 14),
+                                        buildSyncButton(compact: false),
+                                      ],
+                                    ],
+                                  ),
+                          ),
                         ],
                       ),
+                    ),
+                  ),
+                ),
               );
             },
           ),
@@ -701,8 +954,7 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
                   isPlaying: playingTrackId == track.id && isPlaying,
                   onTap: () =>
                       audioService.playTrack(track, newQueue: _searchResults),
-                  onFavoriteTap: () =>
-                      audioService.toggleFavoriteCurrentTrack(),
+                  onFavoriteTap: () => audioService.toggleFavoriteTrack(track),
                   onPlayNextTap: () =>
                       audioService.addToQueue(track, playNext: true),
                   onAddToQueueTap: () => audioService.addToQueue(track),
@@ -965,7 +1217,7 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
               index: i,
               isPlaying: playingTrackId == track.id && isPlaying,
               onTap: () => audioService.playTrack(track, newQueue: tracks),
-              onFavoriteTap: () => audioService.toggleFavoriteCurrentTrack(),
+              onFavoriteTap: () => audioService.toggleFavoriteTrack(track),
               onPlayNextTap: () =>
                   audioService.addToQueue(track, playNext: true),
               onAddToQueueTap: () => audioService.addToQueue(track),
@@ -1123,7 +1375,7 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
             index: i,
             isPlaying: playingTrackId == track.id && isPlaying,
             onTap: () => audioService.playTrack(track, newQueue: liked),
-            onFavoriteTap: () => audioService.toggleFavoriteCurrentTrack(),
+            onFavoriteTap: () => audioService.toggleFavoriteTrack(track),
             onPlayNextTap: () => audioService.addToQueue(track, playNext: true),
             onAddToQueueTap: () => audioService.addToQueue(track),
           );

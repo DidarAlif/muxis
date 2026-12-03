@@ -428,12 +428,23 @@ class LocalLibraryScanner {
     return path.substring(dotIndex).toLowerCase();
   }
 
-  Future<Track> _parseFileMetadata(File file, String ext) async {
-    final fileName = file.uri.pathSegments.last;
-    final nameWithoutExt = fileName.substring(0, fileName.lastIndexOf('.'));
+  Future<Track> _parseFileMetadata(File file, String ext) async =>
+      buildTrackFromFile(file, extensionOverride: ext);
+
+  /// Builds a local playable [Track] from an on-disk audio file, extracting
+  /// artist, title, optional track number, album (parent folder), and format badge.
+  static Track buildTrackFromFile(File file, {String? extensionOverride}) {
+    final fileName = p.basename(file.path);
+    final dotIdx = fileName.lastIndexOf('.');
+    final ext = (extensionOverride ??
+            (dotIdx >= 0 ? fileName.substring(dotIdx) : ''))
+        .toLowerCase();
+    final nameWithoutExt = dotIdx > 0
+        ? fileName.substring(0, dotIdx)
+        : fileName;
 
     String artist = 'Unknown Artist';
-    String title = nameWithoutExt;
+    String title = nameWithoutExt.isNotEmpty ? nameWithoutExt : 'Audio Track';
     int? trackNumber;
 
     // Common naming patterns:
@@ -443,13 +454,14 @@ class LocalLibraryScanner {
       final parts = nameWithoutExt.split(' - ');
       if (parts.length >= 2) {
         artist = parts[0].trim();
-        title = parts[1].trim();
+        title = parts.sublist(1).join(' - ').trim();
 
         // Check if artist part had leading track number e.g. "01. Artist"
         final match = RegExp(r'^(\d+)[\.\s]+(.*)$').firstMatch(artist);
         if (match != null) {
           trackNumber = int.tryParse(match.group(1)!);
-          artist = match.group(2)!.trim();
+          final cleanedArtist = match.group(2)!.trim();
+          artist = cleanedArtist.isNotEmpty ? cleanedArtist : 'Unknown Artist';
         }
       }
     } else {
@@ -457,15 +469,16 @@ class LocalLibraryScanner {
       final match = RegExp(r'^(\d+)[\.\s]+(.*)$').firstMatch(nameWithoutExt);
       if (match != null) {
         trackNumber = int.tryParse(match.group(1)!);
-        title = match.group(2)!.trim();
+        final cleanedTitle = match.group(2)!.trim();
+        if (cleanedTitle.isNotEmpty) {
+          title = cleanedTitle;
+        }
       }
     }
 
-    final parentSegments = file.parent.uri.pathSegments
-        .where((s) => s.isNotEmpty)
-        .toList();
-    final parentFolder = parentSegments.isNotEmpty
-        ? parentSegments.last
+    final parentName = p.basename(p.dirname(file.path));
+    final parentFolder = (parentName.isNotEmpty && parentName != '.')
+        ? parentName
         : 'Local Music';
 
     // Determine audio format label
@@ -473,9 +486,11 @@ class LocalLibraryScanner {
       '.flac' => 'FLAC 24-bit',
       '.wav' => 'PCM WAV 16-bit',
       '.mp3' => '320kbps MP3',
-      '.m4a' || '.aac' => 'AAC 256kbps',
+      '.m4a' || '.aac' || '.alac' => 'AAC 256kbps',
       '.ogg' || '.opus' => 'Opus VBR',
-      _ => ext.toUpperCase().replaceAll('.', ''),
+      '.wma' => 'WMA Lossless',
+      '.aiff' || '.aif' => 'PCM AIFF',
+      _ => ext.isNotEmpty ? ext.toUpperCase().replaceAll('.', '') : 'AUDIO',
     };
 
     return Track(
@@ -486,7 +501,7 @@ class LocalLibraryScanner {
       duration: const Duration(
         minutes: 3,
         seconds: 30,
-      ), // Default until tag parser extracts exact duration
+      ), // Default until audio engine loads exact duration
       localFilePath: file.path,
       source: MusicSource.local,
       audioFormat: formatLabel,

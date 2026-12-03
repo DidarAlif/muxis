@@ -14,7 +14,9 @@ import 'mobile_top_bar.dart';
 
 import '../../app/theme/muxis_colors.dart';
 import '../../core/audio/audio_playback_service.dart';
+import '../../core/database/database_service.dart';
 import '../../core/downloads/track_download_service.dart';
+import '../../core/platform/default_player_service.dart';
 import '../../core/platform/desktop_window_fx.dart';
 import '../../core/storage/preferences_service.dart';
 import '../../core/updates/app_update_service.dart';
@@ -64,7 +66,26 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell>
     if (_isDesktopOS) {
       windowManager.addListener(this);
     }
+    unawaited(DefaultPlayerService.initializeListener(_handleExternalAudioFiles));
     Future<void>.delayed(const Duration(seconds: 2), _checkForStartupUpdate);
+  }
+
+  Future<void> _handleExternalAudioFiles(List<String> paths) async {
+    if (!mounted || paths.isEmpty) return;
+    if (_isDesktopOS) {
+      try {
+        if (await windowManager.isMinimized()) {
+          await windowManager.restore();
+        }
+        await windowManager.show();
+        await windowManager.focus();
+      } catch (_) {}
+    }
+    try {
+      final audioService = ref.read(playbackServiceProvider.notifier);
+      final db = ref.read(databaseServiceProvider);
+      await DefaultPlayerService.playExternalFiles(paths, audioService, db);
+    } catch (_) {}
   }
 
   Future<void> _checkForStartupUpdate() async {
@@ -81,6 +102,7 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell>
     if (_isDesktopOS) {
       windowManager.removeListener(this);
     }
+    unawaited(DefaultPlayerService.dispose());
     _keyboardFocusNode.dispose();
     super.dispose();
   }

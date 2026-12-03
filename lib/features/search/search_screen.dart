@@ -237,7 +237,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 index: i,
                 isPlaying: playingTrackId == track.id && isPlaying,
                 onTap: () => audioService.playTrack(track, newQueue: _results),
-                onFavoriteTap: () => audioService.toggleFavoriteCurrentTrack(),
+                onFavoriteTap: () => audioService.toggleFavoriteTrack(track),
                 onPlayNextTap: () =>
                     audioService.addToQueue(track, playNext: true),
                 onAddToQueueTap: () => audioService.addToQueue(track),

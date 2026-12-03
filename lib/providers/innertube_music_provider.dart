@@ -1686,6 +1686,29 @@ class InnerTubeMusicProvider implements MusicProvider {
             ct.contains('json')) {
           return false;
         }
+        if (checkPast1Mb) {
+          final rangeHeaders = <String, String>{
+            'Range': 'bytes=2097152-2098175',
+          };
+          if (userAgent != null && userAgent.isNotEmpty) {
+            rangeHeaders['User-Agent'] = userAgent;
+          }
+          final res2 = await _dio.get<List<int>>(
+            url,
+            options: Options(
+              responseType: ResponseType.bytes,
+              headers: rangeHeaders,
+              receiveTimeout: const Duration(seconds: 4),
+              sendTimeout: const Duration(seconds: 4),
+              validateStatus: (s) => s != null && s < 500,
+            ),
+          );
+          if (res2.statusCode != 206 &&
+              res2.statusCode != 200 &&
+              res2.statusCode != 416) {
+            return false;
+          }
+        }
         return true;
       }
 
@@ -1876,9 +1899,11 @@ class InnerTubeMusicProvider implements MusicProvider {
         }
 
         if (preferProgressiveFormats) {
+          final fullHiRes = await pickAdaptiveAudio();
+          if (fullHiRes != null) return fullHiRes;
           final progUrl = await pickProgressiveMp4();
           if (progUrl != null) return progUrl;
-          return await pickAdaptiveAudio();
+          return null;
         } else {
           final hiResUrl = await pickAdaptiveAudio();
           if (hiResUrl != null) return hiResUrl;

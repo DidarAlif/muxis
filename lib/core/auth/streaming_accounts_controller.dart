@@ -995,8 +995,9 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
     try {
       final sc = SoundCloudMusicProvider(prefs: _prefs);
       final profile = await sc.fetchUserProfile();
-      final playlists = await sc.fetchUserPlaylists();
-      final liked = await sc.fetchLikedTracks();
+      final scUserId = profile['id'];
+      final playlists = await sc.fetchUserPlaylists(userId: scUserId);
+      final liked = await sc.fetchLikedTracks(userId: scUserId);
       final featured = await sc.fetchFeaturedSections();
 
       final resolvedName = profile['displayName'];
@@ -1009,7 +1010,7 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
         for (final p in state.soundcloud.playlists) p.id: p,
       };
       final hydratedPlaylists = <Playlist>[];
-      for (final pl in playlists.take(12)) {
+      for (final pl in playlists.take(25)) {
         var tracks = pl.tracks.isNotEmpty
             ? pl.tracks
             : await sc.fetchPlaylistTracks(pl.id);
@@ -1027,8 +1028,8 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
           ),
         );
       }
-      if (playlists.length > 12) {
-        hydratedPlaylists.addAll(playlists.skip(12));
+      if (playlists.length > 25) {
+        hydratedPlaylists.addAll(playlists.skip(25));
       }
 
       if (hydratedPlaylists.isNotEmpty) {
@@ -1085,6 +1086,7 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
 
       final countPl = state.soundcloud.playlists.length;
       final countLiked = state.soundcloud.likedTracks.length;
+      unawaited(_mirrorSoundCloudToCloud());
       return 'SoundCloud synced: $countPl sets & $countLiked liked tracks.';
     } catch (e) {
       state = state.copyWith(
@@ -1094,6 +1096,54 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
     } finally {
       _syncingSoundCloud = false;
     }
+  }
+
+  Future<void> _mirrorSoundCloudToCloud() async {
+    final sc = state.soundcloud;
+    if (!sc.isConnected) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('muxis_cloud_token');
+      if (token == null || token.trim().isEmpty) return;
+      final scToken = await _prefs.getScOAuthToken();
+      await Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 12),
+        ),
+      ).post<void>(
+        '${AppConfig.cloudflareWorkerUrl}/api/stream/links/connect',
+        options: Options(headers: {'Authorization': 'Bearer ${token.trim()}'}),
+        data: {
+          'platform': 'soundcloud',
+          'mode': 'desktop_sync',
+          'displayName': sc.displayName ?? 'SoundCloud Account',
+          'avatarUrl': sc.avatarUrl,
+          'planBadge': sc.planBadge ?? 'SOUNDCLOUD SYNCED',
+          if (scToken != null && scToken.isNotEmpty) 'accessToken': scToken,
+          'playlists': sc.playlists
+              .take(40)
+              .map(
+                (p) => {
+                  'id': p.id,
+                  'title': p.title,
+                  'description': p.description,
+                  'artworkUrl': p.artworkUrl,
+                  'trackCount': p.trackCount,
+                  'tracks': p.tracks
+                      .take(40)
+                      .map((t) => {..._trackToCloudDto(t), 'source': 'soundcloud'})
+                      .toList(),
+                },
+              )
+              .toList(),
+          'likedTracks': sc.likedTracks
+              .take(60)
+              .map((t) => {..._trackToCloudDto(t), 'source': 'soundcloud'})
+              .toList(),
+        },
+      );
+    } catch (_) {}
   }
 
   /// On-demand hydration when user opens a playlist whose tracks haven't been loaded yet.

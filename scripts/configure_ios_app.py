@@ -106,6 +106,30 @@ def configure_info_plist(plist_path: Path) -> None:
 
     plist["ITSAppUsesNonExemptEncryption"] = False
 
+    doc_types = list(plist.get("CFBundleDocumentTypes") or [])
+    has_audio = any(
+        isinstance(entry, dict) and entry.get("CFBundleTypeName") == "MUXIS Audio File"
+        for entry in doc_types
+    )
+    if not has_audio:
+        doc_types.append(
+            {
+                "CFBundleTypeName": "MUXIS Audio File",
+                "CFBundleTypeRole": "Viewer",
+                "LSHandlerRank": "Alternate",
+                "LSItemContentTypes": [
+                    "public.audio",
+                    "public.mp3",
+                    "public.mpeg-4-audio",
+                    "org.xiph.flac",
+                    "com.microsoft.waveform-audio",
+                    "public.aiff-audio",
+                    "public.aac-audio",
+                ],
+            }
+        )
+        plist["CFBundleDocumentTypes"] = doc_types
+
     with plist_path.open("wb") as f:
         plistlib.dump(plist, f, sort_keys=False)
 
@@ -341,6 +365,106 @@ def configure_ios_icons(repo_root: Path, iconset_dir: Path) -> None:
     )
 
 
+def configure_ios_app_delegate(app_delegate_path: Path) -> None:
+    if not app_delegate_path.exists():
+        return
+    text = app_delegate_path.read_text(encoding="utf-8")
+    if 'app.muxis/external_audio' in text:
+        return
+
+    attr = "@main" if "@main" in text else "@UIApplicationMain"
+    new_content = f"""import Flutter
+import UIKit
+
+{attr}
+@objc class AppDelegate: FlutterAppDelegate {{
+  private var externalAudioChannel: FlutterMethodChannel?
+  private var channelReady = false
+  private var pendingAudioFiles: [String] = []
+  private let audioExtensions: Set<String> = [
+    "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff", "aif", "alac", "webm"
+  ]
+
+  override func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {{
+    GeneratedPluginRegistrant.register(with: self)
+    if let controller = window?.rootViewController as? FlutterViewController {{
+      let channel = FlutterMethodChannel(
+        name: "app.muxis/external_audio",
+        binaryMessenger: controller.binaryMessenger
+      )
+      externalAudioChannel = channel
+      channel.setMethodCallHandler {{ [weak self] call, result in
+        guard let self = self else {{
+          result(nil)
+          return
+        }}
+        if call.method == "getInitialAudioFiles" {{
+          self.channelReady = true
+          let items = self.pendingAudioFiles
+          self.pendingAudioFiles.removeAll()
+          result(items)
+        }} else {{
+          result(FlutterMethodNotImplemented)
+        }}
+      }}
+    }}
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }}
+
+  override func application(
+    _ app: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {{
+    if url.isFileURL {{
+      let ext = url.pathExtension.lowercased()
+      if audioExtensions.contains(ext) {{
+        if let localCopy = copySecurityScopedAudio(url) {{
+          if channelReady, let channel = externalAudioChannel {{
+            DispatchQueue.main.async {{
+              channel.invokeMethod("onOpenAudioFile", arguments: localCopy)
+            }}
+          }} else {{
+            pendingAudioFiles.append(localCopy)
+          }}
+          return true
+        }}
+      }}
+    }}
+    return super.application(app, open: url, options: options)
+  }}
+
+  private func copySecurityScopedAudio(_ url: URL) -> String? {{
+    let accessed = url.startAccessingSecurityScopedResource()
+    defer {{
+      if accessed {{
+        url.stopAccessingSecurityScopedResource()
+      }}
+    }}
+    do {{
+      let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "external_audio/" + String(Int(Date().timeIntervalSince1970 * 1000)),
+        isDirectory: true
+      )
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      let dest = dir.appendingPathComponent(url.lastPathComponent)
+      if FileManager.default.fileExists(atPath: dest.path) {{
+        try FileManager.default.removeItem(at: dest)
+      }}
+      try FileManager.default.copyItem(at: url, to: dest)
+      return dest.path
+    }} catch {{
+      return FileManager.default.isReadableFile(atPath: url.path) ? url.path : nil
+    }}
+  }}
+}}
+"""
+    app_delegate_path.write_text(new_content, encoding="utf-8")
+
+
 def main() -> None:
     repo_root = Path.cwd()
     ios_dir = repo_root / "ios"
@@ -351,6 +475,9 @@ def main() -> None:
     plist_path = ios_dir / "Runner" / "Info.plist"
     if plist_path.exists():
         configure_info_plist(plist_path)
+
+    app_delegate_path = ios_dir / "Runner" / "AppDelegate.swift"
+    configure_ios_app_delegate(app_delegate_path)
 
     pbxproj_path = ios_dir / "Runner.xcodeproj" / "project.pbxproj"
     if pbxproj_path.exists():
