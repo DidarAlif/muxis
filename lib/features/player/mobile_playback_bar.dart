@@ -18,10 +18,22 @@ class MobilePlaybackBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final playback = ref.watch(playbackServiceProvider);
+    final track = ref.watch(
+      playbackServiceProvider.select((s) => s.currentTrack),
+    );
+    final isPlaying = ref.watch(
+      playbackServiceProvider.select((s) => s.isPlaying),
+    );
+    final isLoading = ref.watch(
+      playbackServiceProvider.select((s) => s.isLoading),
+    );
+    final playback = PlaybackState(
+      currentTrack: track,
+      isPlaying: isPlaying,
+      isLoading: isLoading,
+    );
     final audioService = ref.read(playbackServiceProvider.notifier);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final track = playback.currentTrack;
     final accent = MuxisColors.accent(isDark);
 
     return GestureDetector(
@@ -39,12 +51,14 @@ class MobilePlaybackBar extends ConsumerWidget {
         child: MuxisLiquidSurface(
           onTap: onExpandNowPlaying,
           borderRadius: 18,
-          enableBackdropBlur: true,
-          blurSigma: 20,
+          enableBackdropBlur: false,
+          enableHoverWave: false,
+          enableDropRipple: false,
+          blurSigma: 0,
           accentColor: accent,
           colorOverride: isDark
-              ? MuxisColors.deepSpace.withOpacity(0.90)
-              : Colors.white.withOpacity(0.92),
+              ? MuxisColors.deepSpace.withOpacity(0.94)
+              : Colors.white.withOpacity(0.95),
           borderOverride: Border.all(
             color: isDark
                 ? Colors.white.withOpacity(0.14)
@@ -77,14 +91,29 @@ class MobilePlaybackBar extends ConsumerWidget {
                               : Colors.black.withOpacity(0.06),
                         ),
                         FractionallySizedBox(
-                          widthFactor: track == null
-                              ? 0.0
-                              : playback.progressFraction.clamp(0.0, 1.0),
-                          child: Container(
-                            decoration: const BoxDecoration(
-                              gradient: MuxisGradients.auroraSpectrum,
-                            ),
-                          ),
+                          widthFactor: track == null ? 0.0 : 1.0,
+                          child: track == null
+                              ? const SizedBox.shrink()
+                              : Consumer(
+                                  builder: (context, innerRef, _) {
+                                    final frac = innerRef
+                                        .watch(
+                                          playbackServiceProvider.select(
+                                            (s) => s.progressFraction,
+                                          ),
+                                        )
+                                        .clamp(0.0, 1.0);
+                                    return FractionallySizedBox(
+                                      alignment: Alignment.centerLeft,
+                                      widthFactor: frac,
+                                      child: Container(
+                                        decoration: const BoxDecoration(
+                                          gradient: MuxisGradients.auroraSpectrum,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                         ),
                       ],
                     ),
@@ -118,6 +147,11 @@ class MobilePlaybackBar extends ConsumerWidget {
                                   track!.artworkUrl!.isNotEmpty
                               ? Image.network(
                                   track.artworkUrl!,
+                                  width: 40,
+                                  height: 40,
+                                  cacheWidth: 120,
+                                  cacheHeight: 120,
+                                  gaplessPlayback: true,
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, __, ___) =>
                                       _buildIdleLogo(isDark),

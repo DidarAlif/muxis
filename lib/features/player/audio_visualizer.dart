@@ -1,15 +1,22 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../app/theme/muxis_colors.dart';
 
+bool get _isMobilePerf =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
 /// High-frame-rate CustomPainter audio spectrum visualizer.
 ///
-/// Supports both a compact dock variant (`expandedStudio: false`) and a rich
-/// studio console spectrum (`expandedStudio: true`) featuring floating peak-hold
-/// markers, dual smooth harmonic wave ribbons, mirrored floor reflections, and
-/// EQ-reactive spectral shaping synced cleanly with both Light and Dark themes.
+/// Supports:
+/// - Compact linear dock (`expandedStudio: false`)
+/// - Expanded studio horizontal equalizer spectrum (`expandedStudio: true`)
+/// - Radial 360-degree spectrum orbiting a circular album art or icon portal (`circularCenterChild != null`)
 class AudioVisualizer extends StatefulWidget {
   final bool isPlaying;
   final int barCount;
@@ -20,6 +27,7 @@ class AudioVisualizer extends StatefulWidget {
   final double volume;
   final Duration position;
   final bool showMirror;
+  final Widget? circularCenterChild;
 
   const AudioVisualizer({
     super.key,
@@ -32,6 +40,7 @@ class AudioVisualizer extends StatefulWidget {
     this.volume = 1.0,
     this.position = Duration.zero,
     this.showMirror = true,
+    this.circularCenterChild,
   });
 
   @override
@@ -45,6 +54,7 @@ class _AudioVisualizerState extends State<AudioVisualizer>
   late List<double> _peaks;
   late List<double> _peakHold;
   int _frameTick = 0;
+  int _idleSettledFrames = 0;
 
   @override
   void initState() {
@@ -54,7 +64,9 @@ class _AudioVisualizerState extends State<AudioVisualizer>
       vsync: this,
       duration: const Duration(seconds: 12),
     )..addListener(_stepSpectrum);
-    _controller.repeat();
+    if (widget.isPlaying) {
+      _controller.repeat();
+    }
   }
 
   void _initArrays(int count) {
@@ -69,8 +81,18 @@ class _AudioVisualizerState extends State<AudioVisualizer>
     if (oldWidget.barCount != widget.barCount) {
       _initArrays(widget.barCount);
     }
-    if (!_controller.isAnimating) {
-      _controller.repeat();
+    if (widget.isPlaying) {
+      _idleSettledFrames = 0;
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
+    } else if (!oldWidget.isPlaying && !widget.isPlaying) {
+      // Keep stopped once settled
+    } else {
+      _idleSettledFrames = 0;
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
     }
   }
 
@@ -137,6 +159,13 @@ class _AudioVisualizerState extends State<AudioVisualizer>
         _peaks[i] = max(_levels[i], _peaks[i] - 0.014);
       }
     }
+
+    if (!widget.isPlaying) {
+      _idleSettledFrames++;
+      if (_idleSettledFrames >= 24 && _controller.isAnimating) {
+        _controller.stop();
+      }
+    }
   }
 
   double _sampleEqMultiplier(double u) {
@@ -187,6 +216,63 @@ class _AudioVisualizerState extends State<AudioVisualizer>
             isDark ? MuxisColors.coralPulse : MuxisColors.coralPulseLight,
           ];
 
+    if (widget.circularCenterChild != null) {
+      final diameter = widget.height;
+      final artDiam = (diameter * 0.61).clamp(58.0, diameter - 26.0);
+      return RepaintBoundary(
+        child: SizedBox(
+          width: diameter,
+          height: diameter,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: _RadialSpectrumPainter(
+                    repaint: _controller,
+                    levels: _levels,
+                    peaks: _peaks,
+                    palette: palette,
+                    isPlaying: widget.isPlaying,
+                    isDark: isDark,
+                    artDiameter: artDiam,
+                    phaseProvider: () => _frameTick * 0.045,
+                  ),
+                ),
+              ),
+              Container(
+                width: artDiam,
+                height: artDiam,
+                padding: const EdgeInsets.all(2.4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      palette.first.withValues(alpha: widget.isPlaying ? 0.85 : 0.45),
+                      Colors.white.withValues(alpha: isDark ? 0.30 : 0.78),
+                      palette[1 % palette.length].withValues(alpha: 0.72),
+                    ],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: palette.first.withValues(
+                        alpha: widget.isPlaying ? 0.36 : 0.16,
+                      ),
+                      blurRadius: 24,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+                child: ClipOval(child: widget.circularCenterChild),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return RepaintBoundary(
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -214,6 +300,120 @@ class _AudioVisualizerState extends State<AudioVisualizer>
       ),
     );
   }
+}
+
+class _RadialSpectrumPainter extends CustomPainter {
+  final List<double> levels;
+  final List<double> peaks;
+  final List<Color> palette;
+  final bool isPlaying;
+  final bool isDark;
+  final double artDiameter;
+  final double Function() phaseProvider;
+
+  _RadialSpectrumPainter({
+    required Listenable repaint,
+    required this.levels,
+    required this.peaks,
+    required this.palette,
+    required this.isPlaying,
+    required this.isDark,
+    required this.artDiameter,
+    required this.phaseProvider,
+  }) : super(repaint: repaint);
+
+  Color _colorAt(double t) {
+    if (palette.isEmpty) return MuxisColors.neonAccent;
+    if (palette.length == 1) return palette.first;
+    final scaled = t.clamp(0.0, 1.0) * (palette.length - 1);
+    final idx0 = scaled.floor().clamp(0, palette.length - 1);
+    final idx1 = (idx0 + 1).clamp(0, palette.length - 1);
+    return Color.lerp(palette[idx0], palette[idx1], scaled - idx0) ?? palette[idx0];
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final count = levels.length;
+    if (count == 0 || size.width <= 0 || size.height <= 0) return;
+    final center = Offset(size.width / 2, size.height / 2);
+    final artRadius = artDiameter * 0.5;
+    final innerRadius = artRadius + 6.0;
+    final outerRadius = min(size.width, size.height) * 0.5 - 4.0;
+    final maxBarLen = max(8.0, outerRadius - innerRadius);
+    final phase = phaseProvider();
+
+    // Soft orbital ambient aura surrounding the album circle
+    canvas.drawCircle(
+      center,
+      artRadius + maxBarLen * 0.55,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            palette.first.withValues(alpha: isPlaying ? (isDark ? 0.24 : 0.16) : 0.06),
+            palette[1 % palette.length].withValues(alpha: isPlaying ? 0.08 : 0.02),
+            Colors.transparent,
+          ],
+          stops: const [0.42, 0.72, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: outerRadius)),
+    );
+
+    // Subtle crisp orbital guide ring right outside the album cover
+    canvas.drawCircle(
+      center,
+      innerRadius - 2.0,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1
+        ..color = palette.first.withValues(alpha: isPlaying ? 0.35 : 0.16),
+    );
+
+    final circumference = 2 * pi * innerRadius;
+    final barStroke = max(2.2, min(4.8, (circumference / count) * 0.54));
+
+    for (int i = 0; i < count; i++) {
+      // Mirror frequency energy smoothly left/right around the circle with zero seam
+      final angle = -pi / 2 + (i / count) * 2 * pi + (isPlaying ? sin(phase * 0.25) * 0.04 : 0.0);
+      final symRatio = (1.0 - (2.0 * (i / count) - 1.0).abs()).clamp(0.0, 1.0);
+      final bin = ((1.0 - symRatio) * (count - 1)).round().clamp(0, count - 1);
+      final level = levels[bin].clamp(0.06, 1.0);
+      final peak = peaks[bin].clamp(level, 1.0);
+
+      final barLen = max(4.0, level * maxBarLen);
+      final cosA = cos(angle);
+      final sinA = sin(angle);
+      final p1 = Offset(center.dx + cosA * innerRadius, center.dy + sinA * innerRadius);
+      final p2 = Offset(
+        center.dx + cosA * (innerRadius + barLen),
+        center.dy + sinA * (innerRadius + barLen),
+      );
+
+      final col = _colorAt(symRatio);
+      canvas.drawLine(
+        p1,
+        p2,
+        Paint()
+          ..strokeWidth = barStroke
+          ..strokeCap = StrokeCap.round
+          ..color = col.withValues(alpha: isPlaying ? 0.92 : 0.48),
+      );
+
+      if (isPlaying || peak > 0.14) {
+        final peakDist = innerRadius + peak * maxBarLen + 3.2;
+        final peakPt = Offset(center.dx + cosA * peakDist, center.dy + sinA * peakDist);
+        canvas.drawCircle(
+          peakPt,
+          barStroke * 0.44,
+          Paint()..color = Colors.white.withValues(alpha: isDark ? 0.85 : 0.65),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RadialSpectrumPainter oldDelegate) =>
+      oldDelegate.isPlaying != isPlaying ||
+      oldDelegate.isDark != isDark ||
+      oldDelegate.artDiameter != artDiameter;
 }
 
 class _SpectrumPainter extends CustomPainter {
@@ -357,8 +557,8 @@ class _SpectrumPainter extends CustomPainter {
         bottomRight: expandedStudio ? Radius.zero : radius,
       );
 
-      // Soft ambient bar glow on active peaks
-      if (isPlaying && level > 0.42 && (expandedStudio || i.isEven)) {
+      // Soft ambient bar glow on active peaks (skip costly MaskFilter on mobile GPUs)
+      if (!_isMobilePerf && isPlaying && level > 0.42 && (expandedStudio || i.isEven)) {
         final glowPaint = Paint()
           ..color = barColor.withValues(alpha: isDark ? 0.28 : 0.18)
           ..maskFilter = MaskFilter.blur(

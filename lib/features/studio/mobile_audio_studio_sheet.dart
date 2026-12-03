@@ -32,7 +32,9 @@ class MobileAudioStudioSheet extends ConsumerWidget {
     final eqCtrl = ref.read(equalizerProvider.notifier);
     final studio = ref.watch(audioStudioProvider);
     final studioCtrl = ref.read(audioStudioProvider.notifier);
-    final isPlaying = ref.watch(playbackServiceProvider).isPlaying;
+    final isPlaying = ref.watch(
+      playbackServiceProvider.select((s) => s.isPlaying),
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = MuxisColors.accent(isDark);
     final teal = MuxisColors.teal(isDark);

@@ -1191,11 +1191,11 @@
     const deck = document.getElementById('mech-knob-deck');
     if (!deck) return;
     const specs = [
-      { id: 'bass', label: 'Sub-Bass', min: 0, max: 1, def: 0, get: () => bassBoost, set: (v) => { bassBoost = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--accent)', bipolar: false },
-      { id: 'treble', label: 'Treble Air', min: 0, max: 1, def: 0, get: () => trebleBoost, set: (v) => { trebleBoost = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--secondary)', bipolar: false },
-      { id: 'preamp', label: 'Pre-Amp', min: -6, max: 6, def: 0, get: () => preampDb, set: (v) => { preampDb = Math.round(v * 2) / 2; }, fmt: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`, accent: 'var(--tertiary)', bipolar: true },
-      { id: 'speed', label: 'Speed', min: 0.5, max: 2.0, def: 1.0, get: () => playbackSpeed, set: (v) => { playbackSpeed = Math.round(v * 20) / 20; }, fmt: (v) => `${v.toFixed(2)}x`, accent: 'var(--accent)', bipolar: false },
-      ...(isKaraoke ? [{ id: 'vocal', label: 'Vocal Cut', min: 0, max: 1, def: 0.85, get: () => vocalAttenuation, set: (v) => { vocalAttenuation = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--tertiary)', bipolar: false }] : []),
+      { id: 'bass', label: 'Sub-Bass', min: 0, max: 1, def: 0.35, get: () => bassBoost, set: (v) => { bassBoost = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--accent)', bipolar: false, disabledByBypass: true },
+      { id: 'treble', label: 'Treble Air', min: 0, max: 1, def: 0.25, get: () => trebleBoost, set: (v) => { trebleBoost = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--secondary)', bipolar: false, disabledByBypass: true },
+      { id: 'preamp', label: 'Pre-Amp', min: -6, max: 6, def: 0, get: () => preampDb, set: (v) => { preampDb = Math.round(v * 2) / 2; }, fmt: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`, accent: 'var(--tertiary)', bipolar: true, disabledByBypass: true },
+      { id: 'speed', label: 'Speed', min: 0.5, max: 2.0, def: 1.0, get: () => playbackSpeed, set: (v) => { playbackSpeed = Math.round(v * 20) / 20; }, fmt: (v) => `${v.toFixed(2)}x`, accent: 'var(--accent)', bipolar: false, disabledByBypass: false },
+      ...(isKaraoke ? [{ id: 'vocal', label: 'Vocal Cut', min: 0, max: 1, def: 0.85, get: () => vocalAttenuation, set: (v) => { vocalAttenuation = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--tertiary)', bipolar: false, disabledByBypass: false }] : []),
     ];
 
     deck.innerHTML = '';
@@ -1207,56 +1207,110 @@
       const svg = document.createElementNS(svgNS, 'svg');
       svg.setAttribute('viewBox', '0 0 80 80');
       svg.classList.add('mech-knob-svg');
-      const readout = document.createElement('span'); readout.className = 'mech-knob-readout'; readout.style.color = sp.accent;
+      const readout = document.createElement('span'); readout.className = 'mech-knob-readout';
 
-      function paintKnob() {
+      const defs = document.createElementNS(svgNS, 'defs');
+      defs.innerHTML = `<linearGradient id="knobGrad-${sp.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4e5b73"/><stop offset="50%" stop-color="#222a38"/><stop offset="100%" stop-color="#111620"/></linearGradient>`;
+      svg.appendChild(defs);
+
+      const halo = document.createElementNS(svgNS, 'circle');
+      halo.setAttribute('cx', '40'); halo.setAttribute('cy', '40'); halo.setAttribute('r', '29');
+      halo.setAttribute('fill', 'none'); halo.setAttribute('stroke-width', '2.5');
+      svg.appendChild(halo);
+
+      const ticksGroup = document.createElementNS(svgNS, 'g');
+      const tickNodes = [];
+      for (let i = 0; i < 21; i++) {
+        const f = i / 20;
+        const a = (135 + f * 270) * Math.PI / 180;
+        const isMajor = i % 10 === 0;
+        const r1 = isMajor ? 31 : 32.8;
+        const ln = document.createElementNS(svgNS, 'line');
+        ln.setAttribute('x1', (40 + Math.cos(a) * r1).toFixed(1));
+        ln.setAttribute('y1', (40 + Math.sin(a) * r1).toFixed(1));
+        ln.setAttribute('x2', (40 + Math.cos(a) * 38).toFixed(1));
+        ln.setAttribute('y2', (40 + Math.sin(a) * 38).toFixed(1));
+        ln.setAttribute('stroke-width', isMajor ? '2.5' : '1.5');
+        ln.setAttribute('stroke-linecap', 'round');
+        ticksGroup.appendChild(ln);
+        tickNodes.push({ ln, f });
+      }
+      svg.appendChild(ticksGroup);
+
+      const skirt = document.createElementNS(svgNS, 'circle');
+      skirt.setAttribute('cx', '40'); skirt.setAttribute('cy', '40'); skirt.setAttribute('r', '26.5');
+      skirt.setAttribute('fill', '#161c27'); skirt.setAttribute('stroke', '#445169'); skirt.setAttribute('stroke-width', '1.6');
+      svg.appendChild(skirt);
+
+      const cap = document.createElementNS(svgNS, 'circle');
+      cap.setAttribute('cx', '40'); cap.setAttribute('cy', '40'); cap.setAttribute('r', '22');
+      cap.setAttribute('fill', `url(#knobGrad-${sp.id})`); cap.setAttribute('stroke', 'rgba(255,255,255,0.24)'); cap.setAttribute('stroke-width', '1');
+      svg.appendChild(cap);
+
+      const rotor = document.createElementNS(svgNS, 'g');
+      const ptrLine = document.createElementNS(svgNS, 'line');
+      ptrLine.setAttribute('x1', '40'); ptrLine.setAttribute('y1', '34'); ptrLine.setAttribute('x2', '40'); ptrLine.setAttribute('y2', '20');
+      ptrLine.setAttribute('stroke-width', '2.8'); ptrLine.setAttribute('stroke-linecap', 'round');
+      const ptrTip = document.createElementNS(svgNS, 'circle');
+      ptrTip.setAttribute('cx', '40'); ptrTip.setAttribute('cy', '20'); ptrTip.setAttribute('r', '2.1');
+      rotor.append(ptrLine, ptrTip);
+      svg.appendChild(rotor);
+
+      function updateVisual() {
+        const active = !sp.disabledByBypass || eqEnabled;
         const val = sp.get();
         const norm = Math.max(0, Math.min(1, (val - sp.min) / (sp.max - sp.min)));
+        const col = active ? sp.accent : '#5d677a';
         readout.textContent = sp.fmt(val);
-        let ticks = '';
-        for (let i = 0; i < 19; i++) {
-          const f = i / 18;
-          const a = (135 + f * 270) * Math.PI / 180;
-          const lit = sp.bipolar
+        readout.style.color = col;
+        halo.setAttribute('stroke', col);
+        halo.setAttribute('stroke-opacity', active ? String(0.18 + 0.55 * norm) : '0.08');
+        ptrLine.setAttribute('stroke', col);
+        ptrTip.setAttribute('fill', active ? '#ffffff' : col);
+        const rotDeg = -135 + norm * 270;
+        rotor.setAttribute('transform', `rotate(${rotDeg.toFixed(2)} 40 40)`);
+        tickNodes.forEach(({ ln, f }) => {
+          const lit = active && (sp.bipolar
             ? ((norm >= 0.5 && f >= 0.5 && f <= norm + 0.03) || (norm < 0.5 && f <= 0.5 && f >= norm - 0.03))
-            : (f <= norm + 0.03);
-          const r1 = (i === 0 || i === 9 || i === 18) ? 31 : 32.5;
-          const x1 = (40 + Math.cos(a) * r1).toFixed(1), y1 = (40 + Math.sin(a) * r1).toFixed(1);
-          const x2 = (40 + Math.cos(a) * 37.5).toFixed(1), y2 = (40 + Math.sin(a) * 37.5).toFixed(1);
-          ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${lit ? sp.accent : '#2c3649'}" stroke-width="${(i % 9 === 0) ? 2.4 : 1.5}" stroke-linecap="round"/>`;
-        }
-        const pa = (135 + norm * 270) * Math.PI / 180;
-        const px1 = (40 + Math.cos(pa) * 7).toFixed(1), py1 = (40 + Math.sin(pa) * 7).toFixed(1);
-        const px2 = (40 + Math.cos(pa) * 21).toFixed(1), py2 = (40 + Math.sin(pa) * 21).toFixed(1);
-        svg.innerHTML = `
-          ${ticks}
-          <circle cx="40" cy="40" r="27" fill="#18202c" stroke="#3d4961" stroke-width="1.6"/>
-          <circle cx="40" cy="40" r="23" fill="url(#knobGrad-${sp.id})" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>
-          <defs><linearGradient id="knobGrad-${sp.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3c465c"/><stop offset="100%" stop-color="#141923"/></linearGradient></defs>
-          <line x1="${px1}" y1="${py1}" x2="${px2}" y2="${py2}" stroke="${sp.accent}" stroke-width="2.6" stroke-linecap="round"/>
-          <circle cx="${px2}" cy="${py2}" r="2.2" fill="${sp.accent}"/>
-        `;
+            : (f <= norm + 0.03));
+          ln.setAttribute('stroke', lit ? sp.accent : '#2a3447');
+        });
       }
 
-      paintKnob();
-      let dragging = false, startY = 0, startVal = 0;
+      updateVisual();
+      let dragging = false, startX = 0, startY = 0, startVal = 0;
+      const stopDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        cell.classList.remove('grabbing');
+        try { svg.releasePointerCapture(e.pointerId); } catch (_) {}
+      };
       svg.addEventListener('pointerdown', (e) => {
-        dragging = true; startY = e.clientY; startVal = sp.get();
-        svg.setPointerCapture(e.pointerId);
+        if (sp.disabledByBypass && !eqEnabled) return;
+        e.preventDefault();
+        dragging = true; startX = e.clientX; startY = e.clientY; startVal = sp.get();
+        cell.classList.add('grabbing');
+        try { svg.setPointerCapture(e.pointerId); } catch (_) {}
       });
       svg.addEventListener('pointermove', (e) => {
         if (!dragging) return;
-        const dy = startY - e.clientY;
-        const next = Math.max(sp.min, Math.min(sp.max, startVal + (dy / 130) * (sp.max - sp.min)));
-        sp.set(next); paintKnob(); applyDspParameters();
+        e.preventDefault();
+        const delta = (startY - e.clientY) + (e.clientX - startX) * 0.72;
+        const next = Math.max(sp.min, Math.min(sp.max, startVal + (delta / 120) * (sp.max - sp.min)));
+        sp.set(next); updateVisual(); applyDspParameters();
       });
-      svg.addEventListener('pointerup', (e) => { dragging = false; try { svg.releasePointerCapture(e.pointerId); } catch (_) {} });
-      svg.addEventListener('dblclick', () => { sp.set(sp.def); paintKnob(); applyDspParameters(); });
+      svg.addEventListener('pointerup', stopDrag);
+      svg.addEventListener('pointercancel', stopDrag);
+      svg.addEventListener('dblclick', () => {
+        if (sp.disabledByBypass && !eqEnabled) return;
+        sp.set(sp.def); updateVisual(); applyDspParameters();
+      });
       svg.addEventListener('wheel', (e) => {
+        if (sp.disabledByBypass && !eqEnabled) return;
         e.preventDefault();
         const step = (sp.max - sp.min) * (e.deltaY > 0 ? -0.04 : 0.04);
         sp.set(Math.max(sp.min, Math.min(sp.max, sp.get() + step)));
-        paintKnob(); applyDspParameters();
+        updateVisual(); applyDspParameters();
       }, { passive: false });
 
       cell.append(lbl, svg, readout);
@@ -1291,7 +1345,7 @@
     drawEqCurveCanvas();
     renderMechanicalKnobs();
 
-    document.getElementById('eq-bypass-toggle').onchange = (e) => { eqEnabled = e.target.checked; drawEqCurveCanvas(); applyDspParameters(); };
+    document.getElementById('eq-bypass-toggle').onchange = (e) => { eqEnabled = e.target.checked; drawEqCurveCanvas(); renderMechanicalKnobs(); applyDspParameters(); };
     document.getElementById('eq-reset-flat-btn').onclick = () => {
       activePresetName = 'Flat'; eqGains = [...EQ_PRESETS.Flat]; initEqStudio(); applyDspParameters();
     };
@@ -1336,29 +1390,64 @@
   function initSpectrumLoop() {
     const canvas = document.getElementById('np-spectrum-canvas');
     if (!canvas) return;
+    const barCount = 48;
     const freqData = new Uint8Array(64);
-    const levels = new Float32Array(32).fill(0.1);
+    const levels = new Float32Array(barCount).fill(0.08);
     let tick = 0;
     function frame() {
       const rect = canvas.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0 && !document.hidden) {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        if (canvas.width !== Math.round(rect.width * dpr)) { canvas.width = Math.round(rect.width * dpr); canvas.height = Math.round(rect.height * dpr); }
-        const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, rect.width, rect.height);
+        const targetW = Math.round(rect.width * dpr);
+        const targetH = Math.round(rect.height * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW; canvas.height = targetH;
+        }
+        const ctx = canvas.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, rect.width, rect.height);
         const playing = !activeAudio.paused && !!activeAudio.src;
         const useFft = playing && analyser && currentTrack && currentTrack.blob;
         if (useFft) analyser.getByteFrequencyData(freqData);
         const t = THEMES[activeThemeId] || THEMES.obsidian_aurora;
-        const grad = ctx.createLinearGradient(0, 0, rect.width, 0);
-        grad.addColorStop(0, t.accent); grad.addColorStop(0.5, t.secondary); grad.addColorStop(1, t.tertiary);
-        ctx.fillStyle = grad; tick++;
-        const gap = rect.width / levels.length, bw = Math.max(3, gap * 0.62);
-        for (let i = 0; i < levels.length; i++) {
-          const target = useFft ? Math.max(0.08, freqData[i] / 255) : (playing ? 0.3 + 0.55 * Math.abs(Math.sin(tick * 0.08 + i * 0.45)) : 0.1);
-          levels[i] += (target - levels[i]) * 0.28;
-          const h = levels[i] * (rect.height - 8);
-          ctx.fillRect(i * gap + (gap - bw) * 0.5, rect.height - h, bw, h);
+        const cx = rect.width * 0.5;
+        const cy = rect.height * 0.5;
+        const artR = Math.min(cx, cy) * 0.60;
+        const innerR = artR + 5;
+        const maxLen = Math.min(cx, cy) - innerR - 5;
+        tick++;
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, innerR - 2, 0, Math.PI * 2);
+        ctx.strokeStyle = playing ? t.accent : 'rgba(255,255,255,0.16)';
+        ctx.globalAlpha = playing ? 0.45 : 0.25;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        for (let i = 0; i < barCount; i++) {
+          const symRatio = 1 - Math.abs(2 * (i / barCount) - 1);
+          const bin = Math.min(barCount - 1, Math.round((1 - symRatio) * (barCount - 1)));
+          const target = useFft
+            ? Math.max(0.08, freqData[bin % freqData.length] / 255)
+            : (playing ? 0.22 + 0.65 * Math.abs(Math.sin(tick * 0.08 + bin * 0.34) * Math.cos(tick * 0.04 - bin * 0.18)) : 0.08);
+          levels[bin] += (target - levels[bin]) * 0.26;
+          const angle = -Math.PI / 2 + (i / barCount) * Math.PI * 2;
+          const len = Math.max(4, levels[bin] * maxLen);
+          const x1 = cx + Math.cos(angle) * innerR;
+          const y1 = cy + Math.sin(angle) * innerR;
+          const x2 = cx + Math.cos(angle) * (innerR + len);
+          const y2 = cy + Math.sin(angle) * (innerR + len);
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.strokeStyle = symRatio < 0.34 ? t.accent : (symRatio < 0.68 ? t.secondary : t.tertiary);
+          ctx.lineWidth = 3.2;
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = playing ? 0.92 : 0.45;
+          ctx.stroke();
         }
+        ctx.globalAlpha = 1;
       }
       requestAnimationFrame(frame);
     }

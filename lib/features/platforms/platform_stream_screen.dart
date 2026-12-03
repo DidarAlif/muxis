@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -286,6 +288,9 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
                     child: pl.artworkUrl != null && pl.artworkUrl!.isNotEmpty
                         ? Image.network(
                             pl.artworkUrl!,
+                            cacheWidth: 320,
+                            cacheHeight: 320,
+                            gaplessPlayback: true,
                             fit: BoxFit.cover,
                             errorBuilder: (_, __, ___) => Icon(
                               Icons.playlist_play_rounded,
@@ -761,34 +766,11 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
                 ],
               );
 
-              return Container(
-                padding: const EdgeInsets.all(1.4),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(22),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      brandColor.withValues(alpha: isDark ? 0.72 : 0.48),
-                      Colors.white.withValues(alpha: isDark ? 0.22 : 0.85),
-                      brandColor.withValues(alpha: isDark ? 0.34 : 0.25),
-                    ],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: brandColor.withValues(
-                        alpha: isDark ? 0.22 : 0.14,
-                      ),
-                      blurRadius: 30,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20.6),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                    child: Container(
+              final useBlur =
+                  kIsWeb ||
+                  (defaultTargetPlatform != TargetPlatform.android &&
+                      defaultTargetPlatform != TargetPlatform.iOS);
+              final heroInner = Container(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
@@ -874,8 +856,39 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
                           ),
                         ],
                       ),
-                    ),
+                    );
+
+              return Container(
+                padding: const EdgeInsets.all(1.4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      brandColor.withValues(alpha: isDark ? 0.72 : 0.48),
+                      Colors.white.withValues(alpha: isDark ? 0.22 : 0.85),
+                      brandColor.withValues(alpha: isDark ? 0.34 : 0.25),
+                    ],
                   ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: brandColor.withValues(
+                        alpha: isDark ? 0.22 : 0.14,
+                      ),
+                      blurRadius: 30,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(20.6),
+                  child: useBlur
+                      ? BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                          child: heroInner,
+                        )
+                      : heroInner,
                 ),
               );
             },
@@ -1272,6 +1285,9 @@ class _PlatformStreamScreenState extends ConsumerState<PlatformStreamScreen> {
                             pl.artworkUrl != null && pl.artworkUrl!.isNotEmpty
                             ? Image.network(
                                 pl.artworkUrl!,
+                                cacheWidth: 320,
+                                cacheHeight: 320,
+                                gaplessPlayback: true,
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, __, ___) => const Icon(
                                   Icons.playlist_play_rounded,

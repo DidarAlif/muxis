@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/audio/dsp/equalizer_node.dart';
 
@@ -23,7 +25,43 @@ String formatEqFreqLabel(int hz) {
   return '$hz';
 }
 
-/// Machined anodized rack chassis card with corner hex bolts and brushed bezel.
+/// Immediate pan recognizer that claims pointer drags within 2px so rotary
+/// knobs & faders never lose the gesture arena to parent ListView / BottomSheet.
+class _ImmediateControlPanRecognizer extends PanGestureRecognizer {
+  Offset? _origin;
+  bool _resolved = false;
+
+  _ImmediateControlPanRecognizer({super.debugOwner});
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _origin = event.position;
+    _resolved = false;
+    super.addAllowedPointer(event);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (!_resolved &&
+        event is PointerMoveEvent &&
+        _origin != null &&
+        (event.position - _origin!).distance >= 2.0) {
+      _resolved = true;
+      resolve(GestureDisposition.accepted);
+    }
+    super.handleEvent(event);
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _origin = null;
+    _resolved = false;
+    super.didStopTrackingLastPointer(pointer);
+  }
+}
+
+/// Tactile brushed-aluminum CNC chassis panel with prismatic top rim highlight
+/// and corner hex mounting screws.
 class MechanicalChassisCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -44,17 +82,17 @@ class MechanicalChassisCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final topSurface = isDark
-        ? const Color(0xFF181E29)
-        : const Color(0xFFE7ECF4);
+        ? const Color(0xFF192131)
+        : const Color(0xFFEEF2F8);
     final bottomSurface = isDark
-        ? const Color(0xFF0D1118)
-        : const Color(0xFFD4DCE8);
+        ? const Color(0xFF0A0E16)
+        : const Color(0xFFD5DEE9);
     final outerBorder = isDark
-        ? const Color(0xFF2E384B)
-        : const Color(0xFFAEB9CB);
+        ? const Color(0xFF334059)
+        : const Color(0xFFAAB6C9);
     final innerBevel = isDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : Colors.white.withValues(alpha: 0.72);
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.white.withValues(alpha: 0.78);
 
     return Container(
       decoration: BoxDecoration(
@@ -67,48 +105,71 @@ class MechanicalChassisCard extends StatelessWidget {
         border: Border.all(color: outerBorder, width: 1.25),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.16),
+            color: Colors.black.withValues(alpha: isDark ? 0.56 : 0.15),
             blurRadius: 16,
             offset: const Offset(0, 6),
           ),
           BoxShadow(
-            color: accentColor.withValues(alpha: isDark ? 0.06 : 0.04),
-            blurRadius: 18,
-            spreadRadius: -4,
+            color: accentColor.withValues(alpha: isDark ? 0.08 : 0.05),
+            blurRadius: 20,
+            spreadRadius: -3,
           ),
         ],
       ),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(borderRadius - 1),
-          border: Border.all(color: innerBevel, width: 0.8),
-        ),
-        child: Stack(
-          children: [
-            Padding(padding: padding, child: child),
-            if (showScrews) ...[
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(borderRadius - 1),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border.all(color: innerBevel, width: 0.85),
+            borderRadius: BorderRadius.circular(borderRadius - 1),
+          ),
+          child: Stack(
+            children: [
+              // Subtle top prismatic edge highlight line
               Positioned(
-                top: 7,
-                left: 7,
-                child: _HexRackScrew(isDark: isDark),
+                top: 0,
+                left: 20,
+                right: 20,
+                height: 1.6,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        Colors.transparent,
+                        accentColor.withValues(alpha: isDark ? 0.55 : 0.42),
+                        Colors.white.withValues(alpha: isDark ? 0.35 : 0.6),
+                        accentColor.withValues(alpha: isDark ? 0.55 : 0.42),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
               ),
-              Positioned(
-                top: 7,
-                right: 7,
-                child: _HexRackScrew(isDark: isDark),
-              ),
-              Positioned(
-                bottom: 7,
-                left: 7,
-                child: _HexRackScrew(isDark: isDark),
-              ),
-              Positioned(
-                bottom: 7,
-                right: 7,
-                child: _HexRackScrew(isDark: isDark),
-              ),
+              Padding(padding: padding, child: child),
+              if (showScrews) ...[
+                Positioned(
+                  top: 7,
+                  left: 7,
+                  child: _HexRackScrew(isDark: isDark),
+                ),
+                Positioned(
+                  top: 7,
+                  right: 7,
+                  child: _HexRackScrew(isDark: isDark),
+                ),
+                Positioned(
+                  bottom: 7,
+                  left: 7,
+                  child: _HexRackScrew(isDark: isDark),
+                ),
+                Positioned(
+                  bottom: 7,
+                  right: 7,
+                  child: _HexRackScrew(isDark: isDark),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -140,8 +201,8 @@ class _ScrewPainter extends CustomPainter {
       ..shader = RadialGradient(
         center: const Alignment(-0.35, -0.35),
         colors: isDark
-            ? [const Color(0xFF49546A), const Color(0xFF1A202B)]
-            : [const Color(0xFFF6F9FC), const Color(0xFF8C98AB)],
+            ? [const Color(0xFF56637A), const Color(0xFF1A212D)]
+            : [const Color(0xFFFFFFFF), const Color(0xFF8C98AB)],
       ).createShader(Rect.fromCircle(center: c, radius: r));
     canvas.drawCircle(c, r, fill);
     canvas.drawCircle(
@@ -168,9 +229,10 @@ class _ScrewPainter extends CustomPainter {
       oldDelegate.isDark != isDark;
 }
 
-/// Tactile brushed-aluminum rotary potentiometer knob with knurled outer collar,
-/// 270-degree LED calibration arc, mouse wheel support, vertical drag, and double-tap reset.
-class MechanicalRotaryKnob extends StatelessWidget {
+/// Eye-catchy Hi-Fi CNC-machined rotary potentiometer with prismatic glow aura,
+/// diamond-cut knurled rim, immediate responsive pan/rotary drag (won't be stolen by ListView),
+/// scroll-wheel precision, haptic step feedback, and double-tap reset.
+class MechanicalRotaryKnob extends StatefulWidget {
   final String label;
   final String valueText;
   final double value;
@@ -195,105 +257,190 @@ class MechanicalRotaryKnob extends StatelessWidget {
     this.defaultValue = 0.0,
     this.enabled = true,
     this.bipolar = false,
-    this.size = 70,
+    this.size = 76,
   });
 
-  double get _normalized => ((value - min) / (max - min)).clamp(0.0, 1.0);
+  @override
+  State<MechanicalRotaryKnob> createState() => _MechanicalRotaryKnobState();
+}
 
-  void _applyDelta(double deltaPixels) {
-    if (!enabled) return;
-    final span = max - min;
-    final next = (value + deltaPixels * span / 155.0).clamp(min, max);
-    onChanged(next);
+class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
+  bool _isDragging = false;
+  int _lastStepBucket = -1;
+
+  double get _normalized =>
+      ((widget.value - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
+
+  void _emitValue(double next) {
+    final clamped = next.clamp(widget.min, widget.max);
+    final bucket = (((clamped - widget.min) / (widget.max - widget.min)) * 20)
+        .round();
+    if (!kIsWeb && bucket != _lastStepBucket && _isDragging) {
+      _lastStepBucket = bucket;
+      HapticFeedback.selectionClick();
+    }
+    widget.onChanged(clamped);
+  }
+
+  void _handlePanUpdate(DragUpdateDetails d) {
+    if (!widget.enabled) return;
+    final span = widget.max - widget.min;
+    // Combine upward drag (-dy) and rightward drag (+dx) so both linear swipe & circular sweeps turn smoothly
+    final deltaUnits = (-d.delta.dy + d.delta.dx * 0.72);
+    _emitValue(widget.value + deltaUnits * span / 135.0);
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final labelColor = isDark
-        ? const Color(0xFFB5C0D4)
-        : const Color(0xFF445169);
+        ? const Color(0xFFC3CEE0)
+        : const Color(0xFF3E4A60);
     final visorBg = isDark
-        ? const Color(0xFF070A0F)
-        : const Color(0xFF17202E);
-    final effectiveColor = enabled
-        ? activeColor
+        ? const Color(0xFF06090F)
+        : const Color(0xFF141D2B);
+    final effectiveColor = widget.enabled
+        ? widget.activeColor
         : (isDark ? const Color(0xFF566074) : const Color(0xFF8390A3));
+    final glowBoost = _isDragging
+        ? 0.42
+        : (widget.enabled ? (0.14 + 0.18 * _normalized) : 0.0);
 
     return Listener(
       onPointerSignal: (event) {
-        if (!enabled) return;
+        if (!widget.enabled) return;
         if (event is PointerScrollEvent) {
-          final step = (max - min) * (event.scrollDelta.dy > 0 ? -0.04 : 0.04);
-          onChanged((value + step).clamp(min, max));
+          final step =
+              (widget.max - widget.min) * (event.scrollDelta.dy > 0 ? -0.04 : 0.04);
+          widget.onChanged((widget.value + step).clamp(widget.min, widget.max));
         }
       },
-      child: GestureDetector(
+      child: RawGestureDetector(
         behavior: HitTestBehavior.opaque,
-        onVerticalDragUpdate: (d) => _applyDelta(-d.delta.dy),
-        onHorizontalDragUpdate: (d) => _applyDelta(d.delta.dx),
-        onDoubleTap: () {
-          if (enabled) onChanged(defaultValue.clamp(min, max));
+        gestures: <Type, GestureRecognizerFactory>{
+          _ImmediateControlPanRecognizer:
+              GestureRecognizerFactoryWithHandlers<
+                _ImmediateControlPanRecognizer
+              >(
+                () => _ImmediateControlPanRecognizer(debugOwner: this),
+                (instance) {
+                  instance
+                    ..dragStartBehavior = DragStartBehavior.down
+                    ..onStart = (_) {
+                      if (!widget.enabled) return;
+                      setState(() => _isDragging = true);
+                    }
+                    ..onUpdate = _handlePanUpdate
+                    ..onEnd = (_) {
+                      if (_isDragging && mounted) {
+                        setState(() => _isDragging = false);
+                      }
+                    }
+                    ..onCancel = () {
+                      if (_isDragging && mounted) {
+                        setState(() => _isDragging = false);
+                      }
+                    };
+                },
+              ),
+          DoubleTapGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<DoubleTapGestureRecognizer>(
+                () => DoubleTapGestureRecognizer(debugOwner: this),
+                (instance) {
+                  instance.onDoubleTap = () {
+                    if (!widget.enabled) return;
+                    if (!kIsWeb) HapticFeedback.lightImpact();
+                    widget.onChanged(
+                      widget.defaultValue.clamp(widget.min, widget.max),
+                    );
+                  };
+                },
+              ),
         },
         child: Tooltip(
-          message: '$label ($valueText) • Drag or double-tap to reset',
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 9.5,
-                  letterSpacing: 1.05,
-                  fontWeight: FontWeight.w800,
-                  color: labelColor,
-                ),
-              ),
-              const SizedBox(height: 5),
-              SizedBox(
-                width: size,
-                height: size,
-                child: CustomPaint(
-                  painter: _MechanicalKnobPainter(
-                    normalized: _normalized,
-                    activeColor: effectiveColor,
-                    isDark: isDark,
-                    bipolar: bipolar,
-                    enabled: enabled,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: visorBg,
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(
-                    color: effectiveColor.withValues(alpha: enabled ? 0.45 : 0.2),
-                    width: 0.9,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.4),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-                ),
-                child: Text(
-                  valueText,
+          message: '${widget.label} (${widget.valueText}) • Drag or double-tap to reset',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.label.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 10.5,
+                    fontSize: 10,
+                    letterSpacing: 1.05,
                     fontWeight: FontWeight.w800,
-                    color: enabled ? activeColor : const Color(0xFF7D889B),
+                    color: _isDragging ? widget.activeColor : labelColor,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 6),
+                AnimatedScale(
+                  scale: _isDragging ? 1.05 : 1.0,
+                  duration: const Duration(milliseconds: 110),
+                  child: Container(
+                    width: widget.size,
+                    height: widget.size,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        if (glowBoost > 0.01)
+                          BoxShadow(
+                            color: widget.activeColor.withValues(alpha: glowBoost),
+                            blurRadius: _isDragging ? 22 : 14,
+                            spreadRadius: _isDragging ? 1.5 : 0,
+                          ),
+                      ],
+                    ),
+                    child: CustomPaint(
+                      painter: _MechanicalKnobPainter(
+                        normalized: _normalized,
+                        activeColor: effectiveColor,
+                        isDark: isDark,
+                        bipolar: widget.bipolar,
+                        enabled: widget.enabled,
+                        isDragging: _isDragging,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 110),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: visorBg,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: effectiveColor.withValues(
+                        alpha: _isDragging ? 0.9 : (widget.enabled ? 0.5 : 0.2),
+                      ),
+                      width: _isDragging ? 1.2 : 0.9,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: effectiveColor.withValues(
+                          alpha: _isDragging ? 0.28 : 0.10,
+                        ),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    widget.valueText,
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: widget.enabled
+                          ? widget.activeColor
+                          : const Color(0xFF7D889B),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -307,6 +454,7 @@ class _MechanicalKnobPainter extends CustomPainter {
   final bool isDark;
   final bool bipolar;
   final bool enabled;
+  final bool isDragging;
 
   _MechanicalKnobPainter({
     required this.normalized,
@@ -314,6 +462,7 @@ class _MechanicalKnobPainter extends CustomPainter {
     required this.isDark,
     required this.bipolar,
     required this.enabled,
+    required this.isDragging,
   });
 
   @override
@@ -321,19 +470,55 @@ class _MechanicalKnobPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final outerR = size.width * 0.48;
     final tickOuterR = outerR;
-    final tickInnerR = outerR - 4.5;
-    final bodyR = outerR * 0.78;
-    final capR = outerR * 0.61;
+    final tickInnerR = outerR - 4.8;
+    final bodyR = outerR * 0.77;
+    final capR = outerR * 0.62;
 
     const startDeg = 135.0;
     const sweepDeg = 270.0;
-    const totalTicks = 21;
+    const totalTicks = 25;
 
-    // 1. Calibrated radial scale tick LEDs (270 deg)
+    // 1. Background brushed track arc + prismatic illuminated progress arc
+    final trackRect = Rect.fromCircle(center: center, radius: outerR - 2.4);
+    const startRad = startDeg * math.pi / 180.0;
+    const fullSweepRad = sweepDeg * math.pi / 180.0;
+    canvas.drawArc(
+      trackRect,
+      startRad,
+      fullSweepRad,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round
+        ..color = isDark
+            ? const Color(0xFF202939)
+            : const Color(0xFFAAB7CA),
+    );
+
+    if (enabled) {
+      final double arcStartFrac = bipolar ? math.min(0.5, normalized) : 0.0;
+      final double arcEndFrac = bipolar ? math.max(0.5, normalized) : normalized;
+      if ((arcEndFrac - arcStartFrac).abs() > 0.008) {
+        canvas.drawArc(
+          trackRect,
+          startRad + arcStartFrac * fullSweepRad,
+          (arcEndFrac - arcStartFrac) * fullSweepRad,
+          false,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = isDragging ? 3.8 : 3.0
+            ..strokeCap = StrokeCap.round
+            ..color = activeColor,
+        );
+      }
+    }
+
+    // 2. Calibrated radial scale LED pips (25 steps)
     for (int i = 0; i < totalTicks; i++) {
       final frac = i / (totalTicks - 1);
       final rad = (startDeg + frac * sweepDeg) * math.pi / 180.0;
-      final isMajor = i == 0 || i == 10 || i == 20;
+      final isMajor = i == 0 || i == 12 || i == 24;
       final bool lit;
       if (bipolar) {
         lit =
@@ -347,40 +532,31 @@ class _MechanicalKnobPainter extends CustomPainter {
       }
 
       final p1 = Offset(
-        center.dx + math.cos(rad) * (isMajor ? tickInnerR - 1.5 : tickInnerR),
-        center.dy + math.sin(rad) * (isMajor ? tickInnerR - 1.5 : tickInnerR),
+        center.dx + math.cos(rad) * (isMajor ? tickInnerR - 2.0 : tickInnerR),
+        center.dy + math.sin(rad) * (isMajor ? tickInnerR - 2.0 : tickInnerR),
       );
       final p2 = Offset(
-        center.dx + math.cos(rad) * tickOuterR,
-        center.dy + math.sin(rad) * tickOuterR,
+        center.dx + math.cos(rad) * (isMajor ? tickOuterR + 0.8 : tickOuterR),
+        center.dy + math.sin(rad) * (isMajor ? tickOuterR + 0.8 : tickOuterR),
       );
-      final tickPaint = Paint()
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = isMajor ? 2.1 : 1.35
-        ..color = lit
-            ? activeColor
-            : (isDark ? const Color(0xFF2B3548) : const Color(0xFF98A4B7));
-      canvas.drawLine(p1, p2, tickPaint);
-      if (lit) {
-        canvas.drawLine(
-          p1,
-          p2,
-          Paint()
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = 3.2
-            ..color = activeColor.withValues(alpha: 0.28),
-        );
-      }
+      canvas.drawLine(
+        p1,
+        p2,
+        Paint()
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = isMajor ? 2.2 : 1.3
+          ..color = lit
+              ? activeColor
+              : (isDark ? const Color(0xFF334056) : const Color(0xFF8B99AF)),
+      );
     }
 
-    // 2. Sunken machined socket shadow
+    // 3. Recessed aluminum housing shadow & diamond-cut chrome bevel ring
     canvas.drawCircle(
-      center.translate(0, 2.2),
-      bodyR + 1.5,
-      Paint()..color = Colors.black.withValues(alpha: isDark ? 0.72 : 0.34),
+      center.translate(0, 2.5),
+      bodyR + 1.8,
+      Paint()..color = Colors.black.withValues(alpha: isDark ? 0.78 : 0.36),
     );
-
-    // 3. Knurled metal outer skirt (discrete notches around perimeter)
     final skirtRect = Rect.fromCircle(center: center, radius: bodyR);
     canvas.drawCircle(
       center,
@@ -390,34 +566,35 @@ class _MechanicalKnobPainter extends CustomPainter {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: isDark
-              ? [const Color(0xFF3A4356), const Color(0xFF141821)]
-              : [const Color(0xFFB8C2D2), const Color(0xFF697489)],
+              ? [const Color(0xFF4C5872), const Color(0xFF141A24)]
+              : [const Color(0xFFC5CFDF), const Color(0xFF6B778D)],
         ).createShader(skirtRect),
     );
 
-    const knurlCount = 24;
+    // 4. Precision diamond knurling grooves around collar
+    const knurlCount = 28;
     for (int k = 0; k < knurlCount; k++) {
       final kr = (k / knurlCount) * math.pi * 2;
       final kp1 = Offset(
-        center.dx + math.cos(kr) * (bodyR - 2.6),
-        center.dy + math.sin(kr) * (bodyR - 2.6),
+        center.dx + math.cos(kr) * (bodyR - 2.8),
+        center.dy + math.sin(kr) * (bodyR - 2.8),
       );
       final kp2 = Offset(
-        center.dx + math.cos(kr) * (bodyR + 0.3),
-        center.dy + math.sin(kr) * (bodyR + 0.3),
+        center.dx + math.cos(kr) * (bodyR + 0.4),
+        center.dy + math.sin(kr) * (bodyR + 0.4),
       );
       canvas.drawLine(
         kp1,
         kp2,
         Paint()
-          ..strokeWidth = 1.2
+          ..strokeWidth = 1.25
           ..color = k.isEven
-              ? Colors.black.withValues(alpha: 0.55)
-              : Colors.white.withValues(alpha: isDark ? 0.16 : 0.35),
+              ? Colors.black.withValues(alpha: 0.6)
+              : Colors.white.withValues(alpha: isDark ? 0.20 : 0.42),
       );
     }
 
-    // 4. Brushed metallic top cap with radial lathe sheen
+    // 5. Brushed anodized conical metal cap with concentric lathe shine
     final capRect = Rect.fromCircle(center: center, radius: capR);
     canvas.drawCircle(
       center,
@@ -426,18 +603,18 @@ class _MechanicalKnobPainter extends CustomPainter {
         ..shader = SweepGradient(
           colors: isDark
               ? const [
-                  Color(0xFF28303F),
-                  Color(0xFF424E63),
-                  Color(0xFF1E2531),
-                  Color(0xFF384357),
-                  Color(0xFF28303F),
+                  Color(0xFF283142),
+                  Color(0xFF4B5972),
+                  Color(0xFF1D2432),
+                  Color(0xFF404D65),
+                  Color(0xFF283142),
                 ]
               : const [
-                  Color(0xFFD5DEE9),
-                  Color(0xFFF7FAFD),
-                  Color(0xFFBAC5D6),
-                  Color(0xFFEDF2F8),
-                  Color(0xFFD5DEE9),
+                  Color(0xFFDCE4EF),
+                  Color(0xFFFFFFFF),
+                  Color(0xFFBFCAD9),
+                  Color(0xFFF3F6FB),
+                  Color(0xFFDCE4EF),
                 ],
         ).createShader(capRect),
     );
@@ -446,43 +623,54 @@ class _MechanicalKnobPainter extends CustomPainter {
       capR,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..color = Colors.white.withValues(alpha: isDark ? 0.22 : 0.65),
+        ..strokeWidth = 1.2
+        ..color = isDragging
+            ? activeColor.withValues(alpha: 0.85)
+            : Colors.white.withValues(alpha: isDark ? 0.28 : 0.78),
+    );
+    // Subtle inner lathe ring & glowing center core accent
+    canvas.drawCircle(
+      center,
+      capR * 0.36,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..color = (enabled ? activeColor : Colors.grey).withValues(alpha: 0.25),
     );
 
-    // 5. Recessed engraved indicator pointer + LED dot
+    // 6. Luminous laser pointer line & glowing gem tip
     final pointerAngle = (startDeg + normalized * sweepDeg) * math.pi / 180.0;
     final innerDot = Offset(
-      center.dx + math.cos(pointerAngle) * (capR * 0.28),
-      center.dy + math.sin(pointerAngle) * (capR * 0.28),
+      center.dx + math.cos(pointerAngle) * (capR * 0.24),
+      center.dy + math.sin(pointerAngle) * (capR * 0.24),
     );
     final tipDot = Offset(
-      center.dx + math.cos(pointerAngle) * (capR * 0.84),
-      center.dy + math.sin(pointerAngle) * (capR * 0.84),
+      center.dx + math.cos(pointerAngle) * (capR * 0.85),
+      center.dy + math.sin(pointerAngle) * (capR * 0.85),
     );
     canvas.drawLine(
       innerDot,
       tipDot,
       Paint()
-        ..strokeWidth = 2.6
+        ..strokeWidth = 3.0
         ..strokeCap = StrokeCap.round
-        ..color = Colors.black.withValues(alpha: 0.65),
+        ..color = Colors.black.withValues(alpha: 0.7),
     );
     canvas.drawLine(
       innerDot,
       tipDot,
       Paint()
-        ..strokeWidth = 1.6
+        ..strokeWidth = 1.9
         ..strokeCap = StrokeCap.round
         ..color = enabled ? activeColor : const Color(0xFF8390A3),
     );
     if (enabled) {
       canvas.drawCircle(
         tipDot,
-        3.2,
-        Paint()..color = activeColor.withValues(alpha: 0.35),
+        3.6,
+        Paint()..color = activeColor.withValues(alpha: 0.42),
       );
-      canvas.drawCircle(tipDot, 1.8, Paint()..color = activeColor);
+      canvas.drawCircle(tipDot, 2.0, Paint()..color = Colors.white);
     }
   }
 
@@ -492,13 +680,14 @@ class _MechanicalKnobPainter extends CustomPainter {
         oldDelegate.activeColor != activeColor ||
         oldDelegate.isDark != isDark ||
         oldDelegate.bipolar != bipolar ||
-        oldDelegate.enabled != enabled;
+        oldDelegate.enabled != enabled ||
+        oldDelegate.isDragging != isDragging;
   }
 }
 
-/// Pro-console vertical linear fader strip with recessed track groove, dB ruler ticks,
-/// 8-segment LED VU ladder, 3D ridged metallic fader cap, and double-tap 0 dB reset.
-class MechanicalChannelFader extends StatelessWidget {
+/// Pro-console vertical linear fader strip with immediate eager vertical pan
+/// (never stolen by BottomSheet / ListView), 9-segment VU ladder, and 3D aluminum cap.
+class MechanicalChannelFader extends StatefulWidget {
   final String freqLabel;
   final double gainDb; // -12.0 to +12.0
   final bool enabled;
@@ -516,9 +705,16 @@ class MechanicalChannelFader extends StatelessWidget {
     this.faderHeight = 148,
   });
 
-  double _offsetToGain(double localY, double height) {
+  @override
+  State<MechanicalChannelFader> createState() => _MechanicalChannelFaderState();
+}
+
+class _MechanicalChannelFaderState extends State<MechanicalChannelFader> {
+  bool _isDragging = false;
+
+  double _offsetToGain(double localY) {
     const inset = 14.0;
-    final usable = (height - inset * 2).clamp(20.0, 400.0);
+    final usable = (widget.faderHeight - inset * 2).clamp(20.0, 400.0);
     final norm = (1.0 - ((localY - inset) / usable)).clamp(0.0, 1.0);
     return ((norm * 24.0) - 12.0).clamp(-12.0, 12.0);
   }
@@ -527,19 +723,19 @@ class MechanicalChannelFader extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final visorBg = isDark
-        ? const Color(0xFF070A0F)
-        : const Color(0xFF17202E);
-    final formattedGain = gainDb >= 0
-        ? '+${gainDb.toStringAsFixed(1)}'
-        : gainDb.toStringAsFixed(1);
-    final isHot = enabled && gainDb.abs() >= 0.3;
+        ? const Color(0xFF06090F)
+        : const Color(0xFF151E2C);
+    final formattedGain = widget.gainDb >= 0
+        ? '+${widget.gainDb.toStringAsFixed(1)}'
+        : widget.gainDb.toStringAsFixed(1);
+    final isHot = widget.enabled && widget.gainDb.abs() >= 0.3;
 
     return Listener(
       onPointerSignal: (event) {
-        if (!enabled) return;
+        if (!widget.enabled) return;
         if (event is PointerScrollEvent) {
           final delta = event.scrollDelta.dy > 0 ? -0.5 : 0.5;
-          onChanged((gainDb + delta).clamp(-12.0, 12.0));
+          widget.onChanged((widget.gainDb + delta).clamp(-12.0, 12.0));
         }
       },
       child: Container(
@@ -550,19 +746,20 @@ class MechanicalChannelFader extends StatelessWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: isDark
-                ? [const Color(0xFF131822), const Color(0xFF0B0E14)]
-                : [const Color(0xFFDDE4F0), const Color(0xFFCCD5E4)],
+                ? [const Color(0xFF151B27), const Color(0xFF090C12)]
+                : [const Color(0xFFE3EAF4), const Color(0xFFCFD8E6)],
           ),
           border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.08)
-                : Colors.black.withValues(alpha: 0.14),
+            color: _isDragging
+                ? widget.activeColor.withValues(alpha: 0.65)
+                : (isDark
+                      ? Colors.white.withValues(alpha: 0.09)
+                      : Colors.black.withValues(alpha: 0.14)),
           ),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Digital dB visor
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 2.5),
@@ -571,9 +768,9 @@ class MechanicalChannelFader extends StatelessWidget {
                 borderRadius: BorderRadius.circular(4),
                 border: Border.all(
                   color: isHot
-                      ? activeColor.withValues(alpha: 0.45)
+                      ? widget.activeColor.withValues(alpha: 0.52)
                       : Colors.white.withValues(alpha: 0.1),
-                  width: 0.8,
+                  width: 0.85,
                 ),
               ),
               child: Text(
@@ -583,53 +780,84 @@ class MechanicalChannelFader extends StatelessWidget {
                   fontFamily: 'monospace',
                   fontSize: 9.5,
                   fontWeight: FontWeight.w800,
-                  color: !enabled
+                  color: !widget.enabled
                       ? const Color(0xFF6B7487)
-                      : (isHot ? activeColor : const Color(0xFFB7C3D6)),
+                      : (isHot ? widget.activeColor : const Color(0xFFB7C3D6)),
                 ),
               ),
             ),
             const SizedBox(height: 6),
-            // Slotted vertical track + fader cap + LED meter
             SizedBox(
-              height: faderHeight,
+              height: widget.faderHeight,
               width: 44,
-              child: GestureDetector(
+              child: RawGestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTapDown: (d) {
-                  if (enabled) onChanged(_offsetToGain(d.localPosition.dy, faderHeight));
-                },
-                onVerticalDragStart: (d) {
-                  if (enabled) onChanged(_offsetToGain(d.localPosition.dy, faderHeight));
-                },
-                onVerticalDragUpdate: (d) {
-                  if (enabled) onChanged(_offsetToGain(d.localPosition.dy, faderHeight));
-                },
-                onDoubleTap: () {
-                  if (enabled) onChanged(0.0);
+                gestures: <Type, GestureRecognizerFactory>{
+                  _ImmediateControlPanRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        _ImmediateControlPanRecognizer
+                      >(
+                        () => _ImmediateControlPanRecognizer(debugOwner: this),
+                        (instance) {
+                          instance
+                            ..dragStartBehavior = DragStartBehavior.down
+                            ..onDown = (d) {
+                              if (!widget.enabled) return;
+                              setState(() => _isDragging = true);
+                              widget.onChanged(_offsetToGain(d.localPosition.dy));
+                            }
+                            ..onUpdate = (d) {
+                              if (!widget.enabled) return;
+                              widget.onChanged(_offsetToGain(d.localPosition.dy));
+                            }
+                            ..onEnd = (_) {
+                              if (_isDragging && mounted) {
+                                setState(() => _isDragging = false);
+                              }
+                            }
+                            ..onCancel = () {
+                              if (_isDragging && mounted) {
+                                setState(() => _isDragging = false);
+                              }
+                            };
+                        },
+                      ),
+                  DoubleTapGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                        DoubleTapGestureRecognizer
+                      >(
+                        () => DoubleTapGestureRecognizer(debugOwner: this),
+                        (instance) {
+                          instance.onDoubleTap = () {
+                            if (!widget.enabled) return;
+                            if (!kIsWeb) HapticFeedback.lightImpact();
+                            widget.onChanged(0.0);
+                          };
+                        },
+                      ),
                 },
                 child: CustomPaint(
                   painter: _FaderPainter(
-                    gainDb: gainDb,
-                    activeColor: activeColor,
-                    enabled: enabled,
+                    gainDb: widget.gainDb,
+                    activeColor: widget.activeColor,
+                    enabled: widget.enabled,
                     isDark: isDark,
+                    isDragging: _isDragging,
                   ),
                 ),
               ),
             ),
             const SizedBox(height: 6),
-            // Engraved frequency plate
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               decoration: BoxDecoration(
                 color: isDark
-                    ? Colors.white.withValues(alpha: 0.05)
+                    ? Colors.white.withValues(alpha: 0.06)
                     : Colors.black.withValues(alpha: 0.07),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
-                freqLabel,
+                widget.freqLabel,
                 style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 9.5,
@@ -652,18 +880,20 @@ class _FaderPainter extends CustomPainter {
   final Color activeColor;
   final bool enabled;
   final bool isDark;
+  final bool isDragging;
 
   _FaderPainter({
     required this.gainDb,
     required this.activeColor,
     required this.enabled,
     required this.isDark,
+    required this.isDragging,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     const inset = 14.0;
-    final trackCenterX = size.width * 0.44;
+    final trackCenterX = size.width * 0.43;
     final topY = inset;
     final botY = size.height - inset;
     final usableH = botY - topY;
@@ -671,17 +901,17 @@ class _FaderPainter extends CustomPainter {
     final norm = ((gainDb + 12.0) / 24.0).clamp(0.0, 1.0);
     final knobY = botY - norm * usableH;
 
-    // 1. Etched dB calibration ruler ticks on left & right of slot
+    // 1. Etched dB calibration ruler ticks
     for (int step = 0; step <= 8; step++) {
       final y = topY + (usableH * step / 8.0);
       final isCenter = step == 4;
       final isMajor = step % 2 == 0;
       final len = isCenter ? 7.0 : (isMajor ? 5.0 : 3.0);
       final tickColor = isCenter
-          ? (enabled ? Colors.amberAccent : const Color(0xFF7B8599))
+          ? (enabled ? const Color(0xFFFBBF24) : const Color(0xFF7B8599))
           : (isDark ? const Color(0xFF3E4A5F) : const Color(0xFF7B889D));
       final p = Paint()
-        ..strokeWidth = isCenter ? 1.4 : 0.9
+        ..strokeWidth = isCenter ? 1.5 : 0.9
         ..color = tickColor;
       canvas.drawLine(
         Offset(trackCenterX - 5 - len, y),
@@ -699,10 +929,10 @@ class _FaderPainter extends CustomPainter {
     final slotRect = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: Offset(trackCenterX, size.height / 2),
-        width: 5.0,
+        width: 5.5,
         height: usableH + 8,
       ),
-      const Radius.circular(2.5),
+      const Radius.circular(2.75),
     );
     canvas.drawRRect(slotRect, Paint()..color = const Color(0xFF04060A));
     canvas.drawRRect(
@@ -710,31 +940,31 @@ class _FaderPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.8
-        ..color = Colors.white.withValues(alpha: isDark ? 0.12 : 0.4),
+        ..color = Colors.white.withValues(alpha: isDark ? 0.14 : 0.4),
     );
 
-    // 3. Glowing center fill from 0 dB detent to current fader position
+    // 3. Glowing neon centerline inside slot from 0 dB
     if (enabled && (knobY - zeroY).abs() > 1.5) {
       final fillRect = Rect.fromLTRB(
-        trackCenterX - 1.5,
+        trackCenterX - 1.7,
         math.min(zeroY, knobY),
-        trackCenterX + 1.5,
+        trackCenterX + 1.7,
         math.max(zeroY, knobY),
       );
       canvas.drawRect(fillRect, Paint()..color = activeColor);
     }
 
-    // 4. Right-side 8-segment LED VU ladder
-    final ledX = size.width - 7.5;
-    final activeLeds = enabled ? ((gainDb.abs() / 12.0) * 8).round().clamp(1, 8) : 0;
-    for (int i = 0; i < 8; i++) {
-      final ly = botY - (i / 7.0) * usableH;
+    // 4. Right-side 9-segment prismatic LED VU ladder
+    final ledX = size.width - 7.0;
+    final activeLeds = enabled ? ((gainDb.abs() / 12.0) * 9).round().clamp(1, 9) : 0;
+    for (int i = 0; i < 9; i++) {
+      final ly = botY - (i / 8.0) * usableH;
       final isLit = i < activeLeds;
-      final segColor = i >= 6
-          ? const Color(0xFFFF5F7E)
+      final segColor = i >= 7
+          ? const Color(0xFFFF4D8D)
           : (i >= 4 ? activeColor : const Color(0xFF34D399));
       final segRect = RRect.fromRectAndRadius(
-        Rect.fromCenter(center: Offset(ledX, ly), width: 5.5, height: 3.2),
+        Rect.fromCenter(center: Offset(ledX, ly), width: 5.5, height: 3.0),
         const Radius.circular(1),
       );
       canvas.drawRRect(
@@ -753,11 +983,11 @@ class _FaderPainter extends CustomPainter {
         width: 24,
         height: 18,
       ),
-      const Radius.circular(3.5),
+      const Radius.circular(3.8),
     );
     canvas.drawRRect(
       capRect.shift(const Offset(0, 2)),
-      Paint()..color = Colors.black.withValues(alpha: 0.6),
+      Paint()..color = Colors.black.withValues(alpha: 0.65),
     );
     canvas.drawRRect(
       capRect,
@@ -767,10 +997,10 @@ class _FaderPainter extends CustomPainter {
           end: Alignment.bottomCenter,
           colors: isDark
               ? const [
-                  Color(0xFF6B778E),
+                  Color(0xFF727E96),
                   Color(0xFF2D3545),
                   Color(0xFF1D232F),
-                  Color(0xFF4C576D),
+                  Color(0xFF535F77),
                 ]
               : const [
                   Color(0xFFFFFFFF),
@@ -784,11 +1014,12 @@ class _FaderPainter extends CustomPainter {
       capRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9
-        ..color = Colors.white.withValues(alpha: isDark ? 0.35 : 0.8),
+        ..strokeWidth = isDragging ? 1.3 : 0.9
+        ..color = isDragging
+            ? activeColor
+            : Colors.white.withValues(alpha: isDark ? 0.38 : 0.8),
     );
 
-    // Tactile grip grooves + glowing center index stripe
     for (final dy in const [-4.5, 4.5]) {
       canvas.drawLine(
         Offset(trackCenterX - 7, knobY + dy),
@@ -802,7 +1033,7 @@ class _FaderPainter extends CustomPainter {
       Offset(trackCenterX - 8.5, knobY),
       Offset(trackCenterX + 8.5, knobY),
       Paint()
-        ..strokeWidth = 2.0
+        ..strokeWidth = 2.2
         ..strokeCap = StrokeCap.round
         ..color = enabled ? activeColor : const Color(0xFF7B8599),
     );
@@ -813,7 +1044,8 @@ class _FaderPainter extends CustomPainter {
     return oldDelegate.gainDb != gainDb ||
         oldDelegate.activeColor != activeColor ||
         oldDelegate.enabled != enabled ||
-        oldDelegate.isDark != isDark;
+        oldDelegate.isDark != isDark ||
+        oldDelegate.isDragging != isDragging;
   }
 }
 
@@ -851,7 +1083,7 @@ class MechanicalHardwareSwitch extends StatelessWidget {
               end: Alignment.bottomCenter,
               colors: isOn
                   ? [
-                      activeColor.withValues(alpha: isDark ? 0.28 : 0.22),
+                      activeColor.withValues(alpha: isDark ? 0.30 : 0.22),
                       activeColor.withValues(alpha: isDark ? 0.14 : 0.10),
                     ]
                   : (isDark
@@ -869,9 +1101,9 @@ class MechanicalHardwareSwitch extends StatelessWidget {
             boxShadow: [
               BoxShadow(
                 color: isOn
-                    ? activeColor.withValues(alpha: 0.25)
+                    ? activeColor.withValues(alpha: 0.28)
                     : Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
-                blurRadius: isOn ? 10 : 5,
+                blurRadius: isOn ? 12 : 5,
                 offset: const Offset(0, 2),
               ),
             ],
@@ -879,7 +1111,6 @@ class MechanicalHardwareSwitch extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Illuminated circular hardware LED bezel
               Container(
                 width: 8,
                 height: 8,
@@ -893,8 +1124,8 @@ class MechanicalHardwareSwitch extends StatelessWidget {
                   boxShadow: isOn
                       ? [
                           BoxShadow(
-                            color: activeColor.withValues(alpha: 0.85),
-                            blurRadius: 6,
+                            color: activeColor.withValues(alpha: 0.9),
+                            blurRadius: 7,
                           ),
                         ]
                       : null,
@@ -964,7 +1195,7 @@ class MechanicalPresetStrip extends StatelessWidget {
               end: Alignment.bottomCenter,
               colors: selected
                   ? [
-                      activeColor.withValues(alpha: isDark ? 0.32 : 0.24),
+                      activeColor.withValues(alpha: isDark ? 0.34 : 0.24),
                       activeColor.withValues(alpha: isDark ? 0.14 : 0.10),
                     ]
                   : (isDark
@@ -993,6 +1224,14 @@ class MechanicalPresetStrip extends StatelessWidget {
                       : (isDark
                             ? const Color(0xFF2D3648)
                             : const Color(0xFF9AA7BC)),
+                  boxShadow: selected
+                      ? [
+                          BoxShadow(
+                            color: activeColor.withValues(alpha: 0.75),
+                            blurRadius: 6,
+                          ),
+                        ]
+                      : null,
                 ),
               ),
               const SizedBox(width: 7),
@@ -1184,7 +1423,7 @@ class _HardwareCurvePainter extends CustomPainter {
     if (isPlaying && isEnabled) {
       const barCount = 30;
       final bw = w / barCount;
-      final barPaint = Paint()..color = activeColor.withValues(alpha: 0.10);
+      final barPaint = Paint()..color = activeColor.withValues(alpha: 0.12);
       for (int i = 0; i < barCount; i++) {
         final wave = math.sin((i / barCount * 4 * math.pi) + (animPhase * 2 * math.pi)).abs();
         final bh = (h * 0.56) * wave;
@@ -1227,7 +1466,7 @@ class _HardwareCurvePainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            glowColor.withValues(alpha: isEnabled ? 0.30 : 0.06),
+            glowColor.withValues(alpha: isEnabled ? 0.34 : 0.06),
             Colors.transparent,
           ],
         ).createShader(Rect.fromLTWH(0, 0, w, h)),
@@ -1237,14 +1476,14 @@ class _HardwareCurvePainter extends CustomPainter {
       path,
       Paint()
         ..color = glowColor
-        ..strokeWidth = 2.4
+        ..strokeWidth = 2.6
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round,
     );
 
     for (final p in points) {
       if (isEnabled) {
-        canvas.drawCircle(p, 5.5, Paint()..color = glowColor.withValues(alpha: 0.25));
+        canvas.drawCircle(p, 5.5, Paint()..color = glowColor.withValues(alpha: 0.28));
       }
       canvas.drawCircle(p, 2.5, Paint()..color = glowColor);
     }

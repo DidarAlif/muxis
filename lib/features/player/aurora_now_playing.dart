@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -130,11 +132,45 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
 
   @override
   Widget build(BuildContext context) {
-    final playback = ref.watch(playbackServiceProvider);
+    final meta = ref.watch(
+      playbackServiceProvider.select(
+        (s) => (
+          track: s.currentTrack,
+          isPlaying: s.isPlaying,
+          isLoading: s.isLoading,
+          isShuffle: s.isShuffle,
+          repeatMode: s.repeatMode,
+          volume: s.volume,
+          isMuted: s.isMuted,
+          queueCount: s.queue.length,
+          currentIndex: s.currentIndex,
+        ),
+      ),
+    );
     final eq = ref.watch(equalizerProvider);
     final audioService = ref.read(playbackServiceProvider.notifier);
-    final track = playback.currentTrack;
+    final track = meta.track;
+    final playback = PlaybackState(
+      currentTrack: track,
+      isPlaying: meta.isPlaying,
+      isLoading: meta.isLoading,
+      isShuffle: meta.isShuffle,
+      repeatMode: meta.repeatMode,
+      volume: meta.volume,
+      isMuted: meta.isMuted,
+      currentIndex: meta.currentIndex,
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isMobilePerf =
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+
+    if (meta.isPlaying && !_ambientCtrl.isAnimating) {
+      _ambientCtrl.repeat(reverse: true);
+    } else if (!meta.isPlaying && _ambientCtrl.isAnimating) {
+      _ambientCtrl.stop();
+    }
 
     ref.listen<String?>(
       playbackServiceProvider.select((s) => s.currentTrack?.id),
@@ -192,24 +228,33 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                   : MuxisGradients.lightAmbientBackground(),
             ),
           ),
-          // Blurred album-art atmospheric color wash (smoothly crossfaded)
+          // Blurred album-art atmospheric color wash (downsampled & RepaintBoundary isolated for smooth mobile FPS)
           if (track?.artworkUrl != null && track!.artworkUrl!.isNotEmpty)
             Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 550),
-                  child: SizedBox.expand(
-                    key: ValueKey(track.artworkUrl),
-                    child: Opacity(
-                      opacity: isDark ? 0.30 : 0.18,
-                      child: ImageFiltered(
-                        imageFilter: ImageFilter.blur(sigmaX: 72, sigmaY: 72),
-                        child: Image.network(
-                          track.artworkUrl!,
-                          fit: BoxFit.cover,
-                          width: double.infinity,
-                          height: double.infinity,
-                          errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+              child: RepaintBoundary(
+                child: IgnorePointer(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 550),
+                    child: SizedBox.expand(
+                      key: ValueKey(track.artworkUrl),
+                      child: Opacity(
+                        opacity: isDark ? 0.30 : 0.18,
+                        child: ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: isMobilePerf ? 20 : 60,
+                            sigmaY: isMobilePerf ? 20 : 60,
+                          ),
+                          child: Image.network(
+                            track.artworkUrl!,
+                            cacheWidth: isMobilePerf ? 96 : 240,
+                            cacheHeight: isMobilePerf ? 96 : 240,
+                            gaplessPlayback: true,
+                            fit: BoxFit.cover,
+                            width: double.infinity,
+                            height: double.infinity,
+                            errorBuilder: (_, __, ___) =>
+                                const SizedBox.shrink(),
+                          ),
                         ),
                       ),
                     ),
@@ -241,21 +286,23 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
           ),
           // Animated breathing ambient aurora light orbs matching active platform/track
           Positioned.fill(
-            child: AnimatedBuilder(
-              animation: _ambientCtrl,
-              builder: (_, __) {
-                final pulse = _ambientCtrl.value;
-                return CustomPaint(
-                  painter: _AuroraStageBackdropPainter(
-                    phase: pulse * math.pi,
-                    primary: stageAccent,
-                    secondary: stageSecondary,
-                    violet: stageViolet,
-                    isDark: isDark,
-                    isPlaying: playback.isPlaying,
-                  ),
-                );
-              },
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _ambientCtrl,
+                builder: (_, __) {
+                  final pulse = _ambientCtrl.value;
+                  return CustomPaint(
+                    painter: _AuroraStageBackdropPainter(
+                      phase: pulse * math.pi,
+                      primary: stageAccent,
+                      secondary: stageSecondary,
+                      violet: stageViolet,
+                      isDark: isDark,
+                      isPlaying: playback.isPlaying,
+                    ),
+                  );
+                },
+              ),
             ),
           ),
 
@@ -336,6 +383,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                         isTightHeight: isTightHeight,
                         maxWidth: constraints.maxWidth,
                         isDark: isDark,
+                        isMobilePerf: isMobilePerf,
                         accent: accent,
                         stageAccent: stageAccent,
                         stageSecondary: stageSecondary,
@@ -344,6 +392,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                         textMuted: textMuted,
                         track: track,
                         playback: playback,
+                        queueCount: meta.queueCount,
                         effectiveVolume: effectiveVolume,
                         isRadio: isRadio,
                         audioService: audioService,
@@ -364,6 +413,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     required bool isTightHeight,
     required double maxWidth,
     required bool isDark,
+    required bool isMobilePerf,
     required Color accent,
     required Color stageAccent,
     required Color stageSecondary,
@@ -372,6 +422,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     required Color textMuted,
     required Track? track,
     required PlaybackState playback,
+    required int queueCount,
     required double effectiveVolume,
     required bool isRadio,
     required AudioPlaybackService audioService,
@@ -583,31 +634,124 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(26.8),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-            child: Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: isPhone ? 14 : (isCompactWidth ? 18 : 26),
-                vertical: isTightHeight ? 12 : 16,
-              ),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: isDark
-                      ? [
-                          MuxisColors.elevatedSurface.withValues(alpha: 0.42),
-                          MuxisColors.obsidian.withValues(alpha: 0.54),
-                        ]
-                      : [
-                          Colors.white.withValues(alpha: 0.76),
-                          MuxisColors.secondarySurface.withValues(alpha: 0.68),
-                        ],
+          child: isMobilePerf
+              ? Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isPhone ? 14 : (isCompactWidth ? 18 : 26),
+                    vertical: isTightHeight ? 12 : 16,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: isDark
+                          ? [
+                              MuxisColors.elevatedSurface.withValues(alpha: 0.88),
+                              MuxisColors.obsidian.withValues(alpha: 0.94),
+                            ]
+                          : [
+                              Colors.white.withValues(alpha: 0.92),
+                              MuxisColors.secondarySurface.withValues(alpha: 0.88),
+                            ],
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: _buildControlDockChildren(
+                      isCompactWidth: isCompactWidth,
+                      isTightHeight: isTightHeight,
+                      isPhone: isPhone,
+                      isDark: isDark,
+                      stageAccent: stageAccent,
+                      stageSecondary: stageSecondary,
+                      textPrimary: textPrimary,
+                      textSecondary: textSecondary,
+                      textMuted: textMuted,
+                      track: track,
+                      playback: playback,
+                      queueCount: queueCount,
+                      effectiveVolume: effectiveVolume,
+                      isRadio: isRadio,
+                      showInlineVolume: showInlineVolume,
+                      transportCluster: transportCluster,
+                      volumeControls: volumeControls,
+                      audioService: audioService,
+                    ),
+                  ),
+                )
+              : BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isPhone ? 14 : (isCompactWidth ? 18 : 26),
+                      vertical: isTightHeight ? 12 : 16,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: isDark
+                            ? [
+                                MuxisColors.elevatedSurface.withValues(alpha: 0.42),
+                                MuxisColors.obsidian.withValues(alpha: 0.54),
+                              ]
+                            : [
+                                Colors.white.withValues(alpha: 0.76),
+                                MuxisColors.secondarySurface.withValues(alpha: 0.68),
+                              ],
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: _buildControlDockChildren(
+                        isCompactWidth: isCompactWidth,
+                        isTightHeight: isTightHeight,
+                        isPhone: isPhone,
+                        isDark: isDark,
+                        stageAccent: stageAccent,
+                        stageSecondary: stageSecondary,
+                        textPrimary: textPrimary,
+                        textSecondary: textSecondary,
+                        textMuted: textMuted,
+                        track: track,
+                        playback: playback,
+                        queueCount: queueCount,
+                        effectiveVolume: effectiveVolume,
+                        isRadio: isRadio,
+                        showInlineVolume: showInlineVolume,
+                        transportCluster: transportCluster,
+                        volumeControls: volumeControls,
+                        audioService: audioService,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _buildControlDockChildren({
+    required bool isCompactWidth,
+    required bool isTightHeight,
+    required bool isPhone,
+    required bool isDark,
+    required Color stageAccent,
+    required Color stageSecondary,
+    required Color textPrimary,
+    required Color textSecondary,
+    required Color textMuted,
+    required Track? track,
+    required PlaybackState playback,
+    required int queueCount,
+    required double effectiveVolume,
+    required bool isRadio,
+    required bool showInlineVolume,
+    required Widget transportCluster,
+    required Widget volumeControls,
+    required AudioPlaybackService audioService,
+  }) {
+    return [
                   // Title, Artist, Source Pill & Favorite
                   Row(
                     children: [
@@ -714,41 +858,59 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                   ),
                   SizedBox(height: isTightHeight ? 8 : 12),
 
-                  // Braided Waving-Rope Progress Scrubber
-                  MuxisWaveProgressBar(
-                    value: isRadio ? 1.0 : playback.progressFraction,
-                    bufferedValue: playback.bufferedFraction,
-                    isPlaying: playback.isPlaying,
-                    accentColor: stageAccent,
-                    secondaryColor: stageSecondary,
-                    onChanged: (frac) {
-                      if (isRadio) return;
-                      final targetMs =
-                          (frac * playback.duration.inMilliseconds).toInt();
-                      audioService.seek(Duration(milliseconds: targetMs));
-                    },
-                  ),
-                  const SizedBox(height: 2),
-
-                  // Timestamps
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        isRadio
-                            ? 'LIVE'
-                            : _formatDuration(playback.position),
-                        style: MuxisTypography.timecode(isDark: isDark).copyWith(
-                          color: isRadio ? stageAccent : null,
+                  // Braided Waving-Rope Progress Scrubber (isolated Consumer so position updates don't rebuild full stage)
+                  Consumer(
+                    builder: (context, innerRef, _) {
+                      final prog = innerRef.watch(
+                        playbackServiceProvider.select(
+                          (s) => (
+                            frac: s.progressFraction,
+                            buf: s.bufferedFraction,
+                            pos: s.position,
+                            dur: s.duration,
+                          ),
                         ),
-                      ),
-                      Text(
-                        isRadio
-                            ? 'RADIO STREAM'
-                            : _formatDuration(playback.duration),
-                        style: MuxisTypography.timecode(isDark: isDark),
-                      ),
-                    ],
+                      );
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          MuxisWaveProgressBar(
+                            value: isRadio ? 1.0 : prog.frac,
+                            bufferedValue: prog.buf,
+                            isPlaying: playback.isPlaying,
+                            accentColor: stageAccent,
+                            secondaryColor: stageSecondary,
+                            onChanged: (frac) {
+                              if (isRadio) return;
+                              final targetMs =
+                                  (frac * prog.dur.inMilliseconds).toInt();
+                              audioService.seek(
+                                Duration(milliseconds: targetMs),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 2),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                isRadio ? 'LIVE' : _formatDuration(prog.pos),
+                                style: MuxisTypography.timecode(isDark: isDark)
+                                    .copyWith(
+                                      color: isRadio ? stageAccent : null,
+                                    ),
+                              ),
+                              Text(
+                                isRadio
+                                    ? 'RADIO STREAM'
+                                    : _formatDuration(prog.dur),
+                                style: MuxisTypography.timecode(isDark: isDark),
+                              ),
+                            ],
+                          ),
+                        ],
+                      );
+                    },
                   ),
                   SizedBox(height: isTightHeight ? 6 : 8),
 
@@ -776,8 +938,8 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                                 ),
                               ),
                               child: Text(
-                                playback.queue.isNotEmpty
-                                    ? 'QUEUE ${(playback.currentIndex + 1).clamp(1, playback.queue.length)}/${playback.queue.length}'
+                                queueCount > 0
+                                    ? 'QUEUE ${(playback.currentIndex + 1).clamp(1, queueCount)}/$queueCount'
                                     : 'READY',
                                 style: TextStyle(
                                   fontFamily: 'JetBrains Mono',
@@ -871,13 +1033,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
                       ],
                     ),
                   ],
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+                ];
   }
 
   void _openMobileQueueSheet(BuildContext context, bool isDark) {
@@ -1123,10 +1279,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     required AudioPlaybackService audioService,
   }) {
     if (showLyricsPane) {
-      final vizH = (maxStageH * 0.13).clamp(32.0, 48.0);
-      final maxArtByH = maxStageH - vizH - 28.0;
-      final maxArtByW = maxStageW * 0.36;
-      final artSize = math.min(maxArtByH, maxArtByW).clamp(150.0, 304.0);
+      final orbitalSize = math.min(maxStageH - 8.0, maxStageW * 0.42).clamp(210.0, 360.0);
 
       return Row(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1135,31 +1288,15 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
           Flexible(
             flex: 5,
             child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildArtworkCard(
-                    track,
-                    size: artSize,
-                    isDark: isDark,
-                    accent: accent,
-                    secondary: secondary,
-                    isPlaying: playback.isPlaying,
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: artSize,
-                    child: AudioVisualizer(
-                      isPlaying: playback.isPlaying,
-                      barCount: 44,
-                      height: vizH,
-                      color: accent,
-                      bandGains: bandGains,
-                      volume: effectiveVolume,
-                      position: playback.position,
-                    ),
-                  ),
-                ],
+              child: _buildOrbitalArtworkStage(
+                track,
+                diameter: orbitalSize,
+                isDark: isDark,
+                accent: accent,
+                secondary: secondary,
+                isPlaying: playback.isPlaying,
+                bandGains: bandGains,
+                effectiveVolume: effectiveVolume,
               ),
             ),
           ),
@@ -1167,7 +1304,6 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
           Flexible(
             flex: 6,
             child: _buildLyricsStageCard(
-              currentPosition: playback.position,
               isDark: isDark,
               accent: accent,
               maxH: maxStageH,
@@ -1178,39 +1314,27 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
       );
     }
 
-    final maxArtByH = maxStageH - 20.0;
-    final artSize = math.min(maxArtByH, maxStageW * 0.34).clamp(160.0, 304.0);
-    final spectrumH = (maxStageH * 0.54).clamp(120.0, 224.0);
+    final orbitalSize = math.min(maxStageH - 42.0, maxStageW * 0.56).clamp(230.0, 410.0);
 
-    return Row(
+    return Column(
       mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Flexible(
-          flex: 4,
-          child: Center(
-            child: _buildArtworkCard(
-              track,
-              size: artSize,
-              isDark: isDark,
-              accent: accent,
-              secondary: secondary,
-              isPlaying: playback.isPlaying,
-            ),
-          ),
+        _buildOrbitalArtworkStage(
+          track,
+          diameter: orbitalSize,
+          isDark: isDark,
+          accent: accent,
+          secondary: secondary,
+          isPlaying: playback.isPlaying,
+          bandGains: bandGains,
+          effectiveVolume: effectiveVolume,
         ),
-        const SizedBox(width: 28),
-        Flexible(
-          flex: 6,
-          child: _buildStudioSpectrumCard(
-            playback: playback,
-            isDark: isDark,
-            accent: accent,
-            bandGains: bandGains,
-            effectiveVolume: effectiveVolume,
-            eq: eq,
-            height: spectrumH,
-          ),
+        const SizedBox(height: 10),
+        _buildSpectrumStatusPill(
+          isPlaying: playback.isPlaying,
+          eq: eq,
+          isDark: isDark,
+          accent: accent,
         ),
       ],
     );
@@ -1231,24 +1355,26 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     required AudioPlaybackService audioService,
   }) {
     if (showLyricsPane) {
-      final artSize = math.min(maxStageH * 0.27, maxStageW * 0.44).clamp(84.0, 152.0);
+      final orbitalSize = math.min(maxStageH * 0.34, maxStageW * 0.56).clamp(116.0, 200.0);
       return Column(
         children: [
-          _buildArtworkCard(
+          _buildOrbitalArtworkStage(
             track,
-            size: artSize,
+            diameter: orbitalSize,
             isDark: isDark,
             accent: accent,
             secondary: secondary,
             isPlaying: playback.isPlaying,
+            bandGains: bandGains,
+            effectiveVolume: effectiveVolume,
+            barCount: 44,
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Expanded(
             child: _buildLyricsStageCard(
-              currentPosition: playback.position,
               isDark: isDark,
               accent: accent,
-              maxH: math.max(0.0, maxStageH - artSize - 10),
+              maxH: math.max(0.0, maxStageH - orbitalSize - 8),
               audioService: audioService,
               enforceMinHeight: false,
             ),
@@ -1257,115 +1383,136 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
       );
     }
 
-    final artSize = math.min(maxStageH * 0.46, maxStageW * 0.62).clamp(112.0, 224.0);
-    final vizH = (maxStageH * 0.26).clamp(56.0, 122.0);
+    final orbitalSize = math.min(maxStageH - 42.0, maxStageW * 0.88).clamp(200.0, 340.0);
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        _buildArtworkCard(
+        _buildOrbitalArtworkStage(
           track,
-          size: artSize,
+          diameter: orbitalSize,
           isDark: isDark,
           accent: accent,
           secondary: secondary,
           isPlaying: playback.isPlaying,
+          bandGains: bandGains,
+          effectiveVolume: effectiveVolume,
         ),
-        const SizedBox(height: 12),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            color: isDark
-                ? MuxisColors.elevatedSurface.withValues(alpha: 0.40)
-                : Colors.white.withValues(alpha: 0.68),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: isDark ? 0.12 : 0.85),
-            ),
-          ),
-          child: AudioVisualizer(
-            isPlaying: playback.isPlaying,
-            expandedStudio: true,
-            barCount: 40,
-            height: vizH,
-            color: accent,
-            bandGains: bandGains,
-            volume: effectiveVolume,
-            position: playback.position,
-            showMirror: true,
-          ),
+        const SizedBox(height: 10),
+        _buildSpectrumStatusPill(
+          isPlaying: playback.isPlaying,
+          eq: eq,
+          isDark: isDark,
+          accent: accent,
         ),
       ],
     );
   }
 
-  Widget _buildArtworkCard(
+  Widget _buildOrbitalArtworkStage(
     Track? track, {
-    required double size,
+    required double diameter,
     required bool isDark,
     required Color accent,
     required Color secondary,
     required bool isPlaying,
+    required List<double>? bandGains,
+    required double effectiveVolume,
+    int barCount = 56,
+  }) {
+    final fallbackIcon = Container(
+      decoration: BoxDecoration(gradient: MuxisGradients.auroraSpectrum),
+      child: Center(
+        child: Image.asset(
+          'assets/brand/muxis_mark.png',
+          width: diameter * 0.28,
+          height: diameter * 0.28,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => Icon(
+            Icons.music_note_rounded,
+            size: diameter * 0.22,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+
+    final portal = track?.artworkUrl != null && track!.artworkUrl!.isNotEmpty
+        ? Image.network(
+            track.artworkUrl!,
+            cacheWidth: 512,
+            cacheHeight: 512,
+            gaplessPlayback: true,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => fallbackIcon,
+          )
+        : fallbackIcon;
+
+    return AudioVisualizer(
+      isPlaying: isPlaying,
+      barCount: barCount,
+      height: diameter,
+      color: accent,
+      bandGains: bandGains,
+      volume: effectiveVolume,
+      circularCenterChild: portal,
+    );
+  }
+
+  Widget _buildSpectrumStatusPill({
+    required bool isPlaying,
+    required EqualizerState eq,
+    required bool isDark,
+    required Color accent,
   }) {
     return Container(
-      width: size,
-      height: size,
-      padding: const EdgeInsets.all(2.2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            accent.withValues(alpha: isPlaying ? 0.78 : 0.45),
-            Colors.white.withValues(alpha: isDark ? 0.28 : 0.72),
-            secondary.withValues(alpha: 0.65),
-          ],
+        color: isDark
+            ? MuxisColors.elevatedSurface.withValues(alpha: 0.60)
+            : Colors.white.withValues(alpha: 0.78),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: accent.withValues(alpha: isPlaying ? 0.42 : 0.20),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: accent.withValues(alpha: isPlaying ? 0.38 : 0.20),
-            blurRadius: 36,
-            spreadRadius: 2,
-            offset: const Offset(0, 12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: isPlaying ? accent : Colors.grey,
+            ),
           ),
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.14),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
+          const SizedBox(width: 7),
+          Text(
+            isPlaying ? '360° LIVE SPECTRUM' : 'SPECTRUM STANDBY',
+            style: TextStyle(
+              fontFamily: 'JetBrains Mono',
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.9,
+              color: isDark ? MuxisColors.textSecondaryDark : MuxisColors.textSecondaryLight,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            eq.isEnabled ? '• ${eq.activePreset}' : '• Bypassed',
+            style: TextStyle(
+              fontFamily: 'JetBrains Mono',
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: accent,
+            ),
           ),
         ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(23.8),
-        child: track?.artworkUrl != null && track!.artworkUrl!.isNotEmpty
-            ? Image.network(
-                track.artworkUrl!,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Center(
-                  child: Icon(
-                    Icons.music_note_rounded,
-                    size: size * 0.34,
-                    color: Colors.white,
-                  ),
-                ),
-              )
-            : Container(
-                decoration: BoxDecoration(gradient: MuxisGradients.auroraSpectrum),
-                child: Center(
-                  child: Icon(
-                    Icons.music_note_rounded,
-                    size: size * 0.34,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
       ),
     );
   }
 
   Widget _buildLyricsStageCard({
-    required Duration currentPosition,
     required bool isDark,
     required Color accent,
     required double maxH,
@@ -1385,149 +1532,28 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
           color: isDark
-              ? MuxisColors.elevatedSurface.withValues(alpha: 0.28)
-              : Colors.white.withValues(alpha: 0.45),
+              ? MuxisColors.elevatedSurface.withValues(alpha: 0.34)
+              : Colors.white.withValues(alpha: 0.56),
           border: Border.all(
-            color: Colors.white.withValues(alpha: isDark ? 0.10 : 0.65),
+            color: Colors.white.withValues(alpha: isDark ? 0.12 : 0.65),
           ),
         ),
-        child: MuxisSyncedLyricsView(
-          lyrics: _lyrics,
-          currentPosition: currentPosition,
-          isDark: isDark,
-          accent: accent,
-          trackKey: _loadedTrackId,
-          activeFontSize: enforceMinHeight ? 21.0 : 18.0,
-          inactiveFontSize: enforceMinHeight ? 15.5 : 14.0,
-          onSeek: audioService.seek,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStudioSpectrumCard({
-    required PlaybackState playback,
-    required bool isDark,
-    required Color accent,
-    required List<double>? bandGains,
-    required double effectiveVolume,
-    required EqualizerState eq,
-    required double height,
-  }) {
-    final textSecondary = isDark
-        ? MuxisColors.textSecondaryDark
-        : MuxisColors.textSecondaryLight;
-    final textMuted = isDark
-        ? MuxisColors.textMutedDark
-        : MuxisColors.textMutedLight;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: isDark
-                ? MuxisColors.elevatedSurface.withValues(alpha: 0.50)
-                : Colors.white.withValues(alpha: 0.72),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.14)
-                  : Colors.white.withValues(alpha: 0.92),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
-                blurRadius: 32,
-                offset: const Offset(0, 12),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: playback.isPlaying ? accent : textMuted,
-                          shape: BoxShape.circle,
-                          boxShadow: playback.isPlaying
-                              ? [
-                                  BoxShadow(
-                                    color: accent.withValues(alpha: 0.65),
-                                    blurRadius: 8,
-                                  ),
-                                ]
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        playback.isPlaying
-                            ? 'LIVE HARMONIC SPECTRUM'
-                            : 'SPECTRUM STANDBY',
-                        style: TextStyle(
-                          fontFamily: 'JetBrains Mono',
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.1,
-                          color: textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    eq.isEnabled ? 'EQ: ${eq.activePreset}' : 'EQ: Bypassed',
-                    style: TextStyle(
-                      fontFamily: 'JetBrains Mono',
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: accent,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              AudioVisualizer(
-                isPlaying: playback.isPlaying,
-                expandedStudio: true,
-                barCount: 60,
-                height: height,
-                color: accent,
-                bandGains: bandGains,
-                volume: effectiveVolume,
-                position: playback.position,
-                showMirror: true,
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: ['32Hz', '125Hz', '500Hz', '2kHz', '8kHz', '16kHz']
-                    .map(
-                      (hz) => Text(
-                        hz,
-                        style: TextStyle(
-                          fontFamily: 'JetBrains Mono',
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                          color: textMuted,
-                        ),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ],
-          ),
+        child: Consumer(
+          builder: (context, innerRef, _) {
+            final currentPosition = innerRef.watch(
+              playbackServiceProvider.select((s) => s.position),
+            );
+            return MuxisSyncedLyricsView(
+              lyrics: _lyrics,
+              currentPosition: currentPosition,
+              isDark: isDark,
+              accent: accent,
+              trackKey: _loadedTrackId,
+              activeFontSize: enforceMinHeight ? 21.0 : 18.0,
+              inactiveFontSize: enforceMinHeight ? 15.5 : 14.0,
+              onSeek: audioService.seek,
+            );
+          },
         ),
       ),
     );

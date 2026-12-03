@@ -1,5 +1,7 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -113,24 +115,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               final compactHero = heroConstraints.maxWidth < 560;
               final accent = MuxisColors.accent(isDark);
               final secondary = MuxisColors.teal(isDark);
-              return Container(
-                padding: const EdgeInsets.all(1.5),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(compactHero ? 20 : 24),
-                  gradient: MuxisGradients.activeHero(isDark),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accent.withValues(alpha: isDark ? 0.24 : 0.16),
-                      blurRadius: 34,
-                      offset: const Offset(0, 12),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(compactHero ? 18.5 : 22.5),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-                    child: Container(
+              final useBlur =
+                  kIsWeb ||
+                  (defaultTargetPlatform != TargetPlatform.android &&
+                      defaultTargetPlatform != TargetPlatform.iOS);
+              final heroBody = Container(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
@@ -393,8 +382,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ),
                         ],
                       ),
+                    );
+
+              return Container(
+                padding: const EdgeInsets.all(1.5),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(compactHero ? 20 : 24),
+                  gradient: MuxisGradients.activeHero(isDark),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: isDark ? 0.24 : 0.16),
+                      blurRadius: 34,
+                      offset: const Offset(0, 12),
                     ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    compactHero ? 18.5 : 22.5,
                   ),
+                  child: useBlur
+                      ? BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                          child: heroBody,
+                        )
+                      : heroBody,
                 ),
               );
             },

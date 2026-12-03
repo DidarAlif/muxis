@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../app/theme/muxis_colors.dart';
@@ -58,73 +60,81 @@ class MuxisLiquidSurface extends StatefulWidget {
 
 class _MuxisLiquidSurfaceState extends State<MuxisLiquidSurface>
     with TickerProviderStateMixin {
-  late final AnimationController _waveCtrl;
-  late final AnimationController _hoverBlendCtrl;
-  late final AnimationController _dropTickCtrl;
+  AnimationController? _waveCtrl;
+  AnimationController? _hoverBlendCtrl;
+  AnimationController? _dropTickCtrl;
 
   bool _isHovered = false;
   bool _isPressed = false;
   final ValueNotifier<Offset?> _hoverPosNotifier = ValueNotifier<Offset?>(null);
+  final ValueNotifier<int> _effectRev = ValueNotifier<int>(0);
   Offset? _pointerDownPos;
   final List<_DropletPulse> _droplets = [];
   static const int _dropDurationUs = 820000;
 
-  @override
-  void initState() {
-    super.initState();
-    _waveCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 2400),
-    );
-    _hoverBlendCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 240),
-    );
-    _dropTickCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    )..addListener(_pruneDroplets);
-  }
+  static bool get _isMobilePerf =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  AnimationController _ensureWaveCtrl() => _waveCtrl ??= AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2400),
+  );
+
+  AnimationController _ensureHoverBlendCtrl() =>
+      _hoverBlendCtrl ??= AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 240),
+      );
+
+  AnimationController _ensureDropTickCtrl() => _dropTickCtrl ??=
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 900),
+      )..addListener(_pruneDroplets);
 
   @override
   void dispose() {
     _hoverPosNotifier.dispose();
-    _waveCtrl.dispose();
-    _hoverBlendCtrl.dispose();
-    _dropTickCtrl.dispose();
+    _effectRev.dispose();
+    _waveCtrl?.dispose();
+    _hoverBlendCtrl?.dispose();
+    _dropTickCtrl?.dispose();
     super.dispose();
   }
 
   void _pruneDroplets() {
     if (_droplets.isEmpty) {
-      if (_dropTickCtrl.isAnimating) {
-        _dropTickCtrl.stop();
+      if (_dropTickCtrl?.isAnimating ?? false) {
+        _dropTickCtrl!.stop();
       }
       return;
     }
     final nowUs = DateTime.now().microsecondsSinceEpoch;
     _droplets.removeWhere((d) => nowUs - d.startUs >= _dropDurationUs);
-    if (_droplets.isEmpty && _dropTickCtrl.isAnimating) {
-      _dropTickCtrl.stop();
-      if (mounted) setState(() {});
+    if (_droplets.isEmpty && (_dropTickCtrl?.isAnimating ?? false)) {
+      _dropTickCtrl!.stop();
+      _effectRev.value++;
     }
   }
 
   void _spawnDroplet(Offset localPos) {
-    if (!widget.enableDropRipple) return;
+    if (!widget.enableDropRipple || _isMobilePerf) return;
     final nowUs = DateTime.now().microsecondsSinceEpoch;
-    setState(() {
-      if (_droplets.length >= 5) {
-        _droplets.removeAt(0);
-      }
-      _droplets.add(_DropletPulse(localPos, nowUs));
-    });
-    if (!_dropTickCtrl.isAnimating) {
-      _dropTickCtrl.repeat();
+    if (_droplets.length >= 4) {
+      _droplets.removeAt(0);
+    }
+    _droplets.add(_DropletPulse(localPos, nowUs));
+    _effectRev.value++;
+    final ctrl = _ensureDropTickCtrl();
+    if (!ctrl.isAnimating) {
+      ctrl.repeat();
     }
   }
 
   void _onHoverEnter(PointerEvent event) {
+    if (_isMobilePerf) return;
     _hoverPosNotifier.value = event.localPosition;
     if (!_isHovered) {
       setState(() {
@@ -132,27 +142,29 @@ class _MuxisLiquidSurfaceState extends State<MuxisLiquidSurface>
       });
     }
     if (widget.enableHoverWave) {
-      _hoverBlendCtrl.forward();
-      if (!_waveCtrl.isAnimating) {
-        _waveCtrl.repeat();
+      _ensureHoverBlendCtrl().forward();
+      final w = _ensureWaveCtrl();
+      if (!w.isAnimating) {
+        w.repeat();
       }
     }
   }
 
   void _onHoverMove(PointerEvent event) {
-    if (!widget.enableHoverWave) return;
+    if (_isMobilePerf || !widget.enableHoverWave) return;
     _hoverPosNotifier.value = event.localPosition;
   }
 
   void _onHoverExit(PointerEvent event) {
+    if (_isMobilePerf) return;
     setState(() {
       _isHovered = false;
       _isPressed = false;
     });
-    if (widget.enableHoverWave) {
-      _hoverBlendCtrl.reverse().whenComplete(() {
+    if (widget.enableHoverWave && _hoverBlendCtrl != null) {
+      _hoverBlendCtrl!.reverse().whenComplete(() {
         if (!_isHovered && mounted) {
-          _waveCtrl.stop();
+          _waveCtrl?.stop();
         }
       });
     }
@@ -230,33 +242,32 @@ class _MuxisLiquidSurfaceState extends State<MuxisLiquidSurface>
       );
     }
 
-    Widget surface = AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
+    Widget surface = DecoratedBox(
       decoration: decoration,
       child: Stack(
         fit: StackFit.passthrough,
         clipBehavior: Clip.hardEdge,
         children: [
-          if (widget.enableHoverWave || widget.enableDropRipple)
+          if (!_isMobilePerf && (widget.enableHoverWave || widget.enableDropRipple))
             Positioned.fill(
               child: IgnorePointer(
                 child: RepaintBoundary(
                   child: AnimatedBuilder(
                     animation: Listenable.merge([
-                      _waveCtrl,
-                      _hoverBlendCtrl,
-                      _dropTickCtrl,
+                      if (_waveCtrl != null) _waveCtrl!,
+                      if (_hoverBlendCtrl != null) _hoverBlendCtrl!,
+                      if (_dropTickCtrl != null) _dropTickCtrl!,
                       _hoverPosNotifier,
+                      _effectRev,
                     ]),
                     builder: (context, _) {
-                      final hoverBlend = _hoverBlendCtrl.value;
+                      final hoverBlend = _hoverBlendCtrl?.value ?? 0.0;
                       if (hoverBlend <= 0.001 && _droplets.isEmpty) {
                         return const SizedBox.shrink();
                       }
                       return CustomPaint(
                         painter: _LiquidEffectsPainter(
-                          wavePhase: _waveCtrl.value,
+                          wavePhase: _waveCtrl?.value ?? 0.0,
                           hoverBlend: hoverBlend,
                           hoverPos: _hoverPosNotifier.value,
                           droplets: List<_DropletPulse>.from(_droplets),
@@ -277,7 +288,8 @@ class _MuxisLiquidSurfaceState extends State<MuxisLiquidSurface>
       ),
     );
 
-    if (widget.enableBackdropBlur &&
+    if (!_isMobilePerf &&
+        widget.enableBackdropBlur &&
         widget.enableGlass &&
         widget.blurSigma > 0) {
       surface = ClipRRect(

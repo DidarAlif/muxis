@@ -62,9 +62,28 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
 
   @override
   Widget build(BuildContext context) {
-    final playback = ref.watch(playbackServiceProvider);
+    final meta = ref.watch(
+      playbackServiceProvider.select(
+        (s) => (
+          queue: s.queue,
+          currentIndex: s.currentIndex,
+          currentTrack: s.currentTrack,
+          isPlaying: s.isPlaying,
+          volume: s.volume,
+          isMuted: s.isMuted,
+        ),
+      ),
+    );
     final eq = ref.watch(equalizerProvider);
     final audioService = ref.read(playbackServiceProvider.notifier);
+    final playback = PlaybackState(
+      queue: meta.queue,
+      currentIndex: meta.currentIndex,
+      currentTrack: meta.currentTrack,
+      isPlaying: meta.isPlaying,
+      volume: meta.volume,
+      isMuted: meta.isMuted,
+    );
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = MuxisColors.accent(isDark);
 
@@ -469,33 +488,54 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
-                AudioVisualizer(
-                  isPlaying: playback.isPlaying,
-                  expandedStudio: true,
-                  barCount: 34,
-                  height: 175,
-                  bandGains: bandGains,
-                  volume: playback.isMuted ? 0.0 : playback.volume,
-                  position: playback.position,
-                  showMirror: true,
+                const SizedBox(height: 12),
+                Center(
+                  child: AudioVisualizer(
+                    isPlaying: playback.isPlaying,
+                    barCount: 48,
+                    height: 196,
+                    color: accent,
+                    bandGains: bandGains,
+                    volume: playback.isMuted ? 0.0 : playback.volume,
+                    circularCenterChild:
+                        track?.artworkUrl != null &&
+                            track!.artworkUrl!.isNotEmpty
+                        ? Image.network(
+                            track.artworkUrl!,
+                            cacheWidth: 320,
+                            cacheHeight: 320,
+                            gaplessPlayback: true,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => Container(
+                              decoration: BoxDecoration(
+                                gradient: MuxisGradients.auroraSpectrum,
+                              ),
+                              child: Center(
+                                child: Image.asset(
+                                  'assets/brand/muxis_mark.png',
+                                  width: 44,
+                                  height: 44,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                          )
+                        : Container(
+                            decoration: BoxDecoration(
+                              gradient: MuxisGradients.auroraSpectrum,
+                            ),
+                            child: Center(
+                              child: Image.asset(
+                                'assets/brand/muxis_mark.png',
+                                width: 44,
+                                height: 44,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ),
+                  ),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: ['32', '125', '500', '2K', '8K', '16K']
-                      .map(
-                        (f) => Text(
-                          f,
-                          style: TextStyle(
-                            fontFamily: 'JetBrains Mono',
-                            fontSize: 9,
-                            color: textMuted,
-                          ),
-                        ),
-                      )
-                      .toList(),
-                ),
               ],
             ),
           ),
@@ -582,16 +622,23 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
   ) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      child: MuxisSyncedLyricsView(
-        lyrics: _lyrics,
-        currentPosition: playback.position,
-        isDark: isDark,
-        accent: accent,
-        trackKey: playback.currentTrack?.id,
-        activeFontSize: 16.5,
-        inactiveFontSize: 13.5,
-        horizontalPadding: 6.0,
-        onSeek: audioService.seek,
+      child: Consumer(
+        builder: (context, innerRef, _) {
+          final currentPosition = innerRef.watch(
+            playbackServiceProvider.select((s) => s.position),
+          );
+          return MuxisSyncedLyricsView(
+            lyrics: _lyrics,
+            currentPosition: currentPosition,
+            isDark: isDark,
+            accent: accent,
+            trackKey: playback.currentTrack?.id,
+            activeFontSize: 16.5,
+            inactiveFontSize: 13.5,
+            horizontalPadding: 6.0,
+            onSeek: audioService.seek,
+          );
+        },
       ),
     );
   }

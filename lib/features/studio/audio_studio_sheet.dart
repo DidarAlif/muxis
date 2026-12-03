@@ -44,8 +44,14 @@ class _AudioStudioSheetState extends ConsumerState<AudioStudioSheet>
     final studio = ref.watch(audioStudioProvider);
     final studioNotifier = ref.read(audioStudioProvider.notifier);
 
-    final playback = ref.watch(playbackServiceProvider);
-    final isPlaying = playback.isPlaying;
+    final isPlaying = ref.watch(
+      playbackServiceProvider.select((s) => s.isPlaying),
+    );
+    if (isPlaying && !_animController.isAnimating) {
+      _animController.repeat();
+    } else if (!isPlaying && _animController.isAnimating) {
+      _animController.stop();
+    }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accent = MuxisColors.accent(isDark);
