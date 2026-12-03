@@ -1,94 +1,94 @@
 {
-  "tag_name": "v1.2.22",
-  "name": "MUXIS v1.2.22 \u2014 Prismatic Aura",
-  "published_at": "2026-12-03T08:56:17Z",
-  "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.22",
-  "body": "**Full Changelog**: https://github.com/DidarAlif/muxis/compare/v1.2.21...v1.2.22",
+  "tag_name": "v1.2.23",
+  "name": "MUXIS v1.2.23 \u2014 Prismatic Aura",
+  "published_at": "2026-12-03T09:38:59Z",
+  "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.23",
+  "body": "**Full Changelog**: https://github.com/DidarAlif/muxis/compare/v1.2.22...v1.2.23",
   "assets": [
     {
       "name": "checksums-sha256.txt",
       "size": 1464,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/checksums-sha256.txt"
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/checksums-sha256.txt"
     },
     {
-      "name": "Muxis-Android-v1.2.22.aab",
-      "size": 30868993,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Android-v1.2.22.aab"
+      "name": "Muxis-Android-v1.2.23.aab",
+      "size": 30878949,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Android-v1.2.23.aab"
     },
     {
-      "name": "Muxis-Android-v1.2.22.apk",
-      "size": 30078360,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Android-v1.2.22.apk"
+      "name": "Muxis-Android-v1.2.23.apk",
+      "size": 30088318,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Android-v1.2.23.apk"
     },
     {
       "name": "Muxis-Android.aab",
-      "size": 30868993,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Android.aab"
+      "size": 30878949,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Android.aab"
     },
     {
       "name": "Muxis-Android.apk",
-      "size": 30078360,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Android.apk"
+      "size": 30088318,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Android.apk"
     },
     {
-      "name": "Muxis-iOS-Unsigned-v1.2.22.zip",
-      "size": 13130398,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-iOS-Unsigned-v1.2.22.zip"
+      "name": "Muxis-iOS-Unsigned-v1.2.23.zip",
+      "size": 13131624,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-iOS-Unsigned-v1.2.23.zip"
     },
     {
       "name": "Muxis-iOS-Unsigned.zip",
-      "size": 13130398,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-iOS-Unsigned.zip"
+      "size": 13131624,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-iOS-Unsigned.zip"
     },
     {
-      "name": "Muxis-iOS-v1.2.22.ipa",
-      "size": 13134046,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-iOS-v1.2.22.ipa"
+      "name": "Muxis-iOS-v1.2.23.ipa",
+      "size": 13135272,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-iOS-v1.2.23.ipa"
     },
     {
       "name": "Muxis-iOS.ipa",
-      "size": 13134046,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-iOS.ipa"
+      "size": 13135272,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-iOS.ipa"
     },
     {
-      "name": "Muxis-Linux-x64-v1.2.22.tar.gz",
-      "size": 12922211,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Linux-x64-v1.2.22.tar.gz"
+      "name": "Muxis-Linux-x64-v1.2.23.tar.gz",
+      "size": 12925166,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Linux-x64-v1.2.23.tar.gz"
     },
     {
       "name": "Muxis-Linux-x64.tar.gz",
-      "size": 12922211,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Linux-x64.tar.gz"
+      "size": 12925166,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Linux-x64.tar.gz"
     },
     {
-      "name": "Muxis-macOS-Universal-v1.2.22.dmg",
-      "size": 25138220,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-macOS-Universal-v1.2.22.dmg"
+      "name": "Muxis-macOS-Universal-v1.2.23.dmg",
+      "size": 25149838,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-macOS-Universal-v1.2.23.dmg"
     },
     {
       "name": "Muxis-macOS-Universal.dmg",
-      "size": 25138220,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-macOS-Universal.dmg"
+      "size": 25149838,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-macOS-Universal.dmg"
     },
     {
-      "name": "Muxis-Windows-x64-Setup-v1.2.22.exe",
-      "size": 13189157,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Windows-x64-Setup-v1.2.22.exe"
+      "name": "Muxis-Windows-x64-Setup-v1.2.23.exe",
+      "size": 13194166,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Windows-x64-Setup-v1.2.23.exe"
     },
     {
       "name": "Muxis-Windows-x64-Setup.exe",
-      "size": 13189157,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Windows-x64-Setup.exe"
+      "size": 13194166,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Windows-x64-Setup.exe"
     },
     {
-      "name": "Muxis-Windows-x64-v1.2.22.zip",
-      "size": 15596810,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Windows-x64-v1.2.22.zip"
+      "name": "Muxis-Windows-x64-v1.2.23.zip",
+      "size": 15599436,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Windows-x64-v1.2.23.zip"
     },
     {
       "name": "Muxis-Windows-x64.zip",
-      "size": 15596810,
-      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.22/Muxis-Windows-x64.zip"
+      "size": 15599436,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.23/Muxis-Windows-x64.zip"
     }
   ]
 }
