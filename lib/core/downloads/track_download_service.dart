@@ -520,7 +520,7 @@ class TrackDownloadService extends StateNotifier<TrackDownloadState> {
 
       final finalPath = await _uniqueFilePath(saveDir, safeBase, detectedExt);
       final tempFile = File(tempPath);
-      final File savedFile;
+      File savedFile;
       try {
         savedFile = await tempFile.rename(finalPath);
       } on FileSystemException {

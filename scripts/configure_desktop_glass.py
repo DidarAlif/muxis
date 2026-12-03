@@ -90,6 +90,10 @@ class AppDelegate: FlutterAppDelegate {{
     return true
   }}
 
+  override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {{
+    return true
+  }}
+
   override func application(_ application: NSApplication, open urls: [URL]) {{
     for url in urls where url.isFileURL {{
       let ext = url.pathExtension.lowercased()
