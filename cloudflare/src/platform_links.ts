@@ -184,7 +184,13 @@ function normalizeScTrack(raw: unknown): StreamTrackDTO | null {
 function normalizeScPlaylist(raw: unknown): PlatformPlaylistDTO | null {
   if (!raw || typeof raw !== 'object') return null;
   const outer = raw as Record<string, unknown>;
-  const m = (outer.playlist && typeof outer.playlist === 'object' ? outer.playlist : outer) as Record<string, unknown>;
+  const m = (
+    outer.playlist && typeof outer.playlist === 'object'
+      ? outer.playlist
+      : outer.system_playlist && typeof outer.system_playlist === 'object'
+        ? outer.system_playlist
+        : outer
+  ) as Record<string, unknown>;
   const id = m.id ? String(m.id) : '';
   const title = typeof m.title === 'string' ? m.title.trim() : '';
   if (!id || !title) return null;
@@ -192,7 +198,7 @@ function normalizeScPlaylist(raw: unknown): PlatformPlaylistDTO | null {
   const tracks = rawTracks.map(normalizeScTrack).filter((t): t is StreamTrackDTO => Boolean(t));
   const user = (m.user && typeof m.user === 'object' ? m.user : {}) as Record<string, unknown>;
   const art = upgradeScArt(
-    m.artwork_url as string | undefined,
+    (m.artwork_url as string | undefined) || (m.calculated_artwork_url as string | undefined),
     (tracks[0]?.artworkUrl ?? (user.avatar_url as string | undefined)) || null
   );
   return {
@@ -321,7 +327,8 @@ export async function resolveSoundCloudDownloadTarget(
 export async function assembleSoundCloudHlsDownload(
   m3u8Url: string,
   corsHeaders: Record<string, string>,
-  rawFilename?: string
+  rawFilename?: string,
+  asAttachment = true
 ): Promise<Response | null> {
   try {
     const manifestRes = await fetch(m3u8Url, {
@@ -372,7 +379,7 @@ export async function assembleSoundCloudHlsDownload(
 
     const headers = new Headers(corsHeaders);
     headers.set('Content-Type', contentType);
-    headers.set('Content-Disposition', `attachment; filename="${safeName}"`);
+    headers.set('Content-Disposition', `${asAttachment ? 'attachment' : 'inline'}; filename="${safeName}"`);
     headers.set(
       'Access-Control-Expose-Headers',
       'Content-Disposition, Content-Type, Content-Length, Content-Range'
@@ -1526,6 +1533,12 @@ async function connectSpotify(cred: StoredCredential): Promise<{
 
 function rowToHub(row: ConnectionRow): PlatformHubResponse {
   const cred = safeJsonParse<StoredCredential | null>(row.credential_json, null);
+  const playlists = safeJsonParse<PlatformPlaylistDTO[]>(row.playlists_json, []);
+  const likedTracks = safeJsonParse<StreamTrackDTO[]>(row.liked_tracks_json, []);
+  let recommendedTracks = safeJsonParse<StreamTrackDTO[]>(row.recommended_tracks_json, []);
+  if (!recommendedTracks.length) {
+    recommendedTracks = playlists.find((p) => p.tracks?.length)?.tracks.slice(0, 18) ?? likedTracks.slice(0, 18);
+  }
   return {
     platform: row.platform,
     isConnected: Number(row.is_connected) === 1,
@@ -1533,9 +1546,9 @@ function rowToHub(row: ConnectionRow): PlatformHubResponse {
     avatarUrl: row.avatar_url,
     planBadge: row.plan_badge,
     authMode: cred?.mode ?? null,
-    playlists: safeJsonParse<PlatformPlaylistDTO[]>(row.playlists_json, []),
-    likedTracks: safeJsonParse<StreamTrackDTO[]>(row.liked_tracks_json, []),
-    recommendedTracks: safeJsonParse<StreamTrackDTO[]>(row.recommended_tracks_json, []),
+    playlists,
+    likedTracks,
+    recommendedTracks,
     updatedAt: row.updated_at,
   };
 }
@@ -1557,37 +1570,57 @@ function sanitizeAppRedirectUrl(raw?: string | null): string {
   return fallback;
 }
 
-function normalizeSyncedTrack(raw: unknown): StreamTrackDTO | null {
+function normalizeSyncedTrack(raw: unknown, defaultSource: StreamingPlatform = 'spotify'): StreamTrackDTO | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   const id = String(r.id ?? '').trim();
   const title = String(r.title ?? '').trim();
   if (!id || !title) return null;
+  const srcRaw = String(r.source ?? '').trim().toLowerCase();
+  const source: StreamTrackDTO['source'] =
+    srcRaw === 'youtube' || srcRaw === 'spotify' || srcRaw === 'soundcloud' || srcRaw === 'audius' || srcRaw === 'publicdomain'
+      ? (srcRaw === 'publicdomain' ? 'publicDomain' : srcRaw)
+      : id.startsWith('yt-')
+        ? 'youtube'
+        : id.startsWith('sc-')
+          ? 'soundcloud'
+          : id.startsWith('aud-')
+            ? 'audius'
+            : defaultSource;
+  const fallbackName = source === 'soundcloud' ? 'SoundCloud' : source === 'youtube' ? 'YouTube Music' : 'Spotify';
   return {
     id,
     title,
-    artist: String(r.artist ?? 'Spotify Artist').trim() || 'Spotify Artist',
-    album: String(r.album ?? 'Spotify').trim() || 'Spotify',
+    artist: String(r.artist ?? `${fallbackName} Artist`).trim() || `${fallbackName} Artist`,
+    album: String(r.album ?? fallbackName).trim() || fallbackName,
     durationSec: Math.max(0, Number(r.durationSec ?? 0) || 0),
     artworkUrl: typeof r.artworkUrl === 'string' && r.artworkUrl.startsWith('http') ? r.artworkUrl : null,
-    source: 'spotify',
-    audioFormat: String(r.audioFormat ?? 'Spotify Hi-Fi Bridge (320kbps)'),
+    source,
+    audioFormat: String(
+      r.audioFormat ??
+        (source === 'soundcloud'
+          ? 'SoundCloud HQ'
+          : source === 'youtube'
+            ? 'AAC Audio'
+            : 'Spotify Hi-Fi Bridge (320kbps)')
+    ),
   };
 }
 
-function normalizeSyncedPlaylist(raw: unknown): PlatformPlaylistDTO | null {
+function normalizeSyncedPlaylist(raw: unknown, defaultSource: StreamingPlatform = 'spotify'): PlatformPlaylistDTO | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   const id = String(r.id ?? '').trim();
   const title = String(r.title ?? '').trim();
   if (!id || !title) return null;
   const tracks = Array.isArray(r.tracks)
-    ? r.tracks.slice(0, 40).map(normalizeSyncedTrack).filter((t): t is StreamTrackDTO => Boolean(t))
+    ? r.tracks.slice(0, 40).map((t) => normalizeSyncedTrack(t, defaultSource)).filter((t): t is StreamTrackDTO => Boolean(t))
     : [];
+  const label = defaultSource === 'soundcloud' ? 'SoundCloud Set' : defaultSource === 'youtube' ? 'YouTube Playlist' : 'Spotify Playlist';
   return {
     id,
     title,
-    description: String(r.description ?? 'Spotify Playlist'),
+    description: String(r.description ?? label),
     artworkUrl: typeof r.artworkUrl === 'string' && r.artworkUrl.startsWith('http') ? r.artworkUrl : null,
     trackCount: Math.max(tracks.length, Number(r.trackCount ?? 0) || 0),
     tracks,
@@ -1635,7 +1668,7 @@ async function upsertPlatformConnectionRow(
       JSON.stringify(cred),
       JSON.stringify(result.playlists),
       JSON.stringify(result.likedTracks),
-      '[]',
+      JSON.stringify(result.recommendedTracks ?? []),
       now
     )
     .run();
@@ -2001,16 +2034,31 @@ export async function handlePlatformLinksRoute(
     try {
       if (cred.mode === 'desktop_sync') {
         const playlists = Array.isArray(body.playlists)
-          ? body.playlists.slice(0, 40).map(normalizeSyncedPlaylist).filter((p): p is PlatformPlaylistDTO => Boolean(p))
+          ? body.playlists.slice(0, 50).map((p) => normalizeSyncedPlaylist(p, platform)).filter((p): p is PlatformPlaylistDTO => Boolean(p))
           : [];
         const likedTracks = Array.isArray(body.likedTracks)
-          ? body.likedTracks.slice(0, 60).map(normalizeSyncedTrack).filter((t): t is StreamTrackDTO => Boolean(t))
+          ? body.likedTracks.slice(0, 60).map((t) => normalizeSyncedTrack(t, platform)).filter((t): t is StreamTrackDTO => Boolean(t))
           : [];
         const recommendedTracks = Array.isArray(body.recommendedTracks)
-          ? body.recommendedTracks.slice(0, 30).map(normalizeSyncedTrack).filter((t): t is StreamTrackDTO => Boolean(t))
+          ? body.recommendedTracks.slice(0, 30).map((t) => normalizeSyncedTrack(t, platform)).filter((t): t is StreamTrackDTO => Boolean(t))
           : [];
         const defaultName =
           platform === 'spotify' ? 'Spotify Account' : (platform === 'soundcloud' ? 'SoundCloud Account' : 'YouTube Music Account');
+        let resolvedRecs = recommendedTracks.length
+          ? recommendedTracks
+          : playlists.find((p) => p.tracks?.length)?.tracks.slice(0, 18) ?? likedTracks.slice(0, 18);
+        if (!resolvedRecs.length && platform === 'soundcloud') {
+          const cid = await getSoundCloudClientId().catch(() => null);
+          if (cid) resolvedRecs = await fetchScCharts(cid).catch(() => []);
+        } else if (!resolvedRecs.length && platform === 'youtube') {
+          const ytMix = await fetchYtEdgeMixes({
+            'Content-Type': 'application/json',
+            Origin: YT_MUSIC_ORIGIN,
+            Referer: `${YT_MUSIC_ORIGIN}/`,
+            'User-Agent': BROWSER_UA,
+          }).catch(() => ({ playlists: [], tracks: [] }));
+          resolvedRecs = ytMix.tracks.slice(0, 18);
+        }
         const syncedResult = {
           displayName: (body.displayName ?? '').trim() || defaultName,
           avatarUrl: typeof body.avatarUrl === 'string' && body.avatarUrl.startsWith('http') && !body.avatarUrl.toLowerCase().includes('default_avatar')
@@ -2019,11 +2067,7 @@ export async function handlePlatformLinksRoute(
           planBadge: (body.planBadge ?? '').trim() || `${platform.toUpperCase()} SYNCED`,
           playlists,
           likedTracks,
-          recommendedTracks: recommendedTracks.length
-            ? recommendedTracks
-            : playlists[0]?.tracks?.length
-              ? playlists[0].tracks.slice(0, 18)
-              : likedTracks.slice(0, 18),
+          recommendedTracks: resolvedRecs,
         };
         const savedHub = await upsertPlatformConnectionRow(db, userId, platform, cred, syncedResult);
         return json({ ok: true, connection: savedHub }, 200);
@@ -2063,7 +2107,7 @@ export async function handlePlatformLinksRoute(
           JSON.stringify(cred),
           JSON.stringify(result.playlists),
           JSON.stringify(result.likedTracks),
-          '[]',
+          JSON.stringify(result.recommendedTracks ?? []),
           now
         )
         .run();
@@ -2105,12 +2149,72 @@ export async function handlePlatformLinksRoute(
     if (!cred) return err(`Missing stored credentials for ${platform}. Please reconnect.`, 400);
 
     try {
-      const result =
-        platform === 'soundcloud'
-          ? await connectSoundCloud(cred)
-          : platform === 'youtube'
-            ? await connectYouTubeMusic(cred)
-            : await connectSpotify(cred);
+      let result: {
+        displayName: string;
+        avatarUrl: string | null;
+        planBadge: string;
+        playlists: PlatformPlaylistDTO[];
+        likedTracks: StreamTrackDTO[];
+        recommendedTracks: StreamTrackDTO[];
+      };
+
+      if (cred.mode === 'desktop_sync') {
+        const existingPls = safeJsonParse<PlatformPlaylistDTO[]>(row.playlists_json, []);
+        const existingLiked = safeJsonParse<StreamTrackDTO[]>(row.liked_tracks_json, []);
+        let liveRecs = safeJsonParse<StreamTrackDTO[]>(row.recommended_tracks_json, []);
+        let mergedPls = existingPls;
+        let mergedLiked = existingLiked;
+
+        if (platform === 'soundcloud') {
+          if (cred.accessToken) {
+            const live = await connectSoundCloud({ mode: 'oauth_token', accessToken: cred.accessToken }).catch(() => null);
+            if (live) {
+              if (live.playlists.length) mergedPls = live.playlists;
+              if (live.likedTracks.length) mergedLiked = live.likedTracks;
+              if (live.recommendedTracks.length) liveRecs = live.recommendedTracks;
+            }
+          }
+          if (!liveRecs.length) {
+            const cid = await getSoundCloudClientId().catch(() => null);
+            if (cid) liveRecs = await fetchScCharts(cid).catch(() => []);
+          }
+        } else if (platform === 'youtube') {
+          const ytMix = await fetchYtEdgeMixes({
+            'Content-Type': 'application/json',
+            Origin: YT_MUSIC_ORIGIN,
+            Referer: `${YT_MUSIC_ORIGIN}/`,
+            'User-Agent': BROWSER_UA,
+          }).catch(() => ({ playlists: [], tracks: [] }));
+          if (ytMix.tracks.length) liveRecs = ytMix.tracks.slice(0, 18);
+          if (!mergedPls.length && ytMix.playlists.length) mergedPls = ytMix.playlists;
+        } else if (platform === 'spotify' && cred.accessToken) {
+          const live = await connectSpotify({ ...cred, mode: 'oauth_token' }).catch(() => null);
+          if (live) {
+            if (live.playlists.length) mergedPls = live.playlists;
+            if (live.likedTracks.length) mergedLiked = live.likedTracks;
+            if (live.recommendedTracks.length) liveRecs = live.recommendedTracks;
+          }
+        }
+        if (!liveRecs.length) {
+          liveRecs = mergedPls.find((p) => p.tracks?.length)?.tracks.slice(0, 18) ?? mergedLiked.slice(0, 18);
+        }
+        result = {
+          displayName: row.display_name || `${platform.toUpperCase()} Account`,
+          avatarUrl: row.avatar_url,
+          planBadge: row.plan_badge || `${platform.toUpperCase()} SYNCED`,
+          playlists: mergedPls,
+          likedTracks: mergedLiked,
+          recommendedTracks: liveRecs,
+        };
+      } else {
+        result =
+          platform === 'soundcloud'
+            ? await connectSoundCloud(cred)
+            : platform === 'youtube'
+              ? await connectYouTubeMusic(cred)
+              : await connectSpotify(cred);
+      }
+
       const now = new Date().toISOString();
       await db
         .prepare(
@@ -2125,7 +2229,7 @@ export async function handlePlatformLinksRoute(
           JSON.stringify(cred),
           JSON.stringify(result.playlists),
           JSON.stringify(result.likedTracks),
-          '[]',
+          JSON.stringify(result.recommendedTracks ?? []),
           now,
           userId,
           platform
@@ -2185,6 +2289,7 @@ export async function handlePlatformLinksRoute(
     }
 
     let hydrated: StreamTrackDTO[] = [];
+    const playlistTitleParam = (url.searchParams.get('playlistTitle') ?? existingPl?.title ?? '').trim();
     try {
       if (platform === 'soundcloud') {
         const cid = await getSoundCloudClientId();
@@ -2194,13 +2299,48 @@ export async function handlePlatformLinksRoute(
             Origin: 'https://soundcloud.com',
             Referer: 'https://soundcloud.com/',
           };
-          if (cred?.accessToken) hdrs.Authorization = `OAuth ${cred.accessToken.trim().replace(/^OAuth\s+/i, '')}`;
-          const plRes = await fetch(
-            `${SC_API_V2}/playlists/${encodeURIComponent(playlistId)}?representation=full&client_id=${encodeURIComponent(cid)}`,
-            { headers: hdrs, signal: AbortSignal.timeout(8000) }
-          );
-          if (plRes.ok) {
-            const pObj = (await plRes.json()) as { tracks?: Array<Record<string, unknown>> };
+          const cleanTok = cred?.accessToken ? cred.accessToken.trim().replace(/^(OAuth|Bearer)\s+/i, '') : '';
+          const authHdrs = cleanTok ? { ...hdrs, Authorization: `OAuth ${cleanTok}` } : hdrs;
+          const encId = encodeURIComponent(playlistId);
+          const isSystemPl = playlistId.includes('system-playlists') || playlistId.startsWith('soundcloud:');
+          let pObj: { tracks?: Array<Record<string, unknown>> } | null = null;
+
+          if (isSystemPl) {
+            const sysRes = await fetch(
+              `${SC_API_V2}/system-playlists/${encId}?representation=full&client_id=${encodeURIComponent(cid)}`,
+              { headers: hdrs, signal: AbortSignal.timeout(8000) }
+            ).catch(() => null);
+            if (sysRes?.ok) pObj = (await sysRes.json()) as { tracks?: Array<Record<string, unknown>> };
+            if (!pObj && playlistId.includes(':')) {
+              const slug = playlistId.split(':').pop()?.trim();
+              if (slug) {
+                const resUrl = `https://soundcloud.com/discover/sets/trending-by-genre:${slug}`;
+                const rRes = await fetch(
+                  `${SC_API_V2}/resolve?url=${encodeURIComponent(resUrl)}&client_id=${encodeURIComponent(cid)}`,
+                  { headers: hdrs, signal: AbortSignal.timeout(7000) }
+                ).catch(() => null);
+                if (rRes?.ok) pObj = (await rRes.json()) as { tracks?: Array<Record<string, unknown>> };
+              }
+            }
+          }
+
+          if (!pObj) {
+            const plRes = await fetch(
+              `${SC_API_V2}/playlists/${encId}?representation=full&client_id=${encodeURIComponent(cid)}`,
+              { headers: authHdrs, signal: AbortSignal.timeout(8000) }
+            ).catch(() => null);
+            if (plRes?.ok) pObj = (await plRes.json()) as { tracks?: Array<Record<string, unknown>> };
+          }
+
+          if (!pObj && !isSystemPl) {
+            const sysRes = await fetch(
+              `${SC_API_V2}/system-playlists/${encId}?representation=full&client_id=${encodeURIComponent(cid)}`,
+              { headers: hdrs, signal: AbortSignal.timeout(8000) }
+            ).catch(() => null);
+            if (sysRes?.ok) pObj = (await sysRes.json()) as { tracks?: Array<Record<string, unknown>> };
+          }
+
+          if (pObj) {
             const missingIds: number[] = [];
             for (const raw of pObj.tracks ?? []) {
               const t = normalizeScTrack(raw);
@@ -2212,9 +2352,9 @@ export async function handlePlatformLinksRoute(
                 const chunk = missingIds.slice(i, i + 40);
                 const trRes = await fetch(
                   `${SC_API_V2}/tracks?ids=${chunk.join(',')}&client_id=${encodeURIComponent(cid)}`,
-                  { headers: hdrs, signal: AbortSignal.timeout(7000) }
-                );
-                if (trRes.ok) {
+                  { headers: authHdrs, signal: AbortSignal.timeout(7000) }
+                ).catch(() => null);
+                if (trRes?.ok) {
                   const arr = (await trRes.json()) as unknown[];
                   for (const item of arr) {
                     const tr = normalizeScTrack(item);
@@ -2223,6 +2363,10 @@ export async function handlePlatformLinksRoute(
                 }
               }
             }
+          }
+
+          if (!hydrated.length && isSystemPl && playlistTitleParam) {
+            hydrated = (await searchSoundCloudTracks(`${playlistTitleParam} music`)).slice(0, 20);
           }
         }
       } else if (platform === 'spotify') {
@@ -2241,7 +2385,15 @@ export async function handlePlatformLinksRoute(
           hydrated = pub.tracks;
         }
       } else if (platform === 'youtube') {
-        if (cred?.mode === 'oauth_token' && cred.accessToken) {
+        if (playlistId.startsWith('yt-mix-')) {
+          const ytMix = await fetchYtEdgeMixes({
+            'Content-Type': 'application/json',
+            Origin: YT_MUSIC_ORIGIN,
+            Referer: `${YT_MUSIC_ORIGIN}/`,
+            'User-Agent': BROWSER_UA,
+          });
+          hydrated = ytMix.playlists.find((p) => p.id === playlistId)?.tracks ?? ytMix.tracks.slice(0, 15);
+        } else if (cred?.mode === 'oauth_token' && cred.accessToken) {
           const gRes = await fetch(
             `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(playlistId)}&maxResults=40`,
             { headers: { Authorization: `Bearer ${cred.accessToken}` }, signal: AbortSignal.timeout(8000) }

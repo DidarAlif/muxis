@@ -1010,10 +1010,10 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
         for (final p in state.soundcloud.playlists) p.id: p,
       };
       final hydratedPlaylists = <Playlist>[];
-      for (final pl in playlists.take(25)) {
+      for (final pl in playlists.take(50)) {
         var tracks = pl.tracks.isNotEmpty
             ? pl.tracks
-            : await sc.fetchPlaylistTracks(pl.id);
+            : await sc.fetchPlaylistTracks(pl.id, playlistTitle: pl.title);
         if (tracks.isEmpty && existingById[pl.id]?.tracks.isNotEmpty == true) {
           tracks = existingById[pl.id]!.tracks;
         }
@@ -1023,13 +1023,16 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
         }
         hydratedPlaylists.add(
           pl.copyWith(
+            artworkUrl:
+                pl.artworkUrl ??
+                (tracks.isNotEmpty ? tracks.first.artworkUrl : null),
             tracks: tracks,
             trackCount: tracks.isNotEmpty ? tracks.length : pl.trackCount,
           ),
         );
       }
-      if (playlists.length > 25) {
-        hydratedPlaylists.addAll(playlists.skip(25));
+      if (playlists.length > 50) {
+        hydratedPlaylists.addAll(playlists.skip(50));
       }
 
       if (hydratedPlaylists.isNotEmpty) {
@@ -1122,7 +1125,7 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
           'planBadge': sc.planBadge ?? 'SOUNDCLOUD SYNCED',
           if (scToken != null && scToken.isNotEmpty) 'accessToken': scToken,
           'playlists': sc.playlists
-              .take(40)
+              .take(50)
               .map(
                 (p) => {
                   'id': p.id,
@@ -1139,6 +1142,10 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
               .toList(),
           'likedTracks': sc.likedTracks
               .take(60)
+              .map((t) => {..._trackToCloudDto(t), 'source': 'soundcloud'})
+              .toList(),
+          'recommendedTracks': sc.recommendedTracks
+              .take(24)
               .map((t) => {..._trackToCloudDto(t), 'source': 'soundcloud'})
               .toList(),
         },
@@ -1293,7 +1300,10 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
               );
       } else if (source == MusicSource.soundcloud) {
         final sc = SoundCloudMusicProvider(prefs: _prefs);
-        final tracks = await sc.fetchPlaylistTracks(playlistId);
+        final tracks = await sc.fetchPlaylistTracks(
+          playlistId,
+          playlistTitle: playlistTitle,
+        );
         if (tracks.isEmpty) return null;
         await _db.saveTracks(tracks);
 
@@ -1303,7 +1313,11 @@ class StreamingAccountsNotifier extends StateNotifier<StreamingAccountsState> {
         final updatedList = state.soundcloud.playlists.map((pl) {
           if (pl.id != playlistId) return pl;
           _db.setPlaylist(pl.title, tracks.map((t) => t.id).toList());
-          return pl.copyWith(tracks: tracks, trackCount: tracks.length);
+          return pl.copyWith(
+            artworkUrl: pl.artworkUrl ?? tracks.first.artworkUrl,
+            tracks: tracks,
+            trackCount: tracks.length,
+          );
         }).toList();
 
         await _savePlaylistsCache(

@@ -888,12 +888,13 @@
       activeAudio.playbackRate = playbackSpeed;
     }
 
+    const metaQ = `${track.title ? `&title=${encodeURIComponent(track.title)}` : ''}${track.artist ? `&artist=${encodeURIComponent(track.artist)}` : ''}`;
     if (!playUrl && track.id && track.id.startsWith('yt-')) {
       showToast('Resolving YouTube audio stream...');
-      playUrl = `${WORKER_URL}/api/stream/yt/audio?videoId=${encodeURIComponent(track.id.replace(/^yt-/, ''))}`;
+      playUrl = `${WORKER_URL}/api/stream/yt/audio?videoId=${encodeURIComponent(track.id.replace(/^yt-/, ''))}${metaQ}`;
     } else if (!playUrl && track.id && track.id.startsWith('sc-')) {
       showToast('Resolving SoundCloud audio...');
-      playUrl = `${WORKER_URL}/api/stream/soundcloud/stream?trackId=${encodeURIComponent(track.id)}`;
+      playUrl = `${WORKER_URL}/api/stream/soundcloud/stream?trackId=${encodeURIComponent(track.id)}${metaQ}`;
     } else if (!playUrl && (track.source === 'spotify' || (track.id && track.id.startsWith('sp-')))) {
       showToast('Resolving Spotify Audio Bridge...');
       try {
@@ -1133,6 +1134,136 @@
   // =========================================================================
   // MOBILE AUDIO STUDIO DSP UI & SPECTRUM
   // =========================================================================
+  function drawEqCurveCanvas() {
+    const canvas = document.getElementById('eq-curve-canvas');
+    if (!canvas) return;
+    const led = document.getElementById('eq-oled-led');
+    const st = document.getElementById('eq-oled-status');
+    if (led) led.style.background = eqEnabled ? 'var(--accent)' : '#6b7280';
+    if (st) st.textContent = eqEnabled ? 'DSP RESPONSE ANALYZER' : 'HARD BYPASS';
+
+    const w = canvas.clientWidth || 320;
+    const h = 78;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    ctx.lineWidth = 1;
+    [0.2, 0.5, 0.8].forEach((f) => {
+      ctx.beginPath(); ctx.moveTo(0, h * f); ctx.lineTo(w, h * f); ctx.stroke();
+    });
+
+    const theme = THEMES[activeThemeId] || THEMES.obsidian_aurora;
+    const color = eqEnabled ? theme.accent : '#6b7280';
+    const padX = w * 0.04;
+    const effW = w - padX * 2;
+    const pts = eqGains.map((g, i) => {
+      const gain = eqEnabled ? g : 0;
+      const norm = (Math.max(-12, Math.min(12, gain)) + 12) / 24;
+      return { x: padX + (i / (eqGains.length - 1)) * effW, y: h * (0.86 - norm * 0.68) };
+    });
+
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.5);
+    ctx.lineTo(pts[0].x, pts[0].y);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const midX = (pts[i].x + pts[i + 1].x) * 0.5;
+      ctx.bezierCurveTo(midX, pts[i].y, midX, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y);
+    }
+    ctx.lineTo(w, h * 0.5);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    pts.forEach((p) => {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    });
+  }
+
+  function renderMechanicalKnobs() {
+    const deck = document.getElementById('mech-knob-deck');
+    if (!deck) return;
+    const specs = [
+      { id: 'bass', label: 'Sub-Bass', min: 0, max: 1, def: 0, get: () => bassBoost, set: (v) => { bassBoost = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--accent)', bipolar: false },
+      { id: 'treble', label: 'Treble Air', min: 0, max: 1, def: 0, get: () => trebleBoost, set: (v) => { trebleBoost = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--secondary)', bipolar: false },
+      { id: 'preamp', label: 'Pre-Amp', min: -6, max: 6, def: 0, get: () => preampDb, set: (v) => { preampDb = Math.round(v * 2) / 2; }, fmt: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`, accent: 'var(--tertiary)', bipolar: true },
+      { id: 'speed', label: 'Speed', min: 0.5, max: 2.0, def: 1.0, get: () => playbackSpeed, set: (v) => { playbackSpeed = Math.round(v * 20) / 20; }, fmt: (v) => `${v.toFixed(2)}x`, accent: 'var(--accent)', bipolar: false },
+      ...(isKaraoke ? [{ id: 'vocal', label: 'Vocal Cut', min: 0, max: 1, def: 0.85, get: () => vocalAttenuation, set: (v) => { vocalAttenuation = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--tertiary)', bipolar: false }] : []),
+    ];
+
+    deck.innerHTML = '';
+    specs.forEach((sp) => {
+      const cell = document.createElement('div');
+      cell.className = 'mech-knob-cell';
+      const lbl = document.createElement('span'); lbl.className = 'mech-knob-label'; lbl.textContent = sp.label;
+      const svgNS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNS, 'svg');
+      svg.setAttribute('viewBox', '0 0 80 80');
+      svg.classList.add('mech-knob-svg');
+      const readout = document.createElement('span'); readout.className = 'mech-knob-readout'; readout.style.color = sp.accent;
+
+      function paintKnob() {
+        const val = sp.get();
+        const norm = Math.max(0, Math.min(1, (val - sp.min) / (sp.max - sp.min)));
+        readout.textContent = sp.fmt(val);
+        let ticks = '';
+        for (let i = 0; i < 19; i++) {
+          const f = i / 18;
+          const a = (135 + f * 270) * Math.PI / 180;
+          const lit = sp.bipolar
+            ? ((norm >= 0.5 && f >= 0.5 && f <= norm + 0.03) || (norm < 0.5 && f <= 0.5 && f >= norm - 0.03))
+            : (f <= norm + 0.03);
+          const r1 = (i === 0 || i === 9 || i === 18) ? 31 : 32.5;
+          const x1 = (40 + Math.cos(a) * r1).toFixed(1), y1 = (40 + Math.sin(a) * r1).toFixed(1);
+          const x2 = (40 + Math.cos(a) * 37.5).toFixed(1), y2 = (40 + Math.sin(a) * 37.5).toFixed(1);
+          ticks += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${lit ? sp.accent : '#2c3649'}" stroke-width="${(i % 9 === 0) ? 2.4 : 1.5}" stroke-linecap="round"/>`;
+        }
+        const pa = (135 + norm * 270) * Math.PI / 180;
+        const px1 = (40 + Math.cos(pa) * 7).toFixed(1), py1 = (40 + Math.sin(pa) * 7).toFixed(1);
+        const px2 = (40 + Math.cos(pa) * 21).toFixed(1), py2 = (40 + Math.sin(pa) * 21).toFixed(1);
+        svg.innerHTML = `
+          ${ticks}
+          <circle cx="40" cy="40" r="27" fill="#18202c" stroke="#3d4961" stroke-width="1.6"/>
+          <circle cx="40" cy="40" r="23" fill="url(#knobGrad-${sp.id})" stroke="rgba(255,255,255,0.2)" stroke-width="1"/>
+          <defs><linearGradient id="knobGrad-${sp.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#3c465c"/><stop offset="100%" stop-color="#141923"/></linearGradient></defs>
+          <line x1="${px1}" y1="${py1}" x2="${px2}" y2="${py2}" stroke="${sp.accent}" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="${px2}" cy="${py2}" r="2.2" fill="${sp.accent}"/>
+        `;
+      }
+
+      paintKnob();
+      let dragging = false, startY = 0, startVal = 0;
+      svg.addEventListener('pointerdown', (e) => {
+        dragging = true; startY = e.clientY; startVal = sp.get();
+        svg.setPointerCapture(e.pointerId);
+      });
+      svg.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dy = startY - e.clientY;
+        const next = Math.max(sp.min, Math.min(sp.max, startVal + (dy / 130) * (sp.max - sp.min)));
+        sp.set(next); paintKnob(); applyDspParameters();
+      });
+      svg.addEventListener('pointerup', (e) => { dragging = false; try { svg.releasePointerCapture(e.pointerId); } catch (_) {} });
+      svg.addEventListener('dblclick', () => { sp.set(sp.def); paintKnob(); applyDspParameters(); });
+      svg.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const step = (sp.max - sp.min) * (e.deltaY > 0 ? -0.04 : 0.04);
+        sp.set(Math.max(sp.min, Math.min(sp.max, sp.get() + step)));
+        paintKnob(); applyDspParameters();
+      }, { passive: false });
+
+      cell.append(lbl, svg, readout);
+      deck.appendChild(cell);
+    });
+  }
+
   function initEqStudio() {
     const container = document.getElementById('eq-sliders-container');
     container.innerHTML = '';
@@ -1145,14 +1276,22 @@
       range.addEventListener('input', () => {
         const g = parseFloat(range.value); eqGains[i] = g;
         val.textContent = `${g >= 0 ? '+' : ''}${g.toFixed(1)}`;
+        drawEqCurveCanvas();
         applyDspParameters();
+      });
+      range.addEventListener('dblclick', () => {
+        eqGains[i] = 0; range.value = '0'; val.textContent = '+0.0';
+        drawEqCurveCanvas(); applyDspParameters();
       });
       wrap.appendChild(range);
       const hz = document.createElement('span'); hz.className = 'eq-hz'; hz.textContent = lbl;
       col.append(val, wrap, hz); container.appendChild(col);
     });
 
-    document.getElementById('eq-bypass-toggle').onchange = (e) => { eqEnabled = e.target.checked; applyDspParameters(); };
+    drawEqCurveCanvas();
+    renderMechanicalKnobs();
+
+    document.getElementById('eq-bypass-toggle').onchange = (e) => { eqEnabled = e.target.checked; drawEqCurveCanvas(); applyDspParameters(); };
     document.getElementById('eq-reset-flat-btn').onclick = () => {
       activePresetName = 'Flat'; eqGains = [...EQ_PRESETS.Flat]; initEqStudio(); applyDspParameters();
     };
@@ -1165,44 +1304,18 @@
       };
     });
 
-    document.getElementById('dsp-bass-range').oninput = (e) => {
-      bassBoost = Number(e.target.value) / 100;
-      document.getElementById('val-bass').textContent = `${e.target.value}%`;
-      applyDspParameters();
-    };
-    document.getElementById('dsp-treble-range').oninput = (e) => {
-      trebleBoost = Number(e.target.value) / 100;
-      document.getElementById('val-treble').textContent = `${e.target.value}%`;
-      applyDspParameters();
-    };
-    document.getElementById('dsp-preamp-range').oninput = (e) => {
-      preampDb = Number(e.target.value);
-      document.getElementById('val-preamp').textContent = `${preampDb >= 0 ? '+' : ''}${preampDb.toFixed(1)} dB`;
-      applyDspParameters();
-    };
-    document.getElementById('dsp-speed-range').oninput = (e) => {
-      playbackSpeed = Number(e.target.value);
-      document.getElementById('val-speed').textContent = `${playbackSpeed.toFixed(2)}x`;
-      applyDspParameters();
-    };
-    document.getElementById('dsp-vocal-range').oninput = (e) => {
-      vocalAttenuation = Number(e.target.value) / 100;
-      document.getElementById('val-vocal').textContent = `${e.target.value}%`;
-      applyDspParameters();
-    };
     document.getElementById('fx-slowed-btn').onclick = (e) => {
       isSlowedReverb = !isSlowedReverb;
       e.currentTarget.classList.toggle('active', isSlowedReverb);
       if (isSlowedReverb) { playbackSpeed = 0.85; isReverb = true; } else { playbackSpeed = 1.0; isReverb = false; }
-      document.getElementById('dsp-speed-range').value = String(playbackSpeed);
-      document.getElementById('val-speed').textContent = `${playbackSpeed.toFixed(2)}x`;
       document.getElementById('fx-reverb-btn').classList.toggle('active', isReverb);
+      renderMechanicalKnobs();
       applyDspParameters();
     };
     document.getElementById('fx-karaoke-btn').onclick = (e) => {
       isKaraoke = !isKaraoke;
       e.currentTarget.classList.toggle('active', isKaraoke);
-      document.getElementById('vocal-cut-row').style.display = isKaraoke ? 'flex' : 'none';
+      renderMechanicalKnobs();
       applyDspParameters();
     };
     document.getElementById('fx-reverb-btn').onclick = (e) => {
@@ -1213,12 +1326,9 @@
     document.getElementById('fx-reset-all-btn').onclick = () => {
       isSlowedReverb = false; isKaraoke = false; isReverb = false; playbackSpeed = 1.0;
       bassBoost = 0; trebleBoost = 0; preampDb = 0;
-      ['dsp-bass-range', 'dsp-treble-range', 'dsp-preamp-range'].forEach((id) => { document.getElementById(id).value = '0'; });
-      document.getElementById('dsp-speed-range').value = '1.0';
-      document.getElementById('val-bass').textContent = '0%'; document.getElementById('val-treble').textContent = '0%';
-      document.getElementById('val-preamp').textContent = '+0.0 dB'; document.getElementById('val-speed').textContent = '1.00x';
       ['fx-slowed-btn', 'fx-karaoke-btn', 'fx-reverb-btn'].forEach((id) => document.getElementById(id).classList.remove('active'));
-      document.getElementById('vocal-cut-row').style.display = 'none';
+      renderMechanicalKnobs();
+      drawEqCurveCanvas();
       applyDspParameters();
     };
   }
@@ -1529,56 +1639,125 @@
   // =========================================================================
   // TRENDING STREAMS, RADIO & SEARCH
   // =========================================================================
+  function isPlayableStreamItem(t) {
+    if (!t || !t.title) return false;
+    return Boolean(t.streamUrl || t.url || (t.id && /^(yt|sc|sp|aud)-/i.test(String(t.id))));
+  }
+
+  function mapStreamItem(t) {
+    return Object.assign({}, t, {
+      url: t.streamUrl || t.url || '',
+      artwork: t.artwork || t.artworkUrl || '',
+      badge: t.badge || t.audioFormat || (t.source ? String(t.source).toUpperCase() : 'STREAM')
+    });
+  }
+
   async function loadTrendingStreams() {
     try {
-      const res = await fetch(`${WORKER_URL}/api/stream/yt/home`);
-      if (res.ok) {
-        const d = await res.json();
-        trendingTracks = (d.tracks || []).filter((t) => t.streamUrl).map((t) => Object.assign(t, { url: t.streamUrl }));
-        renderCarousel('home-trending-carousel', trendingTracks.slice(0, 12));
+      const [ytRes, scRes] = await Promise.allSettled([
+        fetch(`${WORKER_URL}/api/stream/yt/home`),
+        fetch(`${WORKER_URL}/api/stream/soundcloud/search?q=${encodeURIComponent('trending pop electronic hits')}`)
+      ]);
+      const ytList = ytRes.status === 'fulfilled' && ytRes.value.ok
+        ? ((await ytRes.value.json()).tracks || []).filter(isPlayableStreamItem).map(mapStreamItem)
+        : [];
+      const scList = scRes.status === 'fulfilled' && scRes.value.ok
+        ? ((await scRes.value.json()).tracks || []).filter(isPlayableStreamItem).map(mapStreamItem)
+        : [];
+
+      const merged = [];
+      const seen = new Set();
+      const maxLen = Math.max(ytList.length, scList.length);
+      for (let i = 0; i < maxLen; i++) {
+        for (const cand of [ytList[i], scList[i]]) {
+          if (cand && cand.id && !seen.has(cand.id)) {
+            seen.add(cand.id);
+            merged.push(cand);
+          }
+        }
       }
-    } catch {}
+      trendingTracks = merged.length ? merged : [...FEATURED_TRACKS];
+      renderCarousel('home-trending-carousel', trendingTracks.slice(0, 14));
+    } catch {
+      if (!trendingTracks.length) renderCarousel('home-trending-carousel', FEATURED_TRACKS);
+    }
+  }
+
+  async function fetchRadioStations(query) {
+    const path = query
+      ? `/json/stations/search?name=${encodeURIComponent(query)}&limit=16&hidebroken=true&order=votes&reverse=true`
+      : `/json/stations/topvote/24`;
+    for (const mirror of RADIO_MIRRORS) {
+      try {
+        const res = await fetch(`${mirror}${path}`, { signal: AbortSignal.timeout(4500) });
+        if (!res.ok) continue;
+        const rows = await res.json();
+        return rows
+          .filter((s) => s.url_resolved && s.url_resolved.startsWith('https://'))
+          .map((s) => ({
+            id: `radio-${s.stationuuid}`,
+            title: (s.name || 'FM Radio').trim(),
+            artist: `${s.country || 'Global'} · ${s.bitrate || 128}kbps`,
+            badge: 'FM LIVE',
+            artwork: s.favicon && s.favicon.startsWith('https://') ? s.favicon : '',
+            url: s.url_resolved
+          }));
+      } catch (_) {}
+    }
+    return [];
   }
 
   async function loadRadioStations(query, targetId) {
     const el = document.getElementById(targetId);
+    if (!el) return;
     el.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">Loading live FM stations...</div>';
-    const path = query
-      ? `/json/stations/search?name=${encodeURIComponent(query)}&limit=24&hidebroken=true&order=votes&reverse=true`
-      : `/json/stations/topvote/24`;
-    for (const mirror of RADIO_MIRRORS) {
-      try {
-        const res = await fetch(`${mirror}${path}`);
-        if (!res.ok) continue;
-        const rows = await res.json();
-        radioStations = rows.filter((s) => s.url_resolved && s.url_resolved.startsWith('https://')).map((s) => ({
-          id: `radio-${s.stationuuid}`, title: (s.name || 'FM Radio').trim(), artist: `${s.country || 'Global'} · ${s.bitrate || 128}kbps`,
-          badge: 'FM LIVE', artwork: s.favicon && s.favicon.startsWith('https://') ? s.favicon : '', url: s.url_resolved
-        }));
-        renderTrackRows(el, radioStations);
-        return;
-      } catch (_) {}
+    const stations = await fetchRadioStations(query);
+    radioStations = stations;
+    if (stations.length) {
+      renderTrackRows(el, stations);
+    } else {
+      el.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">Radio unavailable right now.</div>';
     }
-    el.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">Radio unavailable right now.</div>';
   }
 
   async function runGlobalSearch() {
     const q = document.getElementById('global-search-input').value.trim();
     const listEl = document.getElementById('search-results-list');
-    if (!q) { renderTrackRows(listEl, FEATURED_TRACKS); return; }
-    listEl.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">Searching streams, radio &amp; library...</div>';
+    if (!q) { renderTrackRows(listEl, trendingTracks.length ? trendingTracks.slice(0, 12) : FEATURED_TRACKS); return; }
+    listEl.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">Searching YouTube Music, SoundCloud, radio &amp; library...</div>';
 
     const localHits = [...localTracks, ...FEATURED_TRACKS].filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(q.toLowerCase()));
-    let streamHits = [];
-    try {
-      const sRes = await fetch(`${WORKER_URL}/api/stream/yt/search?q=${encodeURIComponent(q)}`);
-      if (sRes.ok) {
-        const sData = await sRes.json();
-        streamHits = (sData.tracks || []).filter((t) => t.streamUrl).map((t) => Object.assign(t, { url: t.streamUrl }));
+    const [ytSearchRes, scSearchRes, radioRes] = await Promise.allSettled([
+      fetch(`${WORKER_URL}/api/stream/yt/search?q=${encodeURIComponent(q)}`),
+      fetch(`${WORKER_URL}/api/stream/soundcloud/search?q=${encodeURIComponent(q)}`),
+      fetchRadioStations(q)
+    ]);
+
+    const ytHits = ytSearchRes.status === 'fulfilled' && ytSearchRes.value.ok
+      ? ((await ytSearchRes.value.json()).tracks || []).filter(isPlayableStreamItem).map(mapStreamItem)
+      : [];
+    const scHits = scSearchRes.status === 'fulfilled' && scSearchRes.value.ok
+      ? ((await scSearchRes.value.json()).tracks || []).filter(isPlayableStreamItem).map(mapStreamItem)
+      : [];
+    const stationHits = radioRes.status === 'fulfilled' ? radioRes.value : [];
+
+    const streamHits = [];
+    const seenIds = new Set();
+    const maxLen = Math.max(ytHits.length, scHits.length);
+    for (let i = 0; i < maxLen; i++) {
+      for (const item of [ytHits[i], scHits[i]]) {
+        if (item && item.id && !seenIds.has(item.id)) {
+          seenIds.add(item.id);
+          streamHits.push(item);
+        }
       }
-    } catch {}
-    await loadRadioStations(q, 'search-results-list');
-    renderTrackRows(listEl, [...localHits, ...streamHits, ...radioStations]);
+    }
+    const combined = [...localHits, ...streamHits, ...stationHits];
+    if (!combined.length) {
+      listEl.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">No matching tracks or stations found. Try another search term.</div>';
+      return;
+    }
+    renderTrackRows(listEl, combined);
   }
 
   // =========================================================================
@@ -1894,7 +2073,11 @@
       const data = platformLinks[k];
       if (!data?.isConnected) return;
       const m = PLATFORM_META[k];
-      const hubTracks = (data.recommendedTracks?.length ? data.recommendedTracks : data.likedTracks) || [];
+      const hubTracks = (
+        data.recommendedTracks?.length
+          ? data.recommendedTracks
+          : (data.likedTracks?.length ? data.likedTracks : data.playlists?.find((p) => p.tracks?.length)?.tracks)
+      ) || [];
       const block = document.createElement('div');
       block.className = 'platform-home-block';
       const cid = `home-hub-carousel-${k}`;
@@ -2037,7 +2220,8 @@
       }
       pls.forEach((pl) => {
         const row = document.createElement('div'); row.className = 'track-row liquid-card';
-        const art = pl.artworkUrl ? `<img src="${pl.artworkUrl}" alt="">` : `<span>${m.badge}</span>`;
+        const artUrl = pl.artworkUrl || pl.tracks?.[0]?.artworkUrl || pl.tracks?.[0]?.artwork || '';
+        const art = artUrl ? `<img src="${artUrl}" alt="">` : `<span>${m.badge}</span>`;
         row.innerHTML = `<div class="track-art">${art}</div><div class="track-info"><strong></strong><span></span></div><span class="fmt-pill">${pl.trackCount || (pl.tracks || []).length} TRACKS</span>`;
         row.querySelector('strong').textContent = pl.title;
         row.querySelector('span').textContent = pl.description || m.name;
@@ -2056,10 +2240,17 @@
       topBtns[0].addEventListener('click', () => downloadPlaylistToDevice(trackList, m.name));
       topBtns[1].addEventListener('click', () => playTrack(trackList[0], trackList));
       content.appendChild(topActionRow);
+      const stackEl = document.createElement('div'); stackEl.className = 'track-stack';
+      renderTrackRows(stackEl, trackList);
+      content.appendChild(stackEl);
+    } else {
+      const emp = document.createElement('div');
+      emp.className = 'settings-card liquid-card';
+      emp.style.cssText = 'text-align:center;padding:22px 16px;';
+      emp.innerHTML = `<strong style="display:block;font-size:14px;margin-bottom:6px;">${activePlatformSubTab === 'liked' ? `No Liked Tracks Synced Yet` : `No Featured Picks Cached Yet`}</strong><p class="sec-sub" style="margin-bottom:14px;">Tap Sync Now to pull fresh tracks from ${m.name}, or search above to stream anything live.</p><button type="button" class="prism-btn-sm">&#8635; Sync ${m.name} Picks</button>`;
+      emp.querySelector('button').addEventListener('click', () => syncPlatformHub(activePlatformKey));
+      content.appendChild(emp);
     }
-    const stackEl = document.createElement('div'); stackEl.className = 'track-stack';
-    renderTrackRows(stackEl, trackList);
-    content.appendChild(stackEl);
   }
 
   async function importHubPlaylistUrl(key, rawUrl) {
@@ -2095,7 +2286,7 @@
     renderPlatformHub();
     try {
       const res = await fetch(
-        `${WORKER_URL}/api/stream/links/playlist-tracks?platform=${encodeURIComponent(activePlatformKey)}&playlistId=${encodeURIComponent(pl.id)}`,
+        `${WORKER_URL}/api/stream/links/playlist-tracks?platform=${encodeURIComponent(activePlatformKey)}&playlistId=${encodeURIComponent(pl.id)}&playlistTitle=${encodeURIComponent(pl.title || '')}`,
         { headers: { Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' } }
       );
       if (res.ok) {

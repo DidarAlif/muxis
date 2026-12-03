@@ -347,23 +347,33 @@
   </div>
 
   <!-- =======================================================================
-       MOBILE AUDIO STUDIO SHEET (EQ + Bass/Treble/Preamp + Karaoke + Reverb)
+       MECHANICAL AUDIO STUDIO DSP RACK (10-Band Faders + Rotary Knobs + FX)
        ======================================================================= -->
   <div id="studio-sheet-backdrop" class="sheet-backdrop">
-    <div class="bottom-sheet" role="dialog" aria-label="Audio Studio DSP">
+    <div class="bottom-sheet mech-console-sheet" role="dialog" aria-label="Audio Studio DSP">
       <div class="sheet-handle"></div>
-      <div class="sheet-head">
+      <div class="sheet-head mech-console-head">
         <div style="display: flex; align-items: center; gap: 10px;">
           <div class="studio-badge-icon">&#127899;</div>
           <div>
-            <strong style="font-size: 16px;">Audio Studio DSP</strong>
-            <span style="display: block; font-size: 11px; color: var(--text-muted);">10-Band EQ &middot; Karaoke Cut &middot; Spatial Reverb &middot; Speed</span>
+            <strong style="font-size: 15px; letter-spacing: 0.5px;">MUXIS MASTERING DSP</strong>
+            <span style="display: block; font-size: 11px; color: var(--text-muted);">Mechanical Faders &middot; Rotary Pots &middot; Real-Time DSP</span>
           </div>
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
-          <label class="bypass-switch"><input id="eq-bypass-toggle" type="checkbox" checked><span></span></label>
+          <label class="bypass-switch" title="Master DSP Bypass"><input id="eq-bypass-toggle" type="checkbox" checked><span></span></label>
           <button id="close-studio-btn" type="button" class="pb-icon-btn">&times;</button>
         </div>
+      </div>
+
+      <!-- Phosphor OLED Curve Screen -->
+      <div class="mech-oled-bezel">
+        <div class="mech-oled-topbar">
+          <span class="mech-oled-dot" id="eq-oled-led"></span>
+          <span id="eq-oled-status">DSP RESPONSE ANALYZER</span>
+          <span style="margin-left:auto;">&plusmn;12 dB</span>
+        </div>
+        <canvas id="eq-curve-canvas" height="82"></canvas>
       </div>
 
       <div class="chips-scroll" id="studio-preset-chips">
@@ -377,35 +387,34 @@
         <button type="button" class="filter-chip" data-preset="Flat">Flat</button>
       </div>
 
-      <!-- Horizontal Scrollable 10-Band Vertical Rack -->
-      <div class="dsp-panel-box">
+      <!-- Horizontal Scrollable 10-Band Hardware Mixer Rack -->
+      <div class="dsp-panel-box mech-chassis">
         <div class="sec-head" style="margin-bottom: 6px;">
-          <strong style="font-size: 13px;">10-Band Parametric EQ</strong>
-          <button id="eq-reset-flat-btn" type="button" class="link-action">Reset Flat</button>
+          <strong style="font-size: 12px; font-family: var(--font-mono); letter-spacing: 0.9px;">10-CHANNEL MIXER RACK</strong>
+          <button id="eq-reset-flat-btn" type="button" class="link-action">Zero Flat</button>
         </div>
         <div id="eq-sliders-container" class="eq-rack-scroll"></div>
       </div>
 
-      <!-- Acoustic Enhancement Drives -->
-      <div class="dsp-panel-box">
-        <strong style="font-size: 13px; display: block; margin-bottom: 10px;">Acoustic Enhancement</strong>
-        <div class="dsp-slider-row"><span>Bass Boost <b id="val-bass">0%</b></span><input id="dsp-bass-range" type="range" min="0" max="100" value="0"></div>
-        <div class="dsp-slider-row"><span>Treble Air <b id="val-treble">0%</b></span><input id="dsp-treble-range" type="range" min="0" max="100" value="0"></div>
-        <div class="dsp-slider-row"><span>Preamp Gain <b id="val-preamp">+0.0 dB</b></span><input id="dsp-preamp-range" type="range" min="-6" max="6" step="0.5" value="0"></div>
+      <!-- Mechanical Rotary Potentiometer Deck -->
+      <div class="dsp-panel-box mech-chassis">
+        <div class="sec-head" style="margin-bottom: 10px;">
+          <strong style="font-size: 12px; font-family: var(--font-mono); letter-spacing: 0.9px;">ANALOG ROTARY POTENTIOMETERS</strong>
+          <span style="font-size: 10px; color: var(--text-muted);">Drag up/down &middot; Double-tap reset</span>
+        </div>
+        <div id="mech-knob-deck" class="mech-knob-grid"></div>
       </div>
 
-      <!-- Creative DSP & Reverb -->
-      <div class="dsp-panel-box">
-        <strong style="font-size: 13px; display: block; margin-bottom: 10px;">Creative DSP &amp; Reverb</strong>
-        <div class="chips-scroll" style="padding-bottom: 8px;">
-          <button id="fx-slowed-btn" type="button" class="filter-chip">Slowed + Reverb</button>
-          <button id="fx-karaoke-btn" type="button" class="filter-chip">Karaoke / Vocal Cut</button>
-          <button id="fx-reverb-btn" type="button" class="filter-chip">Spatial Reverb</button>
+      <!-- Creative Hardware Switchboard -->
+      <div class="dsp-panel-box mech-chassis">
+        <div class="sec-head" style="margin-bottom: 10px;">
+          <strong style="font-size: 12px; font-family: var(--font-mono); letter-spacing: 0.9px;">HARDWARE DSP SWITCHES</strong>
+          <button id="fx-reset-all-btn" type="button" class="ghost-btn-sm">Reset All DSP</button>
         </div>
-        <div class="dsp-slider-row"><span>Playback Speed <b id="val-speed">1.00x</b></span><input id="dsp-speed-range" type="range" min="0.5" max="2.0" step="0.05" value="1.0"></div>
-        <div id="vocal-cut-row" class="dsp-slider-row" style="display: none;"><span>Vocal Cut Mix <b id="val-vocal">85%</b></span><input id="dsp-vocal-range" type="range" min="0" max="100" value="85"></div>
-        <div style="text-align: right; margin-top: 6px;">
-          <button id="fx-reset-all-btn" type="button" class="ghost-btn-sm">Reset Effects</button>
+        <div class="mech-switch-row">
+          <button id="fx-slowed-btn" type="button" class="mech-switch-btn"><span class="led-pip"></span>Slowed + Reverb</button>
+          <button id="fx-karaoke-btn" type="button" class="mech-switch-btn"><span class="led-pip"></span>Karaoke Cut</button>
+          <button id="fx-reverb-btn" type="button" class="mech-switch-btn"><span class="led-pip"></span>Spatial Reverb</button>
         </div>
       </div>
     </div>

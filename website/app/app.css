@@ -429,34 +429,125 @@ a { color: inherit; text-decoration: none; }
 .sort-select option { background: #0b111c; color: #fff; }
 
 .eq-rack-scroll {
-  display: flex; gap: 10px; overflow-x: auto; padding: 6px 2px 10px; scrollbar-width: none;
+  display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 10px; scrollbar-width: none;
 }
 .eq-rack-scroll::-webkit-scrollbar { display: none; }
 
-.dsp-panel-box {
-  background: rgba(6, 9, 16, 0.65); border: 1px solid var(--border);
+.mech-console-sheet {
+  background: linear-gradient(180deg, #171d29 0%, #0b0f16 100%) !important;
+  border-top: 1.5px solid #2e384b !important;
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.72);
+}
+
+.dsp-panel-box.mech-chassis {
+  position: relative;
+  background: linear-gradient(180deg, #161c27 0%, #0c1018 100%);
+  border: 1px solid #2c3648;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 8px 20px rgba(0, 0, 0, 0.45);
   border-radius: 16px; padding: 13px; margin-bottom: 12px;
 }
 
-.eq-band-col {
-  width: 52px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 8px 4px; border-radius: 12px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08);
+.mech-oled-bezel {
+  background: #05080d; border: 1.5px solid #283244; border-radius: 12px;
+  padding: 6px 10px 4px; margin-bottom: 12px;
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.85);
 }
-.eq-db { font-family: var(--font-mono); font-size: 10px; color: var(--accent); font-weight: 700; }
-.eq-hz { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
-.eq-vert-wrap { height: 118px; width: 32px; display: flex; align-items: center; justify-content: center; }
+.mech-oled-topbar {
+  display: flex; align-items: center; gap: 6px; font-family: var(--font-mono);
+  font-size: 9.5px; font-weight: 800; letter-spacing: 0.9px; color: #8c9cb6; margin-bottom: 2px;
+}
+.mech-oled-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+#eq-curve-canvas { width: 100%; height: 78px; display: block; }
+
+.eq-band-col {
+  width: 54px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 8px 4px; border-radius: 11px;
+  background: linear-gradient(180deg, #121721 0%, #090c12 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.eq-db {
+  font-family: var(--font-mono); font-size: 9.5px; color: var(--accent); font-weight: 800;
+  background: #05080d; padding: 2px 6px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.eq-hz {
+  font-family: var(--font-mono); font-size: 9.5px; color: #b7c3d6; font-weight: 700;
+  background: rgba(255, 255, 255, 0.05); padding: 2px 6px; border-radius: 4px;
+}
+.eq-vert-wrap {
+  position: relative; height: 122px; width: 34px; display: flex; align-items: center; justify-content: center;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 13px,
+    rgba(160, 175, 200, 0.18) 13px,
+    rgba(160, 175, 200, 0.18) 14px
+  );
+  border-radius: 6px;
+}
 .eq-range {
-  width: 110px; transform: rotate(-90deg); accent-color: var(--accent); cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+  width: 112px; height: 6px; border-radius: 3px;
+  background: #04060a; border: 1px solid rgba(255, 255, 255, 0.12);
+  transform: rotate(-90deg); cursor: grab; outline: none;
+}
+.eq-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 18px; height: 26px; border-radius: 4px;
+  background: linear-gradient(90deg, #5d687d 0%, #2b3343 45%, #1d232f 55%, #556177 100%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+.eq-range::-moz-range-thumb {
+  width: 18px; height: 26px; border-radius: 4px;
+  background: linear-gradient(90deg, #5d687d, #2b3343, #556177);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
 }
 
-.dsp-slider-row {
-  display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px;
+.mech-knob-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 10px;
 }
-.dsp-slider-row span {
-  display: flex; justify-content: space-between; font-size: 12px; color: var(--text-secondary);
+@media (max-width: 440px) {
+  .mech-knob-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.dsp-slider-row b { font-family: var(--font-mono); color: var(--accent); }
-.dsp-slider-row input { width: 100%; accent-color: var(--accent); }
+.mech-knob-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 5px; user-select: none; touch-action: none;
+}
+.mech-knob-label {
+  font-size: 9.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #b5c0d4;
+}
+.mech-knob-svg {
+  width: 68px; height: 68px; cursor: grab; filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.65));
+}
+.mech-knob-svg:active { cursor: grabbing; }
+.mech-knob-readout {
+  font-family: var(--font-mono); font-size: 10px; font-weight: 800; color: var(--accent);
+  background: #06090e; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 5px; padding: 2px 7px;
+}
+
+.mech-switch-row {
+  display: flex; flex-wrap: wrap; gap: 8px;
+}
+.mech-switch-btn {
+  display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 10px;
+  font-size: 12px; font-weight: 800; color: #b9c4d6; cursor: pointer;
+  background: linear-gradient(180deg, #232b3a 0%, #141923 100%);
+  border: 1px solid #343f54; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+.mech-switch-btn .led-pip {
+  width: 8px; height: 8px; border-radius: 50%; background: #293243; transition: all 0.15s ease;
+}
+.mech-switch-btn.active {
+  color: #fff; border-color: var(--accent);
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.28), rgba(var(--accent-rgb), 0.12));
+  box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.28);
+}
+.mech-switch-btn.active .led-pip {
+  background: var(--accent); box-shadow: 0 0 8px var(--accent);
+}
 
 /* Aurora Now Playing Panes (Stage / Lyrics / Queue) */
 .aurora-np-overlay {

@@ -241,7 +241,9 @@ class SoundCloudMusicProvider implements MusicProvider {
     final m = Map<String, dynamic>.from(raw);
     final inner = m['playlist'] is Map
         ? Map<String, dynamic>.from(m['playlist'] as Map)
-        : m;
+        : (m['system_playlist'] is Map
+              ? Map<String, dynamic>.from(m['system_playlist'] as Map)
+              : m);
     final id = inner['id']?.toString() ?? '';
     final title = inner['title']?.toString().trim() ?? '';
     if (id.isEmpty || title.isEmpty) return null;
@@ -257,7 +259,8 @@ class SoundCloudMusicProvider implements MusicProvider {
         ? parsedTracks.first.artworkUrl
         : null;
     final art = _upgradeArtworkUrl(
-      inner['artwork_url']?.toString(),
+      inner['artwork_url']?.toString() ??
+          inner['calculated_artwork_url']?.toString(),
       avatarFallback: firstTrackArt ?? user['avatar_url']?.toString(),
     );
     final count =
@@ -359,14 +362,57 @@ class SoundCloudMusicProvider implements MusicProvider {
     return out;
   }
 
-  Future<List<Track>> fetchPlaylistTracks(String playlistId) async {
-    final data = await _getV2(
-      '/playlists/$playlistId',
+  Future<List<Track>> fetchPlaylistTracks(
+    String playlistId, {
+    String? playlistTitle,
+  }) async {
+    final cleanId = playlistId.trim();
+    if (cleanId.isEmpty) return [];
+
+    final encodedId = Uri.encodeComponent(cleanId);
+    final isSystemPlaylist =
+        cleanId.contains('system-playlists') ||
+        cleanId.startsWith('soundcloud:');
+
+    Map<String, dynamic>? data;
+    if (isSystemPlaylist) {
+      data = await _getV2(
+        '/system-playlists/$encodedId',
+        query: {'representation': 'full'},
+        withAuth: false,
+      );
+      data ??= await _getV2(
+        '/system-playlists/$encodedId',
+        query: {'representation': 'full'},
+      );
+      if (data == null && cleanId.contains(':')) {
+        final slug = cleanId.split(':').last.trim();
+        if (slug.isNotEmpty) {
+          data = await _getV2(
+            '/resolve',
+            query: {
+              'url':
+                  'https://soundcloud.com/discover/sets/trending-by-genre:$slug',
+            },
+            withAuth: false,
+          );
+        }
+      }
+    }
+
+    data ??= await _getV2(
+      '/playlists/$encodedId',
       query: {'representation': 'full'},
     );
-    if (data == null) return [];
+    if (data == null && !isSystemPlaylist) {
+      data = await _getV2(
+        '/system-playlists/$encodedId',
+        query: {'representation': 'full'},
+        withAuth: false,
+      );
+    }
 
-    final rawTracks = (data['tracks'] as List<dynamic>?) ?? const [];
+    final rawTracks = (data?['tracks'] as List<dynamic>?) ?? const [];
     final resolved = <Track>[];
     final missingIds = <int>[];
 
@@ -382,18 +428,19 @@ class SoundCloudMusicProvider implements MusicProvider {
     if (missingIds.isNotEmpty) {
       for (int i = 0; i < missingIds.length; i += 40) {
         final chunk = missingIds.skip(i).take(40).toList();
-        final tracksData = await _getV2(
-          '/tracks',
-          query: {'ids': chunk.join(',')},
-          withAuth: false,
-        );
-        // /tracks?ids=... returns a JSON array rather than Map on SoundCloud
-        if (tracksData == null) {
-          final list = await _fetchTracksByIds(chunk);
-          resolved.addAll(list);
-        }
+        final list = await _fetchTracksByIds(chunk);
+        resolved.addAll(list);
       }
     }
+
+    if (resolved.isEmpty &&
+        isSystemPlaylist &&
+        playlistTitle != null &&
+        playlistTitle.trim().isNotEmpty) {
+      final fallback = await search('${playlistTitle.trim()} music');
+      resolved.addAll(fallback.take(25));
+    }
+
     return resolved;
   }
 
@@ -401,19 +448,32 @@ class SoundCloudMusicProvider implements MusicProvider {
     if (ids.isEmpty) return [];
     final cid = await _ensureClientId();
     if (cid == null || cid.isEmpty) return [];
-    try {
-      final res = await _dio.get(
-        '$_apiBase/tracks',
-        queryParameters: {'ids': ids.join(','), 'client_id': cid},
-        options: Options(headers: const {'User-Agent': _browserUa}),
-      );
-      if (res.statusCode == 200 && res.data is List) {
-        return (res.data as List)
-            .map((e) => _parseTrackMap(e))
-            .whereType<Track>()
-            .toList();
-      }
-    } catch (_) {}
+    final oauth = (await _prefs.getScOAuthToken())
+            ?.replaceAll(RegExp(r'^(OAuth|Bearer)\s+', caseSensitive: false), '')
+            .trim() ??
+        '';
+    final authAttempts = <String?>[if (oauth.isNotEmpty) 'OAuth $oauth', null];
+    for (final auth in authAttempts) {
+      try {
+        final res = await _dio.get(
+          '$_apiBase/tracks',
+          queryParameters: {'ids': ids.join(','), 'client_id': cid},
+          options: Options(
+            headers: {
+              'User-Agent': _browserUa,
+              if (auth != null) 'Authorization': auth,
+            },
+            validateStatus: (s) => s != null && s < 500,
+          ),
+        );
+        if (res.statusCode == 200 && res.data is List) {
+          return (res.data as List)
+              .map((e) => _parseTrackMap(e))
+              .whereType<Track>()
+              .toList();
+        }
+      } catch (_) {}
+    }
     return [];
   }
 

@@ -192,6 +192,7 @@ interface ResolvedYtStream {
   url: string;
   userAgent?: string;
   via: string;
+  hlsM3u8Url?: string;
 }
 
 const _ytResolveCache = new Map<string, { resolved: ResolvedYtStream; exp: number }>();
@@ -325,7 +326,10 @@ async function resolveBridgeDownloadStream(
   query: string,
   requireFullGet = true
 ): Promise<ResolvedYtStream | null> {
-  const cleanQ = query.trim();
+  const cleanQ = query
+    .replace(/\s*[(\[](?:official|music video|video|mv|lyrics?|audio|hd|4k|hq|remaster(?:ed)?|live|explicit)[^)\]]*[)\]]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!cleanQ) return null;
 
   const [audRes, scTracks] = await Promise.all([
@@ -336,12 +340,13 @@ async function resolveBridgeDownloadStream(
     searchSoundCloudTracks(cleanQ).catch(() => []),
   ]);
 
+  const minBytes = requireFullGet ? 900_000 : 0;
   if (audRes?.ok) {
     const ad = (await audRes.json()) as { data?: Array<{ id?: string; duration?: number }> };
     for (const item of ad.data ?? []) {
       if (!item.id || (item.duration && item.duration < 45)) continue;
       const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=MUXIS`;
-      const probe = await isPlayableAudioUrl(streamUrl, undefined, 900_000, requireFullGet);
+      const probe = await isPlayableAudioUrl(streamUrl, undefined, minBytes, requireFullGet);
       if (probe.ok) {
         return { url: streamUrl, via: 'audius-bridge' };
       }
@@ -349,11 +354,13 @@ async function resolveBridgeDownloadStream(
   }
 
   for (const sc of scTracks.filter((t) => t.audioFormat !== 'SoundCloud Preview').slice(0, 4)) {
-    const scUrl = await resolveSoundCloudStreamUrl(sc.id, undefined, true).catch(() => null);
-    if (scUrl) {
-      const probe = await isPlayableAudioUrl(scUrl, undefined, 900_000, requireFullGet);
-      if (probe.ok) {
-        return { url: scUrl, via: 'soundcloud-bridge' };
+    const scTarget = await resolveSoundCloudDownloadTarget(sc.id).catch(() => null);
+    if (scTarget) {
+      if (scTarget.protocol !== 'hls') {
+        const probe = await isPlayableAudioUrl(scTarget.url, undefined, minBytes, requireFullGet);
+        if (probe.ok) return { url: scTarget.url, via: 'soundcloud-bridge' };
+      } else {
+        return { url: scTarget.url, via: 'soundcloud-hls', hlsM3u8Url: scTarget.url };
       }
     }
   }
@@ -543,56 +550,74 @@ export async function handleStreamRoute(
 
   // 1. YouTube Music / Audius Trending Discovery
   if (path === '/api/stream/yt/home' && request.method === 'GET') {
-    const tracks: StreamTrackDTO[] = [];
-    try {
-      const ytRes = await fetch(YT_BROWSE_URL, {
+    const ytHeaders = {
+      'Content-Type': 'application/json',
+      Origin: YT_MUSIC_ORIGIN,
+      Referer: `${YT_MUSIC_ORIGIN}/`,
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    };
+    const [chartsTracks, mixTracks, audTracks] = await Promise.all([
+      fetch(YT_BROWSE_URL, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Origin: YT_MUSIC_ORIGIN,
-          Referer: `${YT_MUSIC_ORIGIN}/`,
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        },
+        headers: ytHeaders,
         body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_charts' }),
-        signal: AbortSignal.timeout(7000),
-      });
-      if (ytRes.ok) {
-        const ytData = await ytRes.json();
-        tracks.push(...extractResponsiveItems(ytData).slice(0, 18));
-      }
-    } catch {}
-
-    // Always supplement / fallback cleanly with direct-streaming Audius trending Hi-Fi tracks
-    try {
-      const audRes = await fetch('https://discoveryprovider.audius.co/v1/tracks/trending?app_name=MUXIS&limit=16', {
+        signal: AbortSignal.timeout(6500),
+      })
+        .then(async (r) => (r.ok ? extractResponsiveItems(await r.json()).slice(0, 14) : []))
+        .catch(() => [] as StreamTrackDTO[]),
+      fetch(YT_SEARCH_URL, {
+        method: 'POST',
+        headers: ytHeaders,
+        body: JSON.stringify({
+          context: WEB_REMIX_CTX,
+          query: 'top global music hits official audio',
+          params: 'EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D',
+        }),
+        signal: AbortSignal.timeout(6500),
+      })
+        .then(async (r) => (r.ok ? extractResponsiveItems(await r.json()).slice(0, 12) : []))
+        .catch(() => [] as StreamTrackDTO[]),
+      fetch('https://discoveryprovider.audius.co/v1/tracks/trending?app_name=MUXIS&limit=14', {
         signal: AbortSignal.timeout(6000),
-      });
-      if (audRes.ok) {
-        const audData = (await audRes.json()) as {
-          data?: Array<{
-            id?: string;
-            title?: string;
-            duration?: number;
-            user?: { name?: string };
-            artwork?: { '480x480'?: string; '150x150'?: string };
-          }>;
-        };
-        for (const item of audData.data ?? []) {
-          if (!item.id || !item.title) continue;
-          tracks.push({
-            id: `aud-${item.id}`,
-            title: item.title,
-            artist: item.user?.name || 'Audius Artist',
-            album: 'Trending Open Stream',
-            durationSec: Number(item.duration || 180),
-            artworkUrl: item.artwork?.['480x480'] || item.artwork?.['150x150'] || null,
-            source: 'audius',
-            audioFormat: 'MP3 320kbps',
-            streamUrl: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(item.id)}/stream?app_name=MUXIS`,
-          });
-        }
+      })
+        .then(async (r) => {
+          if (!r.ok) return [] as StreamTrackDTO[];
+          const audData = (await r.json()) as {
+            data?: Array<{
+              id?: string;
+              title?: string;
+              duration?: number;
+              user?: { name?: string };
+              artwork?: { '480x480'?: string; '150x150'?: string };
+            }>;
+          };
+          return (audData.data ?? [])
+            .filter((item) => item.id && item.title)
+            .map(
+              (item): StreamTrackDTO => ({
+                id: `aud-${item.id}`,
+                title: item.title!,
+                artist: item.user?.name || 'Audius Artist',
+                album: 'Trending Open Stream',
+                durationSec: Number(item.duration || 180),
+                artworkUrl: item.artwork?.['480x480'] || item.artwork?.['150x150'] || null,
+                source: 'audius',
+                audioFormat: 'MP3 320kbps',
+                streamUrl: `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(item.id!)}/stream?app_name=MUXIS`,
+              })
+            );
+        })
+        .catch(() => [] as StreamTrackDTO[]),
+    ]);
+
+    const tracks: StreamTrackDTO[] = [];
+    const seen = new Set<string>();
+    for (const item of [...chartsTracks, ...mixTracks, ...audTracks]) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        tracks.push(item);
       }
-    } catch {}
+    }
 
     return json({ tracks }, 200);
   }
@@ -673,6 +698,10 @@ export async function handleStreamRoute(
     if (!resolved) {
       return err('Could not resolve playable YouTube audio stream from upstream.', 502);
     }
+    if (resolved.hlsM3u8Url) {
+      const hlsResp = await assembleSoundCloudHlsDownload(resolved.hlsM3u8Url, corsHeaders, filename, isDownload);
+      if (hlsResp) return hlsResp;
+    }
 
     let upstream = await fetchWithHeaderTimeout(
       resolved.url,
@@ -716,20 +745,24 @@ export async function handleStreamRoute(
     const trackId = (url.searchParams.get('trackId') ?? '').trim();
     if (!trackId) return err('Missing trackId parameter.', 400);
     const isDownload = url.searchParams.get('download') === '1';
+    const wantHlsManifest = url.searchParams.get('format') === 'hls';
     const fallbackQ = [url.searchParams.get('artist'), url.searchParams.get('title')].filter(Boolean).join(' ').trim();
     const filename = url.searchParams.get('filename') || url.searchParams.get('title') || trackId;
 
-    if (isDownload && url.searchParams.get('mode') !== 'url') {
+    if (url.searchParams.get('mode') !== 'url' && !wantHlsManifest) {
       const scTarget = await resolveSoundCloudDownloadTarget(trackId);
       if (scTarget) {
         if (scTarget.protocol === 'hls') {
-          const hlsResp = await assembleSoundCloudHlsDownload(scTarget.url, corsHeaders, filename);
+          const hlsResp = await assembleSoundCloudHlsDownload(scTarget.url, corsHeaders, filename, isDownload);
           if (hlsResp) return hlsResp;
         } else {
-          const probe = await isPlayableAudioUrl(scTarget.url, undefined, 900_000, true);
+          const probe = await isPlayableAudioUrl(scTarget.url, undefined, isDownload ? 900_000 : 0, isDownload);
           if (probe.ok) {
-            const up = await fetchWithHeaderTimeout(scTarget.url, {}, 25000);
-            if (up.ok || up.status === 206) return buildRelayAudioResponse(up, corsHeaders, true, filename);
+            const reqH = new Headers();
+            const range = request.headers.get('Range');
+            if (range && !isDownload) reqH.set('Range', range);
+            const up = await fetchWithHeaderTimeout(scTarget.url, reqH, isDownload ? 25000 : 15000);
+            if (up.ok || up.status === 206) return buildRelayAudioResponse(up, corsHeaders, isDownload, filename);
           }
         }
       }
@@ -743,8 +776,12 @@ export async function handleStreamRoute(
         target = { url: directUrl, via: 'soundcloud' };
       }
     }
-    if (!target && isDownload && fallbackQ) {
-      target = await resolveBridgeDownloadStream(fallbackQ, true);
+    if (!target && fallbackQ) {
+      target = await resolveBridgeDownloadStream(fallbackQ, isDownload);
+      if (target?.hlsM3u8Url) {
+        const hlsResp = await assembleSoundCloudHlsDownload(target.hlsM3u8Url, corsHeaders, filename, isDownload);
+        if (hlsResp) return hlsResp;
+      }
     }
     if (!target) return err('SoundCloud stream unavailable for this track.', 502);
     if (url.searchParams.get('mode') === 'url') {
@@ -837,6 +874,10 @@ export async function handleStreamRoute(
     if (!resolved) {
       return err('Could not resolve a downloadable audio file for this track.', 502);
     }
+    if (resolved.hlsM3u8Url) {
+      const hlsResp = await assembleSoundCloudHlsDownload(resolved.hlsM3u8Url, corsHeaders, filename, true);
+      if (hlsResp) return hlsResp;
+    }
 
     const reqHeaders = new Headers();
     if (resolved.userAgent) reqHeaders.set('User-Agent', resolved.userAgent);
@@ -913,7 +954,7 @@ export async function handleStreamRoute(
       if (duration && Number(duration) > 0) qs.set('duration', duration);
 
       const getRes = await fetch(`https://lrclib.net/api/get?${qs.toString()}`, {
-        headers: { 'User-Agent': 'MUXIS/1.2.23 (Web Audio Player)' },
+        headers: { 'User-Agent': 'MUXIS/1.2.24 (Web Audio Player)' },
         signal: AbortSignal.timeout(5000),
       });
       if (getRes.ok) {
@@ -929,7 +970,7 @@ export async function handleStreamRoute(
 
       const srRes = await fetch(
         `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`.trim())}`,
-        { headers: { 'User-Agent': 'MUXIS/1.2.23 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
+        { headers: { 'User-Agent': 'MUXIS/1.2.24 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
       );
       if (srRes.ok) {
         const list = (await srRes.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string; instrumental?: boolean }>;
