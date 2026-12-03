@@ -25,39 +25,237 @@ String formatEqFreqLabel(int hz) {
   return '$hz';
 }
 
-/// Immediate pan recognizer that claims pointer drags within 2px so rotary
-/// knobs & faders never lose the gesture arena to parent ListView / BottomSheet.
-class _ImmediateControlPanRecognizer extends PanGestureRecognizer {
-  Offset? _origin;
-  bool _resolved = false;
+/// Zero-slop rotary drag recognizer with built-in double-tap detection so knobs
+/// never wait on PanGestureRecognizer's 18px kPanSlop or fight parent scrollers.
+class _DirectRotaryRecognizer extends OneSequenceGestureRecognizer {
+  bool enabled;
+  VoidCallback? onDragStart;
+  ValueChanged<Offset>? onDragDelta;
+  VoidCallback? onDragEnd;
+  VoidCallback? onDoubleTap;
 
-  _ImmediateControlPanRecognizer({super.debugOwner});
+  int? _activePointer;
+  Offset? _origin;
+  Offset? _lastPos;
+  bool _accepted = false;
+  double _maxTravel = 0.0;
+  DateTime? _lastTapAt;
+
+  _DirectRotaryRecognizer({super.debugOwner, this.enabled = true});
+
+  @override
+  String get debugDescription => 'direct_rotary_knob';
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      enabled && _activePointer == null && super.isPointerAllowed(event);
 
   @override
   void addAllowedPointer(PointerDownEvent event) {
+    _activePointer = event.pointer;
     _origin = event.position;
-    _resolved = false;
-    super.addAllowedPointer(event);
+    _lastPos = event.position;
+    _accepted = false;
+    _maxTravel = 0.0;
+    startTrackingPointer(event.pointer, event.transform);
+  }
+
+  @override
+  void acceptGesture(int pointer) {
+    if (pointer == _activePointer && !_accepted) {
+      _accepted = true;
+      onDragStart?.call();
+    }
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    if (pointer == _activePointer) {
+      if (_accepted) {
+        _accepted = false;
+        onDragEnd?.call();
+      }
+      _activePointer = null;
+      _origin = null;
+      _lastPos = null;
+      stopTrackingPointer(pointer);
+    }
   }
 
   @override
   void handleEvent(PointerEvent event) {
-    if (!_resolved &&
-        event is PointerMoveEvent &&
-        _origin != null &&
-        (event.position - _origin!).distance >= 2.0) {
-      _resolved = true;
-      resolve(GestureDisposition.accepted);
+    if (event.pointer != _activePointer) return;
+    if (event is PointerMoveEvent && _origin != null && _lastPos != null) {
+      final delta = event.position - _lastPos!;
+      _lastPos = event.position;
+      _maxTravel = math.max(_maxTravel, (event.position - _origin!).distance);
+      if (!_accepted && _maxTravel >= 1.5) {
+        _accepted = true;
+        resolve(GestureDisposition.accepted);
+        onDragStart?.call();
+      }
+      if (_accepted && delta != Offset.zero) {
+        onDragDelta?.call(delta);
+      }
+    } else if (event is PointerUpEvent) {
+      final wasAccepted = _accepted;
+      final tapped = !wasAccepted && _maxTravel < 6.0;
+      _accepted = false;
+      _activePointer = null;
+      _origin = null;
+      _lastPos = null;
+      stopTrackingPointer(event.pointer);
+      if (wasAccepted) {
+        onDragEnd?.call();
+      } else {
+        if (tapped) {
+          final now = DateTime.now();
+          if (_lastTapAt != null &&
+              now.difference(_lastTapAt!).inMilliseconds <= 320) {
+            _lastTapAt = null;
+            onDoubleTap?.call();
+          } else {
+            _lastTapAt = now;
+          }
+        }
+        resolve(GestureDisposition.rejected);
+      }
+    } else if (event is PointerCancelEvent) {
+      final wasAccepted = _accepted;
+      _accepted = false;
+      _activePointer = null;
+      _origin = null;
+      _lastPos = null;
+      stopTrackingPointer(event.pointer);
+      if (wasAccepted) {
+        onDragEnd?.call();
+      }
     }
-    super.handleEvent(event);
   }
 
   @override
-  void didStopTrackingLastPointer(int pointer) {
-    _origin = null;
-    _resolved = false;
-    super.didStopTrackingLastPointer(pointer);
+  void didStopTrackingLastPointer(int pointer) {}
+}
+
+/// Zero-slop vertical fader recognizer that yields horizontal swipes cleanly to the
+/// 10-band horizontal rack while immediately owning vertical slides and taps.
+class _DirectVerticalFaderRecognizer extends OneSequenceGestureRecognizer {
+  bool enabled;
+  VoidCallback? onDragStart;
+  ValueChanged<Offset>? onGlobalPosition;
+  VoidCallback? onDragEnd;
+  VoidCallback? onDoubleTap;
+
+  int? _activePointer;
+  Offset? _origin;
+  bool _accepted = false;
+  bool _rejected = false;
+  double _maxTravel = 0.0;
+  DateTime? _lastTapAt;
+
+  _DirectVerticalFaderRecognizer({super.debugOwner, this.enabled = true});
+
+  @override
+  String get debugDescription => 'direct_vertical_fader';
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      enabled && _activePointer == null && super.isPointerAllowed(event);
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _activePointer = event.pointer;
+    _origin = event.position;
+    _accepted = false;
+    _rejected = false;
+    _maxTravel = 0.0;
+    startTrackingPointer(event.pointer, event.transform);
   }
+
+  @override
+  void acceptGesture(int pointer) {
+    if (pointer == _activePointer && !_accepted) {
+      _accepted = true;
+      onDragStart?.call();
+    }
+  }
+
+  @override
+  void rejectGesture(int pointer) {
+    if (pointer == _activePointer) {
+      if (_accepted) {
+        _accepted = false;
+        onDragEnd?.call();
+      }
+      _rejected = true;
+      _activePointer = null;
+      _origin = null;
+      stopTrackingPointer(pointer);
+    }
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event.pointer != _activePointer) return;
+    if (event is PointerMoveEvent && _origin != null) {
+      final dx = (event.position.dx - _origin!.dx).abs();
+      final dy = (event.position.dy - _origin!.dy).abs();
+      _maxTravel = math.max(_maxTravel, (event.position - _origin!).distance);
+      if (!_accepted && !_rejected) {
+        if (dx >= 6.0 && dx > dy * 1.35) {
+          _rejected = true;
+          _activePointer = null;
+          _origin = null;
+          resolve(GestureDisposition.rejected);
+          stopTrackingPointer(event.pointer);
+          return;
+        }
+        if (dy >= 2.5) {
+          _accepted = true;
+          resolve(GestureDisposition.accepted);
+          onDragStart?.call();
+          onGlobalPosition?.call(event.position);
+        }
+      } else if (_accepted) {
+        onGlobalPosition?.call(event.position);
+      }
+    } else if (event is PointerUpEvent) {
+      final wasAccepted = _accepted;
+      final tapped = !wasAccepted && !_rejected && _maxTravel < 6.0;
+      _accepted = false;
+      _activePointer = null;
+      _origin = null;
+      stopTrackingPointer(event.pointer);
+      if (wasAccepted) {
+        onDragEnd?.call();
+      } else {
+        if (tapped) {
+          final now = DateTime.now();
+          if (_lastTapAt != null &&
+              now.difference(_lastTapAt!).inMilliseconds <= 320) {
+            _lastTapAt = null;
+            onDoubleTap?.call();
+          } else {
+            _lastTapAt = now;
+            onGlobalPosition?.call(event.position);
+          }
+        }
+        resolve(GestureDisposition.rejected);
+      }
+    } else if (event is PointerCancelEvent) {
+      final wasAccepted = _accepted;
+      _accepted = false;
+      _activePointer = null;
+      _origin = null;
+      stopTrackingPointer(event.pointer);
+      if (wasAccepted) {
+        onDragEnd?.call();
+      }
+    }
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
 }
 
 /// Tactile brushed-aluminum CNC chassis panel with prismatic top rim highlight
@@ -267,12 +465,26 @@ class MechanicalRotaryKnob extends StatefulWidget {
 class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
   bool _isDragging = false;
   int _lastStepBucket = -1;
+  double? _dragValue;
+
+  double get _displayValue => _isDragging && _dragValue != null
+      ? _dragValue!
+      : widget.value;
 
   double get _normalized =>
-      ((widget.value - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
+      ((_displayValue - widget.min) / (widget.max - widget.min)).clamp(0.0, 1.0);
+
+  @override
+  void didUpdateWidget(covariant MechanicalRotaryKnob oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isDragging) {
+      _dragValue = widget.value;
+    }
+  }
 
   void _emitValue(double next) {
     final clamped = next.clamp(widget.min, widget.max);
+    _dragValue = clamped;
     final bucket = (((clamped - widget.min) / (widget.max - widget.min)) * 20)
         .round();
     if (!kIsWeb && bucket != _lastStepBucket && _isDragging) {
@@ -282,12 +494,19 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
     widget.onChanged(clamped);
   }
 
-  void _handlePanUpdate(DragUpdateDetails d) {
+  void _handleDragDelta(Offset delta) {
     if (!widget.enabled) return;
     final span = widget.max - widget.min;
-    // Combine upward drag (-dy) and rightward drag (+dx) so both linear swipe & circular sweeps turn smoothly
-    final deltaUnits = (-d.delta.dy + d.delta.dx * 0.72);
-    _emitValue(widget.value + deltaUnits * span / 135.0);
+    final dx = delta.dx;
+    final dy = -delta.dy; // up is positive
+    final double deltaUnits;
+    if ((dx >= 0 && dy >= 0) || (dx <= 0 && dy <= 0)) {
+      deltaUnits = dy + dx * 0.72;
+    } else {
+      deltaUnits = dy.abs() >= dx.abs() ? dy : dx;
+    }
+    final current = _dragValue ?? widget.value;
+    _emitValue(current + deltaUnits * span / 115.0);
   }
 
   @override
@@ -318,42 +537,38 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
       child: RawGestureDetector(
         behavior: HitTestBehavior.opaque,
         gestures: <Type, GestureRecognizerFactory>{
-          _ImmediateControlPanRecognizer:
-              GestureRecognizerFactoryWithHandlers<
-                _ImmediateControlPanRecognizer
-              >(
-                () => _ImmediateControlPanRecognizer(debugOwner: this),
+          _DirectRotaryRecognizer:
+              GestureRecognizerFactoryWithHandlers<_DirectRotaryRecognizer>(
+                () => _DirectRotaryRecognizer(
+                  debugOwner: this,
+                  enabled: widget.enabled,
+                ),
                 (instance) {
                   instance
-                    ..dragStartBehavior = DragStartBehavior.down
-                    ..onStart = (_) {
+                    ..enabled = widget.enabled
+                    ..onDragStart = () {
+                      if (!widget.enabled || !mounted) return;
+                      setState(() {
+                        _isDragging = true;
+                        _dragValue = widget.value;
+                      });
+                    }
+                    ..onDragDelta = _handleDragDelta
+                    ..onDragEnd = () {
+                      if (mounted) {
+                        setState(() {
+                          _isDragging = false;
+                          _dragValue = null;
+                        });
+                      }
+                    }
+                    ..onDoubleTap = () {
                       if (!widget.enabled) return;
-                      setState(() => _isDragging = true);
-                    }
-                    ..onUpdate = _handlePanUpdate
-                    ..onEnd = (_) {
-                      if (_isDragging && mounted) {
-                        setState(() => _isDragging = false);
-                      }
-                    }
-                    ..onCancel = () {
-                      if (_isDragging && mounted) {
-                        setState(() => _isDragging = false);
-                      }
+                      if (!kIsWeb) HapticFeedback.lightImpact();
+                      final def = widget.defaultValue.clamp(widget.min, widget.max);
+                      setState(() => _dragValue = def);
+                      widget.onChanged(def);
                     };
-                },
-              ),
-          DoubleTapGestureRecognizer:
-              GestureRecognizerFactoryWithHandlers<DoubleTapGestureRecognizer>(
-                () => DoubleTapGestureRecognizer(debugOwner: this),
-                (instance) {
-                  instance.onDoubleTap = () {
-                    if (!widget.enabled) return;
-                    if (!kIsWeb) HapticFeedback.lightImpact();
-                    widget.onChanged(
-                      widget.defaultValue.clamp(widget.min, widget.max),
-                    );
-                  };
                 },
               ),
         },
@@ -710,13 +925,41 @@ class MechanicalChannelFader extends StatefulWidget {
 }
 
 class _MechanicalChannelFaderState extends State<MechanicalChannelFader> {
+  final GlobalKey _trackKey = GlobalKey();
   bool _isDragging = false;
+  double? _dragGain;
+
+  double get _effectiveGain => _isDragging && _dragGain != null
+      ? _dragGain!
+      : widget.gainDb;
+
+  @override
+  void didUpdateWidget(covariant MechanicalChannelFader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isDragging) {
+      _dragGain = widget.gainDb;
+    }
+  }
 
   double _offsetToGain(double localY) {
     const inset = 14.0;
     final usable = (widget.faderHeight - inset * 2).clamp(20.0, 400.0);
     final norm = (1.0 - ((localY - inset) / usable)).clamp(0.0, 1.0);
-    return ((norm * 24.0) - 12.0).clamp(-12.0, 12.0);
+    final raw = (norm * 24.0) - 12.0;
+    final snapped = raw.abs() < 0.28 ? 0.0 : (raw * 2.0).round() / 2.0;
+    return snapped.clamp(-12.0, 12.0);
+  }
+
+  void _updateFromGlobal(Offset globalPos) {
+    if (!widget.enabled) return;
+    final box = _trackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final local = box.globalToLocal(globalPos);
+    final nextGain = _offsetToGain(local.dy);
+    if (_dragGain != nextGain) {
+      setState(() => _dragGain = nextGain);
+      widget.onChanged(nextGain);
+    }
   }
 
   @override
@@ -725,10 +968,11 @@ class _MechanicalChannelFaderState extends State<MechanicalChannelFader> {
     final visorBg = isDark
         ? const Color(0xFF06090F)
         : const Color(0xFF151E2C);
-    final formattedGain = widget.gainDb >= 0
-        ? '+${widget.gainDb.toStringAsFixed(1)}'
-        : widget.gainDb.toStringAsFixed(1);
-    final isHot = widget.enabled && widget.gainDb.abs() >= 0.3;
+    final currentGain = _effectiveGain;
+    final formattedGain = currentGain >= 0
+        ? '+${currentGain.toStringAsFixed(1)}'
+        : currentGain.toStringAsFixed(1);
+    final isHot = widget.enabled && currentGain.abs() >= 0.3;
 
     return Listener(
       onPointerSignal: (event) {
@@ -788,57 +1032,51 @@ class _MechanicalChannelFaderState extends State<MechanicalChannelFader> {
             ),
             const SizedBox(height: 6),
             SizedBox(
+              key: _trackKey,
               height: widget.faderHeight,
-              width: 44,
+              width: 46,
               child: RawGestureDetector(
                 behavior: HitTestBehavior.opaque,
                 gestures: <Type, GestureRecognizerFactory>{
-                  _ImmediateControlPanRecognizer:
+                  _DirectVerticalFaderRecognizer:
                       GestureRecognizerFactoryWithHandlers<
-                        _ImmediateControlPanRecognizer
+                        _DirectVerticalFaderRecognizer
                       >(
-                        () => _ImmediateControlPanRecognizer(debugOwner: this),
+                        () => _DirectVerticalFaderRecognizer(
+                          debugOwner: this,
+                          enabled: widget.enabled,
+                        ),
                         (instance) {
                           instance
-                            ..dragStartBehavior = DragStartBehavior.down
-                            ..onDown = (d) {
-                              if (!widget.enabled) return;
-                              setState(() => _isDragging = true);
-                              widget.onChanged(_offsetToGain(d.localPosition.dy));
+                            ..enabled = widget.enabled
+                            ..onDragStart = () {
+                              if (!widget.enabled || !mounted) return;
+                              setState(() {
+                                _isDragging = true;
+                                _dragGain = widget.gainDb;
+                              });
                             }
-                            ..onUpdate = (d) {
-                              if (!widget.enabled) return;
-                              widget.onChanged(_offsetToGain(d.localPosition.dy));
-                            }
-                            ..onEnd = (_) {
-                              if (_isDragging && mounted) {
-                                setState(() => _isDragging = false);
+                            ..onGlobalPosition = _updateFromGlobal
+                            ..onDragEnd = () {
+                              if (mounted) {
+                                setState(() {
+                                  _isDragging = false;
+                                  _dragGain = null;
+                                });
                               }
                             }
-                            ..onCancel = () {
-                              if (_isDragging && mounted) {
-                                setState(() => _isDragging = false);
-                              }
+                            ..onDoubleTap = () {
+                              if (!widget.enabled) return;
+                              if (!kIsWeb) HapticFeedback.lightImpact();
+                              setState(() => _dragGain = 0.0);
+                              widget.onChanged(0.0);
                             };
-                        },
-                      ),
-                  DoubleTapGestureRecognizer:
-                      GestureRecognizerFactoryWithHandlers<
-                        DoubleTapGestureRecognizer
-                      >(
-                        () => DoubleTapGestureRecognizer(debugOwner: this),
-                        (instance) {
-                          instance.onDoubleTap = () {
-                            if (!widget.enabled) return;
-                            if (!kIsWeb) HapticFeedback.lightImpact();
-                            widget.onChanged(0.0);
-                          };
                         },
                       ),
                 },
                 child: CustomPaint(
                   painter: _FaderPainter(
-                    gainDb: widget.gainDb,
+                    gainDb: currentGain,
                     activeColor: widget.activeColor,
                     enabled: widget.enabled,
                     isDark: isDark,

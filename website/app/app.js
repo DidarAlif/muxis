@@ -1187,21 +1187,44 @@
     });
   }
 
+  function setStudioDragLock(locked) {
+    const sheet = document.querySelector('#studio-sheet-backdrop .bottom-sheet');
+    const rack = document.getElementById('eq-sliders-container');
+    if (sheet) sheet.classList.toggle('mech-dragging', locked);
+    if (rack) rack.classList.toggle('mech-dragging', locked);
+  }
+
   function renderMechanicalKnobs() {
     const deck = document.getElementById('mech-knob-deck');
     if (!deck) return;
     const specs = [
-      { id: 'bass', label: 'Sub-Bass', min: 0, max: 1, def: 0.35, get: () => bassBoost, set: (v) => { bassBoost = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--accent)', bipolar: false, disabledByBypass: true },
-      { id: 'treble', label: 'Treble Air', min: 0, max: 1, def: 0.25, get: () => trebleBoost, set: (v) => { trebleBoost = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--secondary)', bipolar: false, disabledByBypass: true },
-      { id: 'preamp', label: 'Pre-Amp', min: -6, max: 6, def: 0, get: () => preampDb, set: (v) => { preampDb = Math.round(v * 2) / 2; }, fmt: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`, accent: 'var(--tertiary)', bipolar: true, disabledByBypass: true },
-      { id: 'speed', label: 'Speed', min: 0.5, max: 2.0, def: 1.0, get: () => playbackSpeed, set: (v) => { playbackSpeed = Math.round(v * 20) / 20; }, fmt: (v) => `${v.toFixed(2)}x`, accent: 'var(--accent)', bipolar: false, disabledByBypass: false },
-      ...(isKaraoke ? [{ id: 'vocal', label: 'Vocal Cut', min: 0, max: 1, def: 0.85, get: () => vocalAttenuation, set: (v) => { vocalAttenuation = v; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--tertiary)', bipolar: false, disabledByBypass: false }] : []),
+      { id: 'bass', label: 'Sub-Bass', min: 0, max: 1, def: 0.35, get: () => bassBoost, set: (v) => { bassBoost = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--accent)', bipolar: false, disabledByBypass: true },
+      { id: 'treble', label: 'Treble Air', min: 0, max: 1, def: 0.25, get: () => trebleBoost, set: (v) => { trebleBoost = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--secondary)', bipolar: false, disabledByBypass: true },
+      { id: 'preamp', label: 'Pre-Amp', min: -6, max: 6, def: 0, get: () => preampDb, set: (v) => { preampDb = Math.abs(v) < 0.12 ? 0 : Math.round(v * 10) / 10; }, fmt: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`, accent: 'var(--tertiary)', bipolar: true, disabledByBypass: true },
+      { id: 'speed', label: 'Speed', min: 0.5, max: 2.0, def: 1.0, get: () => playbackSpeed, set: (v) => { playbackSpeed = Math.abs(v - 1.0) < 0.02 ? 1.0 : Math.round(v * 20) / 20; }, fmt: (v) => `${v.toFixed(2)}x`, accent: 'var(--accent)', bipolar: false, disabledByBypass: false },
+      ...(isKaraoke ? [{ id: 'vocal', label: 'Vocal Cut', min: 0, max: 1, def: 0.85, get: () => vocalAttenuation, set: (v) => { vocalAttenuation = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--tertiary)', bipolar: false, disabledByBypass: false }] : []),
     ];
+
+    const polarPt = (deg, r) => {
+      const a = deg * Math.PI / 180;
+      return `${(40 + Math.cos(a) * r).toFixed(2)} ${(40 + Math.sin(a) * r).toFixed(2)}`;
+    };
+    const describeArc = (d0, d1, r) => {
+      if (Math.abs(d1 - d0) < 0.5) return '';
+      const a0 = Math.min(d0, d1), a1 = Math.max(d0, d1);
+      const large = (a1 - a0) > 180 ? 1 : 0;
+      return `M ${polarPt(a0, r)} A ${r} ${r} 0 ${large} 1 ${polarPt(a1, r)}`;
+    };
 
     deck.innerHTML = '';
     specs.forEach((sp) => {
       const cell = document.createElement('div');
       cell.className = 'mech-knob-cell';
+      cell.tabIndex = 0;
+      cell.setAttribute('role', 'slider');
+      cell.setAttribute('aria-label', sp.label);
+      cell.setAttribute('aria-valuemin', String(sp.min));
+      cell.setAttribute('aria-valuemax', String(sp.max));
       const lbl = document.createElement('span'); lbl.className = 'mech-knob-label'; lbl.textContent = sp.label;
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
@@ -1210,13 +1233,18 @@
       const readout = document.createElement('span'); readout.className = 'mech-knob-readout';
 
       const defs = document.createElementNS(svgNS, 'defs');
-      defs.innerHTML = `<linearGradient id="knobGrad-${sp.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4e5b73"/><stop offset="50%" stop-color="#222a38"/><stop offset="100%" stop-color="#111620"/></linearGradient>`;
+      defs.innerHTML = `<linearGradient id="knobGrad-${sp.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#53617b"/><stop offset="50%" stop-color="#222a38"/><stop offset="100%" stop-color="#10151f"/></linearGradient>`;
       svg.appendChild(defs);
 
-      const halo = document.createElementNS(svgNS, 'circle');
-      halo.setAttribute('cx', '40'); halo.setAttribute('cy', '40'); halo.setAttribute('r', '29');
-      halo.setAttribute('fill', 'none'); halo.setAttribute('stroke-width', '2.5');
-      svg.appendChild(halo);
+      const trackBg = document.createElementNS(svgNS, 'path');
+      trackBg.setAttribute('d', describeArc(135, 405, 34.5));
+      trackBg.setAttribute('fill', 'none'); trackBg.setAttribute('stroke', '#1f2838');
+      trackBg.setAttribute('stroke-width', '3'); trackBg.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(trackBg);
+
+      const activeArc = document.createElementNS(svgNS, 'path');
+      activeArc.setAttribute('fill', 'none'); activeArc.setAttribute('stroke-width', '3.4'); activeArc.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(activeArc);
 
       const ticksGroup = document.createElementNS(svgNS, 'g');
       const tickNodes = [];
@@ -1224,13 +1252,13 @@
         const f = i / 20;
         const a = (135 + f * 270) * Math.PI / 180;
         const isMajor = i % 10 === 0;
-        const r1 = isMajor ? 31 : 32.8;
+        const r1 = isMajor ? 28.5 : 30.2;
         const ln = document.createElementNS(svgNS, 'line');
         ln.setAttribute('x1', (40 + Math.cos(a) * r1).toFixed(1));
         ln.setAttribute('y1', (40 + Math.sin(a) * r1).toFixed(1));
-        ln.setAttribute('x2', (40 + Math.cos(a) * 38).toFixed(1));
-        ln.setAttribute('y2', (40 + Math.sin(a) * 38).toFixed(1));
-        ln.setAttribute('stroke-width', isMajor ? '2.5' : '1.5');
+        ln.setAttribute('x2', (40 + Math.cos(a) * 33.4).toFixed(1));
+        ln.setAttribute('y2', (40 + Math.sin(a) * 33.4).toFixed(1));
+        ln.setAttribute('stroke-width', isMajor ? '2.2' : '1.3');
         ln.setAttribute('stroke-linecap', 'round');
         ticksGroup.appendChild(ln);
         tickNodes.push({ ln, f });
@@ -1238,13 +1266,13 @@
       svg.appendChild(ticksGroup);
 
       const skirt = document.createElementNS(svgNS, 'circle');
-      skirt.setAttribute('cx', '40'); skirt.setAttribute('cy', '40'); skirt.setAttribute('r', '26.5');
+      skirt.setAttribute('cx', '40'); skirt.setAttribute('cy', '40'); skirt.setAttribute('r', '25.5');
       skirt.setAttribute('fill', '#161c27'); skirt.setAttribute('stroke', '#445169'); skirt.setAttribute('stroke-width', '1.6');
       svg.appendChild(skirt);
 
       const cap = document.createElementNS(svgNS, 'circle');
-      cap.setAttribute('cx', '40'); cap.setAttribute('cy', '40'); cap.setAttribute('r', '22');
-      cap.setAttribute('fill', `url(#knobGrad-${sp.id})`); cap.setAttribute('stroke', 'rgba(255,255,255,0.24)'); cap.setAttribute('stroke-width', '1');
+      cap.setAttribute('cx', '40'); cap.setAttribute('cy', '40'); cap.setAttribute('r', '21');
+      cap.setAttribute('fill', `url(#knobGrad-${sp.id})`); cap.setAttribute('stroke', 'rgba(255,255,255,0.26)'); cap.setAttribute('stroke-width', '1');
       svg.appendChild(cap);
 
       const rotor = document.createElementNS(svgNS, 'g');
@@ -1256,15 +1284,22 @@
       rotor.append(ptrLine, ptrTip);
       svg.appendChild(rotor);
 
-      function updateVisual() {
+      let dragging = false, activePointerId = null, lastX = 0, lastY = 0, rawVal = sp.get(), movedDist = 0, lastTapAt = 0;
+
+      function updateVisual(displayOverride) {
         const active = !sp.disabledByBypass || eqEnabled;
+        cell.classList.toggle('disabled', !active);
         const val = sp.get();
-        const norm = Math.max(0, Math.min(1, (val - sp.min) / (sp.max - sp.min)));
+        const dialVal = (typeof displayOverride === 'number') ? displayOverride : val;
+        const norm = Math.max(0, Math.min(1, (dialVal - sp.min) / (sp.max - sp.min)));
         const col = active ? sp.accent : '#5d677a';
+        cell.setAttribute('aria-valuenow', String(val));
         readout.textContent = sp.fmt(val);
         readout.style.color = col;
-        halo.setAttribute('stroke', col);
-        halo.setAttribute('stroke-opacity', active ? String(0.18 + 0.55 * norm) : '0.08');
+        const dStart = sp.bipolar ? (135 + Math.min(0.5, norm) * 270) : 135;
+        const dEnd = sp.bipolar ? (135 + Math.max(0.5, norm) * 270) : (135 + norm * 270);
+        activeArc.setAttribute('d', active ? describeArc(dStart, dEnd, 34.5) : '');
+        activeArc.setAttribute('stroke', col);
         ptrLine.setAttribute('stroke', col);
         ptrTip.setAttribute('fill', active ? '#ffffff' : col);
         const rotDeg = -135 + norm * 270;
@@ -1278,81 +1313,312 @@
       }
 
       updateVisual();
-      let dragging = false, startX = 0, startY = 0, startVal = 0;
-      const stopDrag = (e) => {
-        if (!dragging) return;
+
+      const stopDrag = (e, canceled) => {
+        if (!dragging || (e && e.pointerId !== activePointerId)) return;
         dragging = false;
+        activePointerId = null;
         cell.classList.remove('grabbing');
-        try { svg.releasePointerCapture(e.pointerId); } catch (_) {}
+        setStudioDragLock(false);
+        try { if (e) cell.releasePointerCapture(e.pointerId); } catch (_) {}
+        if (!canceled && movedDist < 6) {
+          const now = Date.now();
+          if (now - lastTapAt < 340) {
+            sp.set(sp.def); rawVal = sp.get();
+            updateVisual(); applyDspParameters();
+            lastTapAt = 0;
+            return;
+          }
+          lastTapAt = now;
+        }
+        updateVisual();
       };
-      svg.addEventListener('pointerdown', (e) => {
+
+      cell.addEventListener('pointerdown', (e) => {
         if (sp.disabledByBypass && !eqEnabled) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         e.preventDefault();
-        dragging = true; startX = e.clientX; startY = e.clientY; startVal = sp.get();
+        e.stopPropagation();
+        dragging = true;
+        activePointerId = e.pointerId;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        rawVal = sp.get();
+        movedDist = 0;
         cell.classList.add('grabbing');
-        try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+        setStudioDragLock(true);
+        try { cell.setPointerCapture(e.pointerId); } catch (_) {}
       });
-      svg.addEventListener('pointermove', (e) => {
-        if (!dragging) return;
+
+      cell.addEventListener('pointermove', (e) => {
+        if (!dragging || e.pointerId !== activePointerId) return;
         e.preventDefault();
-        const delta = (startY - e.clientY) + (e.clientX - startX) * 0.72;
-        const next = Math.max(sp.min, Math.min(sp.max, startVal + (delta / 120) * (sp.max - sp.min)));
-        sp.set(next); updateVisual(); applyDspParameters();
+        e.stopPropagation();
+        const dx = e.clientX - lastX;
+        const dy = -(e.clientY - lastY);
+        lastX = e.clientX;
+        lastY = e.clientY;
+        movedDist += Math.hypot(dx, dy);
+        const delta = ((dx >= 0 && dy >= 0) || (dx <= 0 && dy <= 0))
+          ? (dy + dx * 0.72)
+          : (Math.abs(dy) >= Math.abs(dx) ? dy : dx);
+        rawVal = Math.max(sp.min, Math.min(sp.max, rawVal + (delta / 115) * (sp.max - sp.min)));
+        sp.set(rawVal);
+        updateVisual(rawVal);
+        applyDspParameters();
       });
-      svg.addEventListener('pointerup', stopDrag);
-      svg.addEventListener('pointercancel', stopDrag);
-      svg.addEventListener('dblclick', () => {
-        if (sp.disabledByBypass && !eqEnabled) return;
-        sp.set(sp.def); updateVisual(); applyDspParameters();
+
+      cell.addEventListener('pointerup', (e) => stopDrag(e, false));
+      cell.addEventListener('pointercancel', (e) => stopDrag(e, true));
+      cell.addEventListener('lostpointercapture', () => {
+        if (dragging) { dragging = false; activePointerId = null; cell.classList.remove('grabbing'); setStudioDragLock(false); updateVisual(); }
       });
-      svg.addEventListener('wheel', (e) => {
+
+      cell.addEventListener('dblclick', (e) => {
         if (sp.disabledByBypass && !eqEnabled) return;
         e.preventDefault();
+        sp.set(sp.def); rawVal = sp.get();
+        updateVisual(); applyDspParameters();
+      });
+
+      cell.addEventListener('wheel', (e) => {
+        if (sp.disabledByBypass && !eqEnabled) return;
+        e.preventDefault();
+        e.stopPropagation();
         const step = (sp.max - sp.min) * (e.deltaY > 0 ? -0.04 : 0.04);
-        sp.set(Math.max(sp.min, Math.min(sp.max, sp.get() + step)));
+        rawVal = Math.max(sp.min, Math.min(sp.max, sp.get() + step));
+        sp.set(rawVal);
         updateVisual(); applyDspParameters();
       }, { passive: false });
+
+      cell.addEventListener('keydown', (e) => {
+        if (sp.disabledByBypass && !eqEnabled) return;
+        const span = sp.max - sp.min;
+        let next = null;
+        if (e.key === 'ArrowUp' || e.key === 'ArrowRight') next = Math.min(sp.max, sp.get() + span * 0.05);
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') next = Math.max(sp.min, sp.get() - span * 0.05);
+        else if (e.key === 'Home') next = sp.def;
+        if (next === null) return;
+        e.preventDefault();
+        rawVal = next; sp.set(next); updateVisual(); applyDspParameters();
+      });
 
       cell.append(lbl, svg, readout);
       deck.appendChild(cell);
     });
   }
 
-  function initEqStudio() {
+  function renderEqFaders() {
     const container = document.getElementById('eq-sliders-container');
+    if (!container) return;
     container.innerHTML = '';
+
     EQ_LABELS.forEach((lbl, i) => {
-      const col = document.createElement('div'); col.className = 'eq-band-col';
-      const val = document.createElement('span'); val.className = 'eq-db'; val.textContent = `${eqGains[i] >= 0 ? '+' : ''}${eqGains[i].toFixed(1)}`;
-      const wrap = document.createElement('div'); wrap.className = 'eq-vert-wrap';
-      const range = document.createElement('input');
-      range.type = 'range'; range.min = '-12'; range.max = '12'; range.step = '0.5'; range.value = String(eqGains[i]); range.className = 'eq-range';
-      range.addEventListener('input', () => {
-        const g = parseFloat(range.value); eqGains[i] = g;
-        val.textContent = `${g >= 0 ? '+' : ''}${g.toFixed(1)}`;
+      const col = document.createElement('div');
+      col.className = 'eq-band-col' + (eqEnabled ? '' : ' disabled');
+
+      const valEl = document.createElement('span');
+      valEl.className = 'eq-db';
+
+      const track = document.createElement('div');
+      track.className = 'mech-fader-track';
+      track.tabIndex = 0;
+      track.setAttribute('role', 'slider');
+      track.setAttribute('aria-label', `${lbl} Equalizer Band`);
+      track.setAttribute('aria-valuemin', '-12');
+      track.setAttribute('aria-valuemax', '12');
+
+      const ruler = document.createElement('div'); ruler.className = 'mech-fader-ruler';
+      const zeroLine = document.createElement('div'); zeroLine.className = 'mech-fader-zero';
+      const slot = document.createElement('div'); slot.className = 'mech-fader-slot';
+      const fill = document.createElement('div'); fill.className = 'mech-fader-fill';
+      const vu = document.createElement('div'); vu.className = 'mech-fader-vu';
+      const leds = [];
+      for (let seg = 0; seg < 9; seg++) {
+        const dot = document.createElement('i');
+        vu.appendChild(dot);
+        leds.push(dot);
+      }
+      const cap = document.createElement('div'); cap.className = 'mech-fader-cap';
+      track.append(ruler, zeroLine, slot, fill, vu, cap);
+
+      const hz = document.createElement('span'); hz.className = 'eq-hz'; hz.textContent = lbl;
+      col.append(valEl, track, hz);
+      container.appendChild(col);
+
+      function syncFaderVisual() {
+        const g = eqGains[i];
+        const norm = (Math.max(-12, Math.min(12, g)) + 12) / 24;
+        const inset = 14;
+        const trackH = track.clientHeight || 132;
+        const usable = Math.max(24, trackH - inset * 2);
+        const capY = (trackH - inset) - norm * usable;
+        const zeroY = inset + usable * 0.5;
+
+        col.classList.toggle('disabled', !eqEnabled);
+        valEl.textContent = `${g >= 0 ? '+' : ''}${g.toFixed(1)}`;
+        valEl.style.color = !eqEnabled ? '#6b7487' : (Math.abs(g) >= 0.3 ? 'var(--accent)' : '#b7c3d6');
+        track.setAttribute('aria-valuenow', String(g));
+
+        cap.style.top = `${capY.toFixed(1)}px`;
+        if (eqEnabled && Math.abs(capY - zeroY) > 1.5) {
+          fill.style.display = 'block';
+          fill.style.top = `${Math.min(capY, zeroY).toFixed(1)}px`;
+          fill.style.height = `${Math.abs(capY - zeroY).toFixed(1)}px`;
+        } else {
+          fill.style.display = 'none';
+        }
+
+        const activeCount = eqEnabled ? Math.round((Math.abs(g) / 12) * 9) : 0;
+        for (let idx = 0; idx < 9; idx++) {
+          const levelIdx = 8 - idx; // top bar is highest level
+          if (levelIdx < activeCount) {
+            leds[idx].style.background = levelIdx >= 7 ? '#ff4d8d' : (levelIdx >= 4 ? 'var(--accent)' : '#34d399');
+          } else {
+            leds[idx].style.background = '#1f2633';
+          }
+        }
+      }
+
+      syncFaderVisual();
+
+      function yToGain(clientY) {
+        const rect = track.getBoundingClientRect();
+        const inset = 14;
+        const usable = Math.max(24, rect.height - inset * 2);
+        const norm = Math.max(0, Math.min(1, 1 - ((clientY - rect.top - inset) / usable)));
+        const raw = norm * 24 - 12;
+        return Math.abs(raw) < 0.28 ? 0 : Math.round(raw * 2) / 2;
+      }
+
+      function applyBandGain(g) {
+        eqGains[i] = Math.max(-12, Math.min(12, g));
+        syncFaderVisual();
         drawEqCurveCanvas();
         applyDspParameters();
-      });
-      range.addEventListener('dblclick', () => {
-        eqGains[i] = 0; range.value = '0'; val.textContent = '+0.0';
-        drawEqCurveCanvas(); applyDspParameters();
-      });
-      wrap.appendChild(range);
-      const hz = document.createElement('span'); hz.className = 'eq-hz'; hz.textContent = lbl;
-      col.append(val, wrap, hz); container.appendChild(col);
-    });
+      }
 
+      let mode = null; // null | 'pending' | 'fader' | 'scroll'
+      let activePid = null, downX = 0, downY = 0, lastScrollX = 0, lastTapAt = 0;
+
+      const finish = (e) => {
+        if (!mode || (e && e.pointerId !== activePid)) return;
+        const endedMode = mode;
+        mode = null;
+        activePid = null;
+        col.classList.remove('grabbing');
+        setStudioDragLock(false);
+        try { if (e) track.releasePointerCapture(e.pointerId); } catch (_) {}
+        if (endedMode === 'pending' && e) {
+          const now = Date.now();
+          if (now - lastTapAt < 340) {
+            applyBandGain(0);
+            lastTapAt = 0;
+          } else {
+            applyBandGain(yToGain(e.clientY));
+            lastTapAt = now;
+          }
+        }
+      };
+
+      track.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        activePid = e.pointerId;
+        downX = e.clientX;
+        downY = e.clientY;
+        lastScrollX = e.clientX;
+        try { track.setPointerCapture(e.pointerId); } catch (_) {}
+
+        if (e.pointerType === 'mouse') {
+          if (!eqEnabled) return;
+          mode = 'fader';
+          col.classList.add('grabbing');
+          setStudioDragLock(true);
+          applyBandGain(yToGain(e.clientY));
+        } else {
+          mode = 'pending';
+        }
+      });
+
+      track.addEventListener('pointermove', (e) => {
+        if (!mode || e.pointerId !== activePid) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const dxTotal = e.clientX - downX;
+        const dyTotal = e.clientY - downY;
+
+        if (mode === 'pending') {
+          if (Math.hypot(dxTotal, dyTotal) < 5) return;
+          if (Math.abs(dxTotal) > Math.abs(dyTotal) * 1.35 && container.scrollWidth > container.clientWidth + 4) {
+            mode = 'scroll';
+          } else {
+            if (!eqEnabled) { finish(e); return; }
+            mode = 'fader';
+            col.classList.add('grabbing');
+            setStudioDragLock(true);
+          }
+        }
+
+        if (mode === 'scroll') {
+          container.scrollLeft -= (e.clientX - lastScrollX);
+          lastScrollX = e.clientX;
+        } else if (mode === 'fader') {
+          applyBandGain(yToGain(e.clientY));
+        }
+      });
+
+      track.addEventListener('pointerup', finish);
+      track.addEventListener('pointercancel', finish);
+      track.addEventListener('lostpointercapture', () => {
+        if (mode) { mode = null; activePid = null; col.classList.remove('grabbing'); setStudioDragLock(false); }
+      });
+
+      track.addEventListener('dblclick', (e) => {
+        if (!eqEnabled) return;
+        e.preventDefault();
+        applyBandGain(0);
+      });
+
+      track.addEventListener('wheel', (e) => {
+        if (!eqEnabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        applyBandGain(eqGains[i] + (e.deltaY > 0 ? -0.5 : 0.5));
+      }, { passive: false });
+
+      track.addEventListener('keydown', (e) => {
+        if (!eqEnabled) return;
+        let next = null;
+        if (e.key === 'ArrowUp' || e.key === 'ArrowRight') next = eqGains[i] + 0.5;
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') next = eqGains[i] - 0.5;
+        else if (e.key === 'Home') next = 0;
+        if (next === null) return;
+        e.preventDefault();
+        applyBandGain(next);
+      });
+    });
+  }
+
+  function initEqStudio() {
+    renderEqFaders();
     drawEqCurveCanvas();
     renderMechanicalKnobs();
 
-    document.getElementById('eq-bypass-toggle').onchange = (e) => { eqEnabled = e.target.checked; drawEqCurveCanvas(); renderMechanicalKnobs(); applyDspParameters(); };
+    document.getElementById('eq-bypass-toggle').onchange = (e) => {
+      eqEnabled = e.target.checked;
+      renderEqFaders(); drawEqCurveCanvas(); renderMechanicalKnobs(); applyDspParameters();
+    };
     document.getElementById('eq-reset-flat-btn').onclick = () => {
-      activePresetName = 'Flat'; eqGains = [...EQ_PRESETS.Flat]; initEqStudio(); applyDspParameters();
+      activePresetName = 'Flat'; eqGains = [...EQ_PRESETS.Flat];
+      renderEqFaders(); drawEqCurveCanvas(); renderMechanicalKnobs(); applyDspParameters();
     };
     document.querySelectorAll('#studio-preset-chips .filter-chip').forEach((chip) => {
       chip.onclick = () => {
         const name = chip.dataset.preset; if (!EQ_PRESETS[name]) return;
-        activePresetName = name; eqGains = [...EQ_PRESETS[name]]; initEqStudio(); applyDspParameters();
+        activePresetName = name; eqGains = [...EQ_PRESETS[name]];
+        renderEqFaders(); drawEqCurveCanvas(); renderMechanicalKnobs(); applyDspParameters();
         document.querySelectorAll('#studio-preset-chips .filter-chip').forEach((c) => c.classList.toggle('active', c === chip));
         if (authToken) pushCloudSync({ settings: { dark_preset: activeThemeId, eq_preset: name } });
       };
