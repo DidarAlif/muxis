@@ -21,16 +21,12 @@ class MobilePlaybackBar extends ConsumerWidget {
     final track = ref.watch(
       playbackServiceProvider.select((s) => s.currentTrack),
     );
-    final isPlaying = ref.watch(
-      playbackServiceProvider.select((s) => s.isPlaying),
-    );
-    final isLoading = ref.watch(
-      playbackServiceProvider.select((s) => s.isLoading),
+    final status = ref.watch(
+      playbackServiceProvider.select((s) => s.status),
     );
     final playback = PlaybackState(
       currentTrack: track,
-      isPlaying: isPlaying,
-      isLoading: isLoading,
+      status: status,
     );
     final audioService = ref.read(playbackServiceProvider.notifier);
     final isDark = Theme.of(context).brightness == Brightness.dark;

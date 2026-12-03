@@ -136,8 +136,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
       playbackServiceProvider.select(
         (s) => (
           track: s.currentTrack,
-          isPlaying: s.isPlaying,
-          isLoading: s.isLoading,
+          status: s.status,
           isShuffle: s.isShuffle,
           repeatMode: s.repeatMode,
           volume: s.volume,
@@ -152,8 +151,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     final track = meta.track;
     final playback = PlaybackState(
       currentTrack: track,
-      isPlaying: meta.isPlaying,
-      isLoading: meta.isLoading,
+      status: meta.status,
       isShuffle: meta.isShuffle,
       repeatMode: meta.repeatMode,
       volume: meta.volume,
@@ -166,9 +164,9 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
 
-    if (meta.isPlaying && !_ambientCtrl.isAnimating) {
+    if (playback.isPlaying && !_ambientCtrl.isAnimating) {
       _ambientCtrl.repeat(reverse: true);
-    } else if (!meta.isPlaying && _ambientCtrl.isAnimating) {
+    } else if (!playback.isPlaying && _ambientCtrl.isAnimating) {
       _ambientCtrl.stop();
     }
 
@@ -751,6 +749,7 @@ class _AuroraNowPlayingState extends ConsumerState<AuroraNowPlaying>
     required Widget volumeControls,
     required AudioPlaybackService audioService,
   }) {
+    final volPct = (effectiveVolume * 100).round();
     return [
                   // Title, Artist, Source Pill & Favorite
                   Row(

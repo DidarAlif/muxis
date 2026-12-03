@@ -68,7 +68,7 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
           queue: s.queue,
           currentIndex: s.currentIndex,
           currentTrack: s.currentTrack,
-          isPlaying: s.isPlaying,
+          status: s.status,
           volume: s.volume,
           isMuted: s.isMuted,
         ),
@@ -80,7 +80,7 @@ class _RightDrawerPanelState extends ConsumerState<RightDrawerPanel>
       queue: meta.queue,
       currentIndex: meta.currentIndex,
       currentTrack: meta.currentTrack,
-      isPlaying: meta.isPlaying,
+      status: meta.status,
       volume: meta.volume,
       isMuted: meta.isMuted,
     );
