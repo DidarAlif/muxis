@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../core/config/app_config.dart';
 import '../core/storage/preferences_service.dart';
@@ -602,6 +604,7 @@ class SoundCloudMusicProvider implements MusicProvider {
     try {
       final trackObj = await _getV2('/tracks/$numericId');
       final policy = trackObj?['policy']?.toString().toUpperCase() ?? '';
+      final trackAuth = trackObj?['track_authorization']?.toString() ?? '';
       final transcodings =
           (trackObj?['media']?['transcodings'] as List<dynamic>?) ?? const [];
 
@@ -609,6 +612,7 @@ class SoundCloudMusicProvider implements MusicProvider {
       if (policy != 'SNIP' && transcodings.isNotEmpty) {
         final qualityPref = await _prefs.getAudioQuality();
         final isDataSaver = qualityPref.contains('Data Saver') && !forDownload;
+        final isWinPlay = !kIsWeb && Platform.isWindows && !forDownload;
 
         int scoreTrans(Map<String, dynamic> t) {
           final fmt = t['format'] is Map ? t['format'] as Map : const {};
@@ -620,9 +624,16 @@ class SoundCloudMusicProvider implements MusicProvider {
           }
           var s = 0;
           if (q == 'hq') s += 100;
-          if (proto == 'progressive') s += forDownload ? 45 : 65;
-          if (mime.contains('mp4a') || mime.contains('aac')) s += 40;
-          if (mime.contains('opus')) s += 20;
+          if (proto == 'progressive') {
+            s += isWinPlay ? 95 : (forDownload ? 45 : 65);
+          }
+          if (mime.contains('mp4a') || mime.contains('aac')) s += 45;
+          if (mime.contains('opus')) s += isWinPlay ? 0 : 20;
+          if (proto == 'hls' &&
+              (mime.contains('mpeg') || mime.contains('opus')) &&
+              !mime.contains('mp4a')) {
+            s += isWinPlay ? -20 : 10;
+          }
           if (q == 'lq') s -= 30;
           return s;
         }
@@ -636,9 +647,16 @@ class SoundCloudMusicProvider implements MusicProvider {
         for (final trans in parsedTrans) {
           final transUrl = trans['url']?.toString();
           if (transUrl == null || transUrl.isEmpty) continue;
-          final resolved = await _getV2(transUrl);
+          final resolved = await _getV2(
+            transUrl,
+            query: trackAuth.isNotEmpty
+                ? {'track_authorization': trackAuth}
+                : null,
+          );
           final finalUrl = resolved?['url']?.toString();
-          if (finalUrl != null && finalUrl.isNotEmpty) {
+          if (finalUrl != null &&
+              finalUrl.isNotEmpty &&
+              await _isStreamUrlReachable(finalUrl)) {
             _streamCache[track.id] = (
               url: finalUrl,
               expiresAt: DateTime.now().add(const Duration(minutes: 15)),
@@ -663,6 +681,24 @@ class SoundCloudMusicProvider implements MusicProvider {
     } catch (_) {}
 
     return null;
+  }
+
+  Future<bool> _isStreamUrlReachable(String url) async {
+    try {
+      final res = await _dio.get<List<int>>(
+        url,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: const {'Range': 'bytes=0-511'},
+          receiveTimeout: const Duration(seconds: 5),
+          sendTimeout: const Duration(seconds: 4),
+          validateStatus: (s) => s != null && s < 500,
+        ),
+      );
+      return res.statusCode == 200 || res.statusCode == 206;
+    } catch (_) {
+      return false;
+    }
   }
 
   @override

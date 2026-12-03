@@ -913,7 +913,7 @@ export async function handleStreamRoute(
       if (duration && Number(duration) > 0) qs.set('duration', duration);
 
       const getRes = await fetch(`https://lrclib.net/api/get?${qs.toString()}`, {
-        headers: { 'User-Agent': 'MUXIS/1.2.22 (Web Audio Player)' },
+        headers: { 'User-Agent': 'MUXIS/1.2.23 (Web Audio Player)' },
         signal: AbortSignal.timeout(5000),
       });
       if (getRes.ok) {
@@ -929,7 +929,7 @@ export async function handleStreamRoute(
 
       const srRes = await fetch(
         `https://lrclib.net/api/search?q=${encodeURIComponent(`${cleanArtist} ${cleanTitle}`.trim())}`,
-        { headers: { 'User-Agent': 'MUXIS/1.2.22 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
+        { headers: { 'User-Agent': 'MUXIS/1.2.23 (Web Audio Player)' }, signal: AbortSignal.timeout(5000) }
       );
       if (srRes.ok) {
         const list = (await srRes.json()) as Array<{ syncedLyrics?: string; plainLyrics?: string; instrumental?: boolean }>;

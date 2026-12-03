@@ -28,7 +28,7 @@ class RadioProvider {
   ];
 
   static const Map<String, String> _headers = {
-    'User-Agent': 'MUXIS/1.2.22 (Cross-Platform Audio Player)',
+    'User-Agent': 'MUXIS/1.2.23 (Cross-Platform Audio Player)',
     'Accept': 'application/json',
   };
 

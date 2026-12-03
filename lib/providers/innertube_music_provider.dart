@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../core/storage/preferences_service.dart';
 import '../shared/models/album.dart';
@@ -1554,7 +1555,9 @@ class InnerTubeMusicProvider implements MusicProvider {
     bool forceProgressive = false,
     bool forDownload = false,
   }) async {
-    final useProgressive = forceProgressive || forDownload;
+    final isWindowsPlayback = !kIsWeb && Platform.isWindows && !forDownload;
+    final useProgressive =
+        forceProgressive || forDownload || isWindowsPlayback;
     if (!useProgressive &&
         track.streamUrl != null &&
         track.streamUrl!.isNotEmpty) {
@@ -1589,7 +1592,8 @@ class InnerTubeMusicProvider implements MusicProvider {
     // Windows Media Foundation (just_audio_windows) handles progressive MP4 (ftypmp42)
     // reliably without DASH fypdash/container stalls, and full-GET downloads across all
     // OSes require progressive streams (adaptive streams frequently 403 without PoToken).
-    final preferProgFirst = useProgressive || isDataSaver || Platform.isWindows;
+    final preferProgFirst =
+        useProgressive || isDataSaver || (!kIsWeb && Platform.isWindows);
     final preferHighest = forDownload || !isDataSaver;
 
     // Strategy 1: ANDROID 20.10.38 unauthenticated (fastest & most reliable past 1MB)
@@ -1832,13 +1836,15 @@ class InnerTubeMusicProvider implements MusicProvider {
             if (aIs18 != bIs18) return aIs18 ? -1 : 1;
             return brA.compareTo(brB);
           });
+          final useCustomUaForProbe =
+              !( !kIsWeb && Platform.isWindows && !verifyFullGet );
           for (final candidate in mp4Candidates) {
             final url = candidate['url'] as String?;
             if (url != null &&
                 await _isUrlDirectlyPlayable(
                   url,
                   verifyFullGet: verifyFullGet,
-                  userAgent: userAgent,
+                  userAgent: useCustomUaForProbe ? userAgent : null,
                 )) {
               return url;
             }
@@ -1883,14 +1889,18 @@ class InnerTubeMusicProvider implements MusicProvider {
             return highestBitrate ? brB.compareTo(brA) : brA.compareTo(brB);
           });
 
+          // Windows Media Foundation (just_audio_windows) sends neither Android UA
+          // nor custom Range headers on playback and stalls forever on `ftypdash`.
+          // Probe without custom UA and require Full-GET so broken DASH fails fast.
+          final isWinPlay = !kIsWeb && Platform.isWindows && !verifyFullGet;
           for (final candidate in audioStreams.take(2)) {
             final url = candidate['url'] as String?;
             if (url != null &&
                 await _isUrlDirectlyPlayable(
                   url,
                   checkPast1Mb: true,
-                  verifyFullGet: verifyFullGet,
-                  userAgent: userAgent,
+                  verifyFullGet: verifyFullGet || isWinPlay,
+                  userAgent: isWinPlay ? null : userAgent,
                 )) {
               return url;
             }
@@ -1899,10 +1909,12 @@ class InnerTubeMusicProvider implements MusicProvider {
         }
 
         if (preferProgressiveFormats) {
-          final fullHiRes = await pickAdaptiveAudio();
-          if (fullHiRes != null) return fullHiRes;
+          // Windows Media Foundation & Full-GET downloads require progressive MP4
+          // (itag 22/18, `ftypmp42`) first to avoid DASH container/403 stalls.
           final progUrl = await pickProgressiveMp4();
           if (progUrl != null) return progUrl;
+          final fallbackAdaptive = await pickAdaptiveAudio();
+          if (fallbackAdaptive != null) return fallbackAdaptive;
           return null;
         } else {
           final hiResUrl = await pickAdaptiveAudio();

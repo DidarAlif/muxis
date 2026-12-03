@@ -65,6 +65,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   AudioStudioState _currentStudio = const AudioStudioState();
   bool _isBoostedLossless = false;
   DateTime? _loadingStartedAt;
+  bool _pausedDuringLoad = false;
 
   AudioPlaybackService({
     AudioPlayer? player,
@@ -161,6 +162,15 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
 
         final isPlaying = playerState.playing;
         final procState = playerState.processingState;
+
+        // Ignore late stop/teardown/loading events once a failed load has transitioned
+        // into error, so the Play button doesn't revert back to spinning forever.
+        if (!_hasLoadedSource &&
+            state.status == PlaybackStatus.error &&
+            !isPlaying &&
+            procState != ProcessingState.ready) {
+          return;
+        }
 
         PlaybackStatus status;
         switch (procState) {
@@ -295,6 +305,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
         : queue.indexOf(track);
 
     _hasLoadedSource = false;
+    _pausedDuringLoad = false;
     _loadingStartedAt = DateTime.now();
     state = state.copyWith(
       currentTrack: track,
@@ -336,12 +347,24 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
             localFile = File(resolvedPath);
           } catch (_) {}
         }
-        await _player.setFilePath(resolvedPath);
-        if (_isDisposed || requestId != _playRequestId) return;
-        _hasLoadedSource = true;
-        await _player.play();
-        _databaseService?.recordPlayedTrack(track);
-        return;
+        if (await localFile.exists()) {
+          if (!kIsWeb && Platform.isWindows && resolvedPath.contains('+')) {
+            final safeUri = Uri.file(
+              resolvedPath,
+            ).toString().replaceAll('+', '%2B');
+            await _player.setAudioSource(AudioSource.uri(Uri.parse(safeUri)));
+          } else {
+            await _player.setFilePath(resolvedPath);
+          }
+          if (_isDisposed || requestId != _playRequestId) return;
+          _hasLoadedSource = true;
+          await _player.play();
+          _databaseService?.recordPlayedTrack(track);
+          return;
+        }
+        if (track.source == MusicSource.local) {
+          throw FileSystemException('Local audio file not found', resolvedPath);
+        }
       }
 
       final useDirectStreamUrl =
@@ -429,9 +452,10 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
 
       if (_isDisposed || requestId != _playRequestId) return;
 
+      final isRadio = track.source == MusicSource.radio;
       if (playUri != null && playUri.isNotEmpty) {
         try {
-          await _openAndPlayUri(playUri, requestId);
+          await _openAndPlayUri(playUri, requestId, isLiveRadio: isRadio);
         } catch (firstErr) {
           if (_isDisposed || requestId != _playRequestId) return;
           if (!track.isLocal &&
@@ -462,7 +486,11 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
             if (fallbackUri != null &&
                 fallbackUri.isNotEmpty &&
                 fallbackUri != playUri) {
-              await _openAndPlayUri(fallbackUri, requestId);
+              await _openAndPlayUri(
+                fallbackUri,
+                requestId,
+                isLiveRadio: isRadio,
+              );
             } else {
               rethrow;
             }
@@ -492,6 +520,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
           status: PlaybackStatus.error,
           errorMessage: 'Playback error: $e',
         );
+        unawaited(_player.stop().catchError((_) {}));
         _audioHandler?.syncPlaybackState(
           playing: false,
           processingState: ProcessingState.idle,
@@ -502,15 +531,117 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     }
   }
 
-  Future<void> _openAndPlayUri(String uri, int requestId) async {
+  Future<void> _openAndPlayUri(
+    String uri,
+    int requestId, {
+    bool isLiveRadio = false,
+  }) async {
     try {
       await _player.stop();
     } catch (_) {}
     if (_isDisposed || requestId != _playRequestId) return;
-    await _player.setUrl(uri).timeout(const Duration(seconds: 12));
+    // just_audio_windows's UrlDecode turns raw '+' into ' '; preserve literal '+'
+    // on Windows desktop by escaping it to '%2B' before passing to MediaSource.
+    final effectiveUri =
+        (!kIsWeb && Platform.isWindows && uri.contains('+'))
+        ? uri.replaceAll('+', '%2B')
+        : uri;
+    await _player
+        .setAudioSource(AudioSource.uri(Uri.parse(effectiveUri)))
+        .timeout(const Duration(seconds: 10));
     if (_isDisposed || requestId != _playRequestId) return;
     _hasLoadedSource = true;
     await _player.play();
+    await _awaitPlaybackStart(
+      requestId,
+      initialTimeout: Duration(seconds: isLiveRadio ? 9 : 6),
+      extendedTimeout: Duration(seconds: isLiveRadio ? 15 : 12),
+    );
+  }
+
+  Future<void> _awaitPlaybackStart(
+    int requestId, {
+    required Duration initialTimeout,
+    required Duration extendedTimeout,
+  }) async {
+    if (_isDisposed || requestId != _playRequestId || _pausedDuringLoad) {
+      return;
+    }
+    if ((_player.playing && _player.processingState == ProcessingState.ready) ||
+        _player.position > Duration.zero) {
+      return;
+    }
+
+    final completer = Completer<void>();
+    late final StreamSubscription<PlayerState> stateSub;
+    late final StreamSubscription<Duration> posSub;
+    Timer? timer;
+
+    void finishSuccess() {
+      if (!completer.isCompleted) completer.complete();
+    }
+
+    void finishError(Object err) {
+      if (!completer.isCompleted) completer.completeError(err);
+    }
+
+    void checkState(PlayerState ps) {
+      if (_isDisposed || requestId != _playRequestId || _pausedDuringLoad) {
+        finishSuccess();
+        return;
+      }
+      if (ps.playing && ps.processingState == ProcessingState.ready) {
+        finishSuccess();
+      }
+    }
+
+    timer = Timer(initialTimeout, () {
+      if (completer.isCompleted) return;
+      if (_isDisposed || requestId != _playRequestId || _pausedDuringLoad) {
+        finishSuccess();
+        return;
+      }
+      final hasOpenedMetadata =
+          (_player.duration != null && _player.duration! > Duration.zero) ||
+          _player.bufferedPosition > Duration.zero;
+      if (hasOpenedMetadata && extendedTimeout > initialTimeout) {
+        timer = Timer(extendedTimeout - initialTimeout, () {
+          finishError(
+            TimeoutException(
+              'Stream buffering timed out after ${extendedTimeout.inSeconds}s',
+            ),
+          );
+        });
+      } else {
+        finishError(
+          TimeoutException(
+            'Stream failed to open within ${initialTimeout.inSeconds}s',
+          ),
+        );
+      }
+    });
+
+    stateSub = _player.playerStateStream.listen(
+      checkState,
+      onError: (Object err) => finishError(err),
+    );
+    posSub = _player.positionStream.listen((pos) {
+      if (_isDisposed || requestId != _playRequestId || _pausedDuringLoad) {
+        finishSuccess();
+        return;
+      }
+      if (pos > Duration.zero) {
+        finishSuccess();
+      }
+    });
+
+    try {
+      await completer.future;
+    } finally {
+      timer?.cancel();
+      await stateSub.cancel();
+      await posSub.cancel();
+    }
   }
 
   void togglePlay() {
@@ -522,6 +653,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   }
 
   void play() {
+    _pausedDuringLoad = false;
     if (state.status == PlaybackStatus.loading &&
         state.currentTrack != null &&
         !_hasLoadedSource &&
@@ -590,6 +722,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   }
 
   void pause() {
+    _pausedDuringLoad = true;
     _player.pause();
     _audioHandler?.syncPlaybackState(
       playing: false,
