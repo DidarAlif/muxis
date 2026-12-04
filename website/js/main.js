@@ -1,21 +1,24 @@
-// MUXIS by A Leaf ORG — App-Native Liquid Surface Pointer Engine,
-// Live Spectrum Visualizer, Theme Switcher & Auto-Synced GitHub Releases
+// MUXIS by A Leaf ORG: Liquid Audio Web Showcase, Cross-Platform Metrics & Download Tracker
 
 (function () {
   'use strict';
 
   const GITHUB_REPO = 'DidarAlif/muxis';
   const GITHUB_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
-  const WORKER_VERSION_API = 'https://muxis-api-worker.a-leaf-org.workers.dev/api/version';
+  const WORKER_BASE = 'https://muxis-api-worker.a-leaf-org.workers.dev';
+  const WORKER_VERSION_API = `${WORKER_BASE}/api/version`;
+  const PUBLIC_STATS_API = `${WORKER_BASE}/api/public/stats`;
+  const TRACK_DOWNLOAD_API = `${WORKER_BASE}/api/public/track-download`;
+  const TRACK_VISIT_API = `${WORKER_BASE}/api/public/visit`;
   const LOCAL_FALLBACK_JSON = './latest-release.json';
   const RELEASES_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
 
-  // Exact ThemeCatalog Presets from lib/shared/utils/theme_catalog.dart
+  // ThemeCatalog Presets mirrored from lib/shared/utils/theme_catalog.dart
   const THEMES = {
     obsidian_aurora: {
       name: 'Prismatic Obsidian',
       accent: '#00FF88', accentRgb: '0, 255, 136',
-      secondary: '#00E5FF', secondaryRgb: '0, 229, 255',
+      secondary: '#38BDF8', secondaryRgb: '56, 189, 248',
       tertiary: '#9D6BFF', tertiaryRgb: '157, 107, 255',
       highlight: '#FF4D8D', highlightRgb: '255, 77, 141',
       bgDeep: '#060910', bgSecondary: '#0B111C'
@@ -55,7 +58,8 @@
   };
 
   let activeTheme = THEMES.obsidian_aurora;
-  let activeEqProfile = [4.5, 4.0, 2.0, -0.5, 0.5, 1.5, 3.0, 4.5, 5.5, 6.0]; // Prismatic Neon preset
+  let activeEqProfile = [4.5, 4.0, 2.0, -0.5, 0.5, 1.5, 3.0, 4.5, 5.5, 6.0];
+  let visualizerPlaying = true;
 
   const EQ_PROFILES = {
     prismatic: [4.5, 4.0, 2.0, -0.5, 0.5, 1.5, 3.0, 4.5, 5.5, 6.0],
@@ -80,13 +84,15 @@
   let currentRelease = {
     version: '1.2.29',
     tag: 'v1.2.29',
-    title: 'MUXIS v1.2.29 — Prismatic Aura',
+    title: 'MUXIS v1.2.29: Prismatic Aura',
     publishedAt: '2026-12-04T14:46:37Z',
     htmlUrl: `${RELEASES_PAGE}/tag/v1.2.29`,
     body: '',
-    sourceLabel: 'Synced Baseline',
+    sourceLabel: 'Synced release manifest',
     assets: Object.assign({}, FALLBACK_ASSETS)
   };
+
+  let latestStatsPayload = null;
 
   document.addEventListener('DOMContentLoaded', () => {
     initThemeEngine();
@@ -99,12 +105,15 @@
     initAudioVisualizers();
     initPlatformDetection();
     initLiveReleaseSync();
+    initVisitorTelemetry();
+    initDownloadClickTracking();
+    initEcosystemTelemetry();
     initCommunityReviews();
     initPublicAdSense();
   });
 
   // =========================================================================
-  // 1. Live App Theme Catalog Switcher (Synced across pages via localStorage)
+  // 1. Studio Theme Catalog Switcher
   // =========================================================================
   function initThemeEngine() {
     const savedId = safeStorageGet('muxis_web_theme') || 'obsidian_aurora';
@@ -135,7 +144,9 @@
     root.setProperty('--bg-secondary', theme.bgSecondary);
 
     document.querySelectorAll('[data-theme-pick]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.themePick === id);
+      const isCurrent = btn.dataset.themePick === id;
+      btn.classList.toggle('active', isCurrent);
+      btn.setAttribute('aria-pressed', String(isCurrent));
     });
     document.querySelectorAll('[data-active-theme-name]').forEach((label) => {
       label.textContent = theme.name;
@@ -149,8 +160,17 @@
     try { window.localStorage.setItem(k, v); } catch (_) {}
   }
 
+  function stripEmDash(str) {
+    return String(str || '').replace(/\s*[—–]\s*/g, ': ');
+  }
+
+  function formatNumber(n) {
+    if (n === null || n === undefined || !Number.isFinite(Number(n))) return '--';
+    return Number(n).toLocaleString('en-US');
+  }
+
   // =========================================================================
-  // 2. Global Cursor Caustic Light Pool (MuxisAmbientBackdrop pointer sheen)
+  // 2. Subtle Pointer Light & Focal Stage Liquid Caustic (Max 2 Canvases)
   // =========================================================================
   function initGlobalPointerCaustic() {
     const halo = document.querySelector('.global-pointer-caustic');
@@ -158,7 +178,7 @@
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
     let targetX = window.innerWidth * 0.5;
-    let targetY = window.innerHeight * 0.3;
+    let targetY = window.innerHeight * 0.25;
     let curX = targetX;
     let curY = targetY;
     let hasMoved = false;
@@ -190,17 +210,10 @@
     }
   }
 
-  // =========================================================================
-  // 3. MuxisLiquidSurface Canvas Engine (Exact port of muxis_liquid_surface.dart)
-  //    - Cursor-tracking liquid caustic glow
-  //    - Dual translucent undulating water-wave bands + white specular crest
-  //    - Concentric expanding water-drop rings + splash flash on click
-  // =========================================================================
   function initLiquidSurfaces() {
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) return;
-
-    const surfaces = document.querySelectorAll('.liquid-surface');
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Scoped strictly to focal hero + audio stage (dose cap <= 2 canvases)
+    const surfaces = Array.from(document.querySelectorAll('.liquid-focal')).slice(0, 2);
     surfaces.forEach(mountLiquidSurface);
   }
 
@@ -210,6 +223,7 @@
 
     const canvas = document.createElement('canvas');
     canvas.className = 'liquid-fx-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
     el.insertBefore(canvas, el.firstChild);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -219,11 +233,11 @@
     let hoverX = 0;
     let hoverY = 0;
     let wavePhase = 0;
-    let droplets = []; // { x, y, startMs }
+    let droplets = [];
     let rafId = null;
     let w = 0;
     let h = 0;
-    const DROP_DURATION = 820;
+    const DROP_DURATION = 780;
 
     function syncSize() {
       const rect = el.getBoundingClientRect();
@@ -239,9 +253,7 @@
     }
 
     function ensureTick() {
-      if (rafId === null) {
-        rafId = requestAnimationFrame(render);
-      }
+      if (rafId === null) rafId = requestAnimationFrame(render);
     }
 
     el.addEventListener('pointerenter', (e) => {
@@ -261,37 +273,20 @@
         isHovered = true;
         syncSize();
       }
-      if (el.hasAttribute('data-tilt') && w > 0 && h > 0) {
-        const nx = (hoverX / w - 0.5) * 2;
-        const ny = (hoverY / h - 0.5) * 2;
-        el.style.transform = `perspective(900px) rotateX(${(-ny * 2.2).toFixed(2)}deg) rotateY(${(nx * 2.2).toFixed(2)}deg) translateY(-2px)`;
-      }
       ensureTick();
     }, { passive: true });
 
     el.addEventListener('pointerleave', () => {
       isHovered = false;
-      if (el.hasAttribute('data-tilt')) {
-        el.style.transform = '';
-      }
       ensureTick();
     }, { passive: true });
 
     el.addEventListener('pointerdown', (e) => {
-      el.classList.add('is-pressed');
       syncSize();
       const rect = el.getBoundingClientRect();
-      droplets.push({
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
-        startMs: performance.now()
-      });
-      if (droplets.length > 5) droplets.shift();
+      droplets.push({ x: e.clientX - rect.left, y: e.clientY - rect.top, startMs: performance.now() });
+      if (droplets.length > 4) droplets.shift();
       ensureTick();
-    }, { passive: true });
-
-    window.addEventListener('pointerup', () => {
-      el.classList.remove('is-pressed');
     }, { passive: true });
 
     function render(now) {
@@ -299,10 +294,8 @@
       syncSize();
       if (w <= 0 || h <= 0) return;
 
-      // Blend hover smoothness matching Flutter _hoverBlendCtrl (240ms)
       hoverBlend += isHovered ? Math.min(1 - hoverBlend, 0.14) : -Math.min(hoverBlend, 0.10);
       if (hoverBlend < 0.005 && !isHovered) hoverBlend = 0;
-
       droplets = droplets.filter((d) => now - d.startMs < DROP_DURATION);
 
       ctx.clearRect(0, 0, w, h);
@@ -310,88 +303,31 @@
       if (hoverBlend > 0.001) {
         const cx = hoverX || w * 0.5;
         const cy = hoverY || h * 0.5;
-        const spotRadius = Math.max(w, h) * 0.65;
-
-        // 1. Cursor Caustic Pool
+        const spotRadius = Math.max(w, h) * 0.55;
         const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, spotRadius);
-        grad.addColorStop(0, `rgba(${activeTheme.accentRgb}, ${(0.17 * hoverBlend).toFixed(3)})`);
-        grad.addColorStop(0.45, `rgba(${activeTheme.secondaryRgb}, ${(0.085 * hoverBlend).toFixed(3)})`);
+        grad.addColorStop(0, `rgba(${activeTheme.accentRgb}, ${(0.12 * hoverBlend).toFixed(3)})`);
+        grad.addColorStop(0.5, `rgba(${activeTheme.secondaryRgb}, ${(0.05 * hoverBlend).toFixed(3)})`);
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
-
-        // 2. Dual Translucent Water-Wave Bands & White Specular Crest
-        const basePhase = wavePhase * Math.PI * 2;
-        for (let layer = 0; layer < 2; layer++) {
-          const ph = basePhase + layer * 1.45;
-          const freq = layer === 0 ? 2.4 : 3.2;
-          const amp = (layer === 0 ? 8.5 : 5.5) * hoverBlend;
-          const clampedY = Math.max(h * 0.18, Math.min(h * 0.85, cy));
-          const yBase = clampedY + (layer === 0 ? -4 : 12);
-
-          ctx.beginPath();
-          ctx.moveTo(0, h);
-          for (let x = 0; x <= w + 12; x += 12) {
-            const normX = x / Math.max(1, w);
-            const y = yBase + Math.sin(normX * Math.PI * freq + ph) * amp + Math.cos(normX * Math.PI * 1.5 - ph * 0.7) * (amp * 0.45);
-            ctx.lineTo(x, y);
-          }
-          ctx.lineTo(w, h);
-          ctx.closePath();
-
-          const waveRgb = layer === 0 ? activeTheme.secondaryRgb : activeTheme.accentRgb;
-          ctx.fillStyle = `rgba(${waveRgb}, ${(0.08 * hoverBlend).toFixed(3)})`;
-          ctx.fill();
-
-          // Specular crest highlight
-          ctx.beginPath();
-          for (let x = 0; x <= w + 12; x += 12) {
-            const normX = x / Math.max(1, w);
-            const y = yBase + Math.sin(normX * Math.PI * freq + ph) * amp + Math.cos(normX * Math.PI * 1.5 - ph * 0.7) * (amp * 0.45);
-            if (x === 0) ctx.moveTo(x, y);
-            else ctx.lineTo(x, y);
-          }
-          ctx.strokeStyle = `rgba(255, 255, 255, ${(0.18 * hoverBlend).toFixed(3)})`;
-          ctx.lineWidth = 1.15;
-          ctx.stroke();
-        }
       }
 
-      // 3. Concentric Expanding Water-Drop Ripple Rings
       if (droplets.length > 0) {
-        const maxR = Math.hypot(w, h) * 0.82;
+        const maxR = Math.hypot(w, h) * 0.55;
         droplets.forEach((d) => {
           const rawT = Math.min(1, Math.max(0, (now - d.startMs) / DROP_DURATION));
-
-          if (rawT < 0.34) {
-            const coreT = rawT / 0.34;
-            const coreR = 6 + 26 * (1 - Math.pow(1 - coreT, 2));
-            const coreGrad = ctx.createRadialGradient(d.x, d.y, 0, d.x, d.y, coreR);
-            coreGrad.addColorStop(0, `rgba(255,255,255,${((1 - coreT) * 0.48).toFixed(3)})`);
-            coreGrad.addColorStop(0.5, `rgba(${activeTheme.accentRgb},${((1 - coreT) * 0.32).toFixed(3)})`);
-            coreGrad.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = coreGrad;
-            ctx.beginPath();
-            ctx.arc(d.x, d.y, coreR, 0, Math.PI * 2);
-            ctx.fill();
-          }
-
-          for (let ring = 0; ring < 3; ring++) {
-            const delay = ring * 0.14;
+          for (let ring = 0; ring < 2; ring++) {
+            const delay = ring * 0.16;
             if (rawT <= delay) continue;
             const rt = Math.min(1, (rawT - delay) / (1 - delay));
-            const eased = 1 - Math.pow(1 - rt, 3);
-            const r = 4 + maxR * (1 - ring * 0.16) * eased;
+            const r = 6 + maxR * (1 - ring * 0.2) * (1 - Math.pow(1 - rt, 3));
             const alpha = Math.pow(1 - rt, 1.6);
-            const strokeColor = ring === 0
-              ? `rgba(255,255,255,${(0.52 * alpha).toFixed(3)})`
-              : (ring === 1
-                ? `rgba(${activeTheme.secondaryRgb},${(0.55 * alpha).toFixed(3)})`
-                : `rgba(${activeTheme.accentRgb},${(0.42 * alpha).toFixed(3)})`);
             ctx.beginPath();
             ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
-            ctx.strokeStyle = strokeColor;
-            ctx.lineWidth = Math.max(0.6, (2.6 - ring * 0.65) * (1 - rt * 0.55));
+            ctx.strokeStyle = ring === 0
+              ? `rgba(${activeTheme.accentRgb}, ${(0.34 * alpha).toFixed(3)})`
+              : `rgba(${activeTheme.secondaryRgb}, ${(0.28 * alpha).toFixed(3)})`;
+            ctx.lineWidth = Math.max(0.8, 2 - rt);
             ctx.stroke();
           }
         });
@@ -405,7 +341,7 @@
   }
 
   // =========================================================================
-  // 4. Sidebar Collapse + Mobile Drawer
+  // 3. Sidebar Collapse + Accessible Mobile Drawer (Escape, focus, ARIA)
   // =========================================================================
   function initSidebarAndMobileDrawer() {
     const sidebar = document.getElementById('app-sidebar');
@@ -414,21 +350,28 @@
       collapseBtn.addEventListener('click', () => {
         const collapsed = sidebar.classList.toggle('collapsed');
         document.body.classList.toggle('sidebar-collapsed', collapsed);
+        collapseBtn.setAttribute('aria-expanded', String(!collapsed));
       });
     }
 
     const mobileBtn = document.getElementById('mobile-nav-toggle');
     const mobileDrawer = document.getElementById('mobile-nav-drawer');
     if (mobileBtn && mobileDrawer) {
-      mobileBtn.addEventListener('click', () => {
-        const open = mobileDrawer.classList.toggle('open');
+      const setOpen = (open) => {
+        mobileDrawer.classList.toggle('open', open);
         mobileBtn.setAttribute('aria-expanded', String(open));
+      };
+      mobileBtn.addEventListener('click', () => {
+        setOpen(!mobileDrawer.classList.contains('open'));
       });
       mobileDrawer.querySelectorAll('a').forEach((a) => {
-        a.addEventListener('click', () => {
-          mobileDrawer.classList.remove('open');
-          mobileBtn.setAttribute('aria-expanded', 'false');
-        });
+        a.addEventListener('click', () => setOpen(false));
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && mobileDrawer.classList.contains('open')) {
+          setOpen(false);
+          mobileBtn.focus();
+        }
       });
     }
   }
@@ -436,7 +379,7 @@
   function initScrollReveal() {
     const nodes = document.querySelectorAll('.reveal');
     if (!nodes.length) return;
-    if (!('IntersectionObserver' in window)) {
+    if (!('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       nodes.forEach((n) => n.classList.add('is-visible'));
       return;
     }
@@ -447,12 +390,12 @@
           obs.unobserve(e.target);
         }
       });
-    }, { threshold: 0.1 });
+    }, { threshold: 0.08 });
     nodes.forEach((n) => obs.observe(n));
   }
 
   // =========================================================================
-  // 5. Interactive Showcase Stage + Live AudioVisualizer Playground
+  // 4. Interactive Showcase Stage + Accessible Tablist
   // =========================================================================
   function initShowcaseStage() {
     const tabs = Array.from(document.querySelectorAll('.stage-tab'));
@@ -475,6 +418,17 @@
 
     tabs.forEach((tab, idx) => {
       tab.addEventListener('click', () => activate(idx));
+      tab.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') {
+          const next = (idx + 1) % tabs.length;
+          tabs[next].focus();
+          activate(next);
+        } else if (e.key === 'ArrowLeft') {
+          const prev = (idx - 1 + tabs.length) % tabs.length;
+          tabs[prev].focus();
+          activate(prev);
+        }
+      });
     });
   }
 
@@ -485,24 +439,46 @@
       p.addEventListener('click', () => {
         const key = p.dataset.eqPreset;
         if (EQ_PROFILES[key]) activeEqProfile = EQ_PROFILES[key];
-        pills.forEach((b) => b.classList.toggle('active', b === p));
+        pills.forEach((b) => {
+          const active = b === p;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-pressed', String(active));
+        });
       });
     });
   }
 
-  // Exact port of lib/features/player/audio_visualizer.dart spectrum math
   function initAudioVisualizers() {
     const studioCanvas = document.getElementById('studio-visualizer-canvas');
     const dockCanvas = document.getElementById('dock-eq-canvas');
+    const stageToggleBtn = document.getElementById('visualizer-motion-toggle');
+    const dockToggleBtn = document.getElementById('dock-visualizer-toggle');
+
     if (!studioCanvas && !dockCanvas) return;
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) visualizerPlaying = false;
+
     const studioCount = 46;
     const dockCount = 24;
-    const sLevels = new Float32Array(studioCount).fill(0.15);
-    const sPeaks = new Float32Array(studioCount).fill(0.2);
-    const dLevels = new Float32Array(dockCount).fill(0.2);
-    let tick = 0;
+    const sLevels = new Float32Array(studioCount).fill(0.18);
+    const sPeaks = new Float32Array(studioCount).fill(0.24);
+    const dLevels = new Float32Array(dockCount).fill(0.24);
+    let tick = 12;
+    let rafHandle = null;
+
+    function syncMotionControls() {
+      [stageToggleBtn, dockToggleBtn].forEach((btn) => {
+        if (!btn) return;
+        btn.setAttribute('aria-pressed', String(!visualizerPlaying));
+        if (btn === stageToggleBtn) {
+          btn.textContent = visualizerPlaying ? 'Pause Visualizer' : 'Resume Visualizer';
+        } else {
+          btn.textContent = visualizerPlaying ? 'Pause' : 'Play';
+          btn.setAttribute('aria-label', visualizerPlaying ? 'Pause bottom spectrum visualizer' : 'Play bottom spectrum visualizer');
+        }
+      });
+    }
 
     function drawSpectrum(canvas, count, levels, peaks, showMirror, showPeaks) {
       if (!canvas) return;
@@ -531,9 +507,8 @@
 
       const grad = ctx.createLinearGradient(0, 0, w, 0);
       grad.addColorStop(0, activeTheme.accent);
-      grad.addColorStop(0.42, activeTheme.secondary);
-      grad.addColorStop(0.76, activeTheme.tertiary);
-      grad.addColorStop(1, activeTheme.highlight);
+      grad.addColorStop(0.55, activeTheme.secondary);
+      grad.addColorStop(1, activeTheme.tertiary);
 
       ctx.fillStyle = grad;
 
@@ -547,7 +522,6 @@
         const h2 = 0.5 + 0.5 * Math.cos(phase * (4.1 - u * 2.3) + i * 0.77);
         const h3 = 0.5 + 0.5 * Math.sin(phase * (6.7 + u * 6.2) - i * 0.29);
 
-        // Apply active 10-band EQ curve shaping
         const eqIdx = Math.min(9, Math.floor(u * 10));
         const eqBoost = 1 + activeEqProfile[eqIdx] * 0.045;
 
@@ -557,9 +531,11 @@
            (highW * airPulse * (0.30 + 0.70 * h3) * 0.72)) * eqBoost
         ));
 
-        levels[i] += (target - levels[i]) * 0.26;
-        if (levels[i] > peaks[i]) peaks[i] = levels[i];
-        else peaks[i] = Math.max(levels[i], peaks[i] - 0.008);
+        if (visualizerPlaying || tick === 12) {
+          levels[i] += (target - levels[i]) * 0.26;
+          if (levels[i] > peaks[i]) peaks[i] = levels[i];
+          else peaks[i] = Math.max(levels[i], peaks[i] - 0.008);
+        }
 
         const barH = levels[i] * maxBarH;
         const x = i * barGap + (barGap - barW) * 0.5;
@@ -567,40 +543,66 @@
 
         ctx.globalAlpha = 0.92;
         ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(x, y, barW, barH, barW * 0.45);
+        if (ctx.roundRect) ctx.roundRect(x, y, barW, barH, barW * 0.4);
         else ctx.rect(x, y, barW, barH);
         ctx.fill();
 
         if (showMirror) {
-          ctx.globalAlpha = 0.22;
+          ctx.globalAlpha = 0.20;
           ctx.beginPath();
-          if (ctx.roundRect) ctx.roundRect(x, baseline + 3, barW, barH * 0.28, barW * 0.4);
-          else ctx.rect(x, baseline + 3, barW, barH * 0.28);
+          if (ctx.roundRect) ctx.roundRect(x, baseline + 3, barW, barH * 0.26, barW * 0.35);
+          else ctx.rect(x, baseline + 3, barW, barH * 0.26);
           ctx.fill();
         }
 
         if (showPeaks) {
           ctx.globalAlpha = 0.85;
           const peakY = baseline - peaks[i] * maxBarH - 5;
-          ctx.fillRect(x, peakY, barW, 2.2);
+          ctx.fillRect(x, peakY, barW, 2);
         }
       }
       ctx.globalAlpha = 1;
     }
 
-    function loop() {
-      if (!document.hidden) {
-        tick++;
-        drawSpectrum(studioCanvas, studioCount, sLevels, sPeaks, true, true);
-        drawSpectrum(dockCanvas, dockCount, dLevels, new Float32Array(dockCount), false, false);
-      }
-      if (!reduced) requestAnimationFrame(loop);
+    function renderFrame() {
+      drawSpectrum(studioCanvas, studioCount, sLevels, sPeaks, true, true);
+      drawSpectrum(dockCanvas, dockCount, dLevels, new Float32Array(dockCount), false, false);
     }
-    loop();
+
+    function loop() {
+      rafHandle = null;
+      if (!document.hidden && visualizerPlaying) {
+        tick++;
+        renderFrame();
+        rafHandle = requestAnimationFrame(loop);
+      }
+    }
+
+    function togglePlay() {
+      visualizerPlaying = !visualizerPlaying;
+      syncMotionControls();
+      renderFrame();
+      if (visualizerPlaying && rafHandle === null) {
+        rafHandle = requestAnimationFrame(loop);
+      }
+    }
+
+    if (stageToggleBtn) stageToggleBtn.addEventListener('click', togglePlay);
+    if (dockToggleBtn) dockToggleBtn.addEventListener('click', togglePlay);
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && visualizerPlaying && rafHandle === null) {
+        rafHandle = requestAnimationFrame(loop);
+      }
+    });
+
+    syncMotionControls();
+    renderFrame();
+    if (visualizerPlaying) rafHandle = requestAnimationFrame(loop);
   }
 
   // =========================================================================
-  // 6. OS Auto-Detection & Always-Latest GitHub Release Engine
+  // 5. OS Auto-Detection & GitHub Release Sync
   // =========================================================================
   function detectOS() {
     const ua = navigator.userAgent || '';
@@ -643,11 +645,11 @@
     const tag = currentRelease.tag;
 
     const map = {
-      windows: { label: `Download for Windows (${tag})`, dock: `Get Windows (${tag})`, href: assets['windows-exe'].url, note: 'Windows 10/11 (x64 Installer • Portable .zip available)' },
-      macos: { label: `Download macOS Installer (${tag})`, dock: `Get macOS (${tag})`, href: assets['macos-dmg'].url, note: 'macOS Universal DMG Installer (Apple Silicon + Intel)' },
-      linux: { label: `Download for Linux (${tag})`, dock: `Get Linux (${tag})`, href: assets['linux-tar'].url, note: 'Linux x86_64 App Bundle (.tar.gz)' },
-      android: { label: `Download Android APK (${tag})`, dock: `Get APK (${tag})`, href: assets['android-apk'].url, note: 'Signed Universal APK • Android 6.0+' },
-      ios: { label: 'Install iPhone Web App (1-Tap PWA)', dock: 'Open iOS App', href: 'app/', note: 'Safari -> Add to Home Screen (No PC needed) • .ipa also available on Download page' }
+      windows: { asset: 'windows-exe', platform: 'windows', label: `Download for Windows (${tag})`, dock: `Windows (${tag})`, href: assets['windows-exe'].url, note: 'Detected Windows 10/11 (x64 Installer, portable .zip also available)' },
+      macos: { asset: 'macos-dmg', platform: 'macos', label: `Download macOS Installer (${tag})`, dock: `macOS (${tag})`, href: assets['macos-dmg'].url, note: 'Detected macOS Universal DMG (Apple Silicon & Intel)' },
+      linux: { asset: 'linux-tar', platform: 'linux', label: `Download for Linux (${tag})`, dock: `Linux (${tag})`, href: assets['linux-tar'].url, note: 'Detected Linux x86_64 App Bundle (.tar.gz)' },
+      android: { asset: 'android-apk', platform: 'android', label: `Download Android APK (${tag})`, dock: `APK (${tag})`, href: assets['android-apk'].url, note: 'Detected Android 6.0+ Universal Signed APK' },
+      ios: { asset: 'pwa-app', platform: 'ios', label: 'Open iPhone & iPad Web App', dock: 'iOS Web App', href: 'app/', note: 'Detected iOS: open in Safari and tap Add to Home Screen, or get .ipa on Download page' }
     };
 
     const sel = map[os] || map.windows;
@@ -656,10 +658,14 @@
       if (span) span.textContent = sel.label;
       else primaryBtn.textContent = sel.label;
       primaryBtn.href = sel.href;
+      primaryBtn.dataset.trackAsset = sel.asset;
+      primaryBtn.dataset.trackPlatform = sel.platform;
     }
     if (dockBtn) {
       dockBtn.textContent = sel.dock;
       dockBtn.href = sel.href;
+      dockBtn.dataset.trackAsset = sel.asset;
+      dockBtn.dataset.trackPlatform = sel.platform;
     }
     if (osHint) osHint.textContent = sel.note;
   }
@@ -718,13 +724,13 @@
   }
 
   function applyGitHubPayload(data, sourceLabel) {
-    const rawTag = String(data.tag_name || 'v1.2.14');
+    const rawTag = String(data.tag_name || 'v1.2.29');
     const cleanVer = rawTag.replace(/^v/i, '');
     const normalizedTag = rawTag.startsWith('v') ? rawTag : `v${cleanVer}`;
     currentRelease = {
       version: cleanVer,
       tag: normalizedTag,
-      title: data.name || `MUXIS ${normalizedTag}`,
+      title: stripEmDash(data.name || `MUXIS ${normalizedTag}`),
       publishedAt: data.published_at || '',
       htmlUrl: data.html_url || `${RELEASES_PAGE}/tag/${normalizedTag}`,
       body: data.body || '',
@@ -748,7 +754,7 @@
     currentRelease = {
       version: cleanVer,
       tag,
-      title: wk.app_name ? `${wk.app_name} — ${tag}` : `MUXIS ${tag}`,
+      title: wk.app_name ? `${stripEmDash(wk.app_name)} (${tag})` : `MUXIS ${tag}`,
       publishedAt: wk.release_date || '',
       htmlUrl: `${RELEASES_PAGE}/tag/${tag}`,
       body: Array.isArray(wk.changelog) ? wk.changelog.map((l) => `- ${l}`).join('\n') : '',
@@ -776,13 +782,18 @@
 
     const lists = document.querySelectorAll('[data-release-notes]');
     if (lists.length && currentRelease.body) {
-      const lines = currentRelease.body.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^[-*]\s+/.test(l)).map((l) => l.replace(/^[-*]\s+/, '')).slice(0, 6);
+      const lines = currentRelease.body
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => /^[-*]\s+/.test(l))
+        .map((l) => l.replace(/^[-*]\s+/, ''))
+        .slice(0, 6);
       if (lines.length) {
         lists.forEach((ul) => {
           ul.innerHTML = '';
           lines.forEach((raw) => {
             const li = document.createElement('li');
-            const clean = raw.replace(/\*\*/g, '');
+            const clean = stripEmDash(raw.replace(/\*\*/g, ''));
             clean.split(/(`[^`]+`)/g).forEach((part) => {
               if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
                 const c = document.createElement('code');
@@ -802,8 +813,320 @@
   }
 
   // =========================================================================
-  // 8. Scoped Google AdSense Loader (Public https://muxis.pages.dev/ ONLY)
-  //    Strictly excluded from /app/, /admin/, and /auth-confirmed routes.
+  // 6. Visitor Presence Ping & Download Event Tracking (Cloudflare D1)
+  // =========================================================================
+  function getOrCreateVisitorId() {
+    let cid = safeStorageGet('muxis_visitor_cid');
+    if (!cid || cid.length < 8) {
+      cid = (window.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      safeStorageSet('muxis_visitor_cid', cid);
+    }
+    return cid;
+  }
+
+  function initVisitorTelemetry() {
+    const path = (window.location.pathname || '/').toLowerCase();
+    if (/^\/(admin|auth-confirmed)/.test(path)) return;
+    try {
+      if (window.sessionStorage && sessionStorage.getItem('muxis_site_visit_v1')) return;
+      fetch(TRACK_VISIT_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({
+          client_id: getOrCreateVisitorId(),
+          platform: detectOS(),
+          surface: 'website',
+          version: currentRelease.version
+        })
+      }).then((res) => {
+        if (res.ok && window.sessionStorage) sessionStorage.setItem('muxis_site_visit_v1', '1');
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
+  function inferAssetTrackingMeta(el) {
+    const assetKey = el.dataset.trackAsset || el.dataset.assetUrl || '';
+    const explicitPlat = el.dataset.trackPlatform || '';
+    if (explicitPlat) return { assetKey: assetKey || `${explicitPlat}-asset`, platform: explicitPlat };
+    if (assetKey.startsWith('windows')) return { assetKey, platform: 'windows' };
+    if (assetKey.startsWith('android')) return { assetKey, platform: 'android' };
+    if (assetKey.startsWith('ios')) return { assetKey, platform: 'ios' };
+    if (assetKey.startsWith('macos')) return { assetKey, platform: 'macos' };
+    if (assetKey.startsWith('linux')) return { assetKey, platform: 'linux' };
+    if (assetKey === 'pwa-app') return { assetKey: 'pwa-app', platform: 'pwa' };
+    return { assetKey: assetKey || 'detected-os', platform: detectOS() };
+  }
+
+  function initDownloadClickTracking() {
+    document.addEventListener('click', (e) => {
+      const link = e.target && e.target.closest ? e.target.closest('a[data-asset-url], a[data-track-asset], a[data-track-platform], #primary-download-btn, #dock-download-btn') : null;
+      if (!link) return;
+      const meta = inferAssetTrackingMeta(link);
+      if (meta.assetKey === 'checksums') return;
+
+      const payload = JSON.stringify({
+        asset_key: meta.assetKey,
+        platform: meta.platform,
+        version: currentRelease.version,
+        page_path: window.location.pathname || '/'
+      });
+
+      fetch(TRACK_DOWNLOAD_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: payload
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d && d.websiteDownloads && latestStatsPayload) {
+            latestStatsPayload.websiteDownloads = d.websiteDownloads;
+            renderEcosystemStats(latestStatsPayload);
+          }
+        })
+        .catch(() => {});
+    });
+  }
+
+  // =========================================================================
+  // 7. Live GitHub Stars, Downloads & Cross-Platform Users Showcase
+  // =========================================================================
+  function initEcosystemTelemetry() {
+    const hasStatTargets = document.querySelector('[data-stat], #platform-metrics-rows');
+    if (!hasStatTargets) return;
+
+    const refreshBtn = document.getElementById('stats-refresh-btn');
+    const retryBtn = document.getElementById('stats-retry-btn');
+
+    async function fetchAndRender(forceRefresh) {
+      setStatsUiState('loading');
+      if (refreshBtn) {
+        refreshBtn.disabled = true;
+        refreshBtn.textContent = 'Refreshing...';
+      }
+      try {
+        const endpoint = forceRefresh ? `${PUBLIC_STATS_API}?refresh=1` : PUBLIC_STATS_API;
+        const res = await fetch(endpoint, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`Telemetry API returned HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data || !data.ok) throw new Error('Malformed stats response');
+        latestStatsPayload = data;
+        renderEcosystemStats(data);
+        setStatsUiState('ready');
+      } catch (err) {
+        setStatsUiState('error', err instanceof Error ? err.message : 'Unable to reach statistics worker');
+      } finally {
+        if (refreshBtn) {
+          refreshBtn.disabled = false;
+          refreshBtn.textContent = 'Refresh Live Counts';
+        }
+      }
+    }
+
+    if (refreshBtn) refreshBtn.addEventListener('click', () => fetchAndRender(true));
+    if (retryBtn) retryBtn.addEventListener('click', () => fetchAndRender(true));
+
+    fetchAndRender(false);
+  }
+
+  function setStatsUiState(state, errorMessage) {
+    const loadingBox = document.getElementById('stats-loading-banner');
+    const errorBox = document.getElementById('stats-error-banner');
+    const errorMsgEl = document.getElementById('stats-error-msg');
+    const matrixEl = document.getElementById('platform-metrics-rows');
+
+    if (loadingBox) loadingBox.style.display = state === 'loading' ? 'flex' : 'none';
+    if (errorBox) errorBox.style.display = state === 'error' ? 'flex' : 'none';
+    if (errorMsgEl && errorMessage) errorMsgEl.textContent = `${errorMessage}. Verify network access or retry.`;
+    if (matrixEl && state === 'error' && !latestStatsPayload) matrixEl.style.display = 'none';
+    else if (matrixEl) matrixEl.style.display = 'flex';
+  }
+
+  function setTextForStat(key, value) {
+    document.querySelectorAll(`[data-stat="${key}"]`).forEach((el) => {
+      el.textContent = value;
+    });
+  }
+
+  function renderEcosystemStats(data) {
+    const gh = data.github || {};
+    const wd = data.websiteDownloads || { totalClicks: 0, byPlatform: {}, byAsset: {} };
+    const users = data.users || {
+      cloudAccounts: 0,
+      syncedDevicesTotal: 0,
+      syncedByPlatform: {},
+      siteVisitorsTotal: 0,
+      pwaVisitorsTotal: 0,
+      visitorsByPlatform: {}
+    };
+
+    const ghStars = gh.stars;
+    const ghForks = gh.forks;
+    const ghReleases = gh.releasesCount;
+    const ghDownloadsTotal = gh.releaseDownloadsTotal;
+    const siteClicksTotal = Number(wd.totalClicks || 0);
+    const cloudUsers = Number(users.cloudAccounts || 0);
+    const syncedDevices = Number(users.syncedDevicesTotal || 0);
+    const uniqueVisitors = Number(users.siteVisitorsTotal || 0);
+
+    setTextForStat('github-stars', formatNumber(ghStars));
+    setTextForStat('github-forks', formatNumber(ghForks));
+    setTextForStat('github-releases', formatNumber(ghReleases));
+    setTextForStat('downloads-total', formatNumber(ghDownloadsTotal));
+    setTextForStat('site-clicks-total', formatNumber(siteClicksTotal));
+    setTextForStat('cloud-users', formatNumber(cloudUsers));
+    setTextForStat('synced-devices', formatNumber(syncedDevices));
+    setTextForStat('site-visitors', formatNumber(uniqueVisitors));
+    setTextForStat('pwa-visitors', formatNumber(Number(users.pwaVisitorsTotal || 0)));
+
+    const sourceStatus = gh.error
+      ? 'Cloudflare D1 live; GitHub snapshot temporarily cached'
+      : (gh.fetchedAt
+        ? `GitHub API + Cloudflare D1 synced ${formatReleaseDate(gh.fetchedAt)}`
+        : 'GitHub API + Cloudflare D1 live');
+    setTextForStat('source-status', sourceStatus);
+
+    const rowsContainer = document.getElementById('platform-metrics-rows');
+    if (rowsContainer) {
+      const metaList = [
+        { key: 'windows', label: 'Windows x64', assetKey: 'windows-exe', actionText: '.exe' },
+        { key: 'android', label: 'Android', assetKey: 'android-apk', actionText: '.apk' },
+        { key: 'ios', label: 'iPhone & iPad', assetKey: 'ios-ipa', actionText: '.ipa' },
+        { key: 'macos', label: 'macOS Universal', assetKey: 'macos-dmg', actionText: '.dmg' },
+        { key: 'linux', label: 'Linux x86_64', assetKey: 'linux-tar', actionText: '.tar.gz' }
+      ];
+
+      const rowsData = Array.isArray(data.platforms) && data.platforms.length
+        ? data.platforms
+        : metaList.map((m) => ({
+            platform: m.key,
+            githubDownloads: gh.releaseDownloadsByPlatform ? gh.releaseDownloadsByPlatform[m.key] : 0,
+            websiteClicks: wd.byPlatform ? (wd.byPlatform[m.key] || 0) : 0,
+            syncedDevices: users.syncedByPlatform && users.syncedByPlatform[m.key] ? users.syncedByPlatform[m.key].devices : 0,
+            uniqueVisitors: users.visitorsByPlatform && users.visitorsByPlatform[m.key] ? users.visitorsByPlatform[m.key].uniqueVisitors : 0
+          }));
+
+      const maxDownloads = Math.max(1, ...rowsData.map((r) => Number(r.githubDownloads || 0)));
+      rowsContainer.innerHTML = '';
+
+      metaList.forEach((meta) => {
+        const entry = rowsData.find((r) => r.platform === meta.key) || {};
+        const ghDl = Number(entry.githubDownloads || 0);
+        const siteClicks = Number(entry.websiteClicks || 0);
+        const devCount = Number(entry.syncedDevices || 0);
+        const visCount = Number(entry.uniqueVisitors || 0);
+        const pct = Math.max(4, Math.round((ghDl / maxDownloads) * 100));
+
+        const row = document.createElement('div');
+        row.className = 'platform-stat-row';
+
+        const nameCol = document.createElement('div');
+        nameCol.className = 'plat-name-col';
+        const strong = document.createElement('strong');
+        strong.textContent = meta.label;
+        const sub = document.createElement('span');
+        sub.textContent = `${formatNumber(devCount)} synced ${devCount === 1 ? 'device' : 'devices'} · ${formatNumber(visCount)} web ${visCount === 1 ? 'visitor' : 'visitors'}`;
+        nameCol.appendChild(strong);
+        nameCol.appendChild(sub);
+
+        const barCol = document.createElement('div');
+        barCol.className = 'plat-bar-col';
+        const barTrack = document.createElement('div');
+        barTrack.className = 'plat-bar-track';
+        const barFill = document.createElement('div');
+        barFill.className = 'plat-bar-fill';
+        barFill.style.width = `${pct}%`;
+        barTrack.appendChild(barFill);
+
+        const barNumbers = document.createElement('div');
+        barNumbers.className = 'plat-bar-numbers';
+        const dlText = document.createElement('span');
+        dlText.textContent = `${formatNumber(ghDl)} GitHub downloads`;
+        const clickText = document.createElement('span');
+        clickText.textContent = `${formatNumber(siteClicks)} site ${siteClicks === 1 ? 'click' : 'clicks'}`;
+        barNumbers.appendChild(dlText);
+        barNumbers.appendChild(clickText);
+
+        barCol.appendChild(barTrack);
+        barCol.appendChild(barNumbers);
+
+        const actionLink = document.createElement('a');
+        actionLink.className = 'plat-dl-link';
+        actionLink.dataset.assetUrl = meta.assetKey;
+        actionLink.dataset.trackPlatform = meta.key;
+        const assetInfo = currentRelease.assets[meta.assetKey] || FALLBACK_ASSETS[meta.assetKey];
+        actionLink.href = assetInfo ? assetInfo.url : 'download.html';
+        actionLink.textContent = `Get ${meta.actionText}`;
+        actionLink.setAttribute('aria-label', `Download ${meta.label} (${meta.actionText})`);
+
+        row.appendChild(nameCol);
+        row.appendChild(barCol);
+        row.appendChild(actionLink);
+        rowsContainer.appendChild(row);
+      });
+
+      // Add explicit Web / iOS PWA row tracked in D1 (user_devices + website_visitors surface='pwa')
+      const pwaDevices = users.syncedByPlatform && users.syncedByPlatform.pwa ? Number(users.syncedByPlatform.pwa.devices || 0) : 0;
+      const pwaVisitors = Number(users.pwaVisitorsTotal || 0);
+      const pwaRow = document.createElement('div');
+      pwaRow.className = 'platform-stat-row is-pwa';
+
+      const pwaName = document.createElement('div');
+      pwaName.className = 'plat-name-col';
+      const pwaStrong = document.createElement('strong');
+      pwaStrong.textContent = 'Web & iOS PWA (/app)';
+      const pwaSub = document.createElement('span');
+      pwaSub.textContent = `${formatNumber(pwaDevices)} synced ${pwaDevices === 1 ? 'session' : 'sessions'} · ${formatNumber(pwaVisitors)} PWA ${pwaVisitors === 1 ? 'visitor' : 'visitors'}`;
+      pwaName.appendChild(pwaStrong);
+      pwaName.appendChild(pwaSub);
+
+      const pwaMid = document.createElement('div');
+      pwaMid.className = 'plat-bar-col';
+      const pwaNote = document.createElement('div');
+      pwaNote.className = 'plat-bar-numbers';
+      const noteSpan = document.createElement('span');
+      noteSpan.textContent = 'Zero-install browser & iOS Home Screen player';
+      const pwaClicks = Number((wd.byPlatform && wd.byPlatform.pwa) || 0);
+      const clickSpan = document.createElement('span');
+      clickSpan.textContent = `${formatNumber(pwaClicks)} web launches`;
+      pwaNote.appendChild(noteSpan);
+      pwaNote.appendChild(clickSpan);
+      pwaMid.appendChild(pwaNote);
+
+      const pwaLink = document.createElement('a');
+      pwaLink.className = 'plat-dl-link';
+      pwaLink.href = 'app/';
+      pwaLink.rel = 'nofollow';
+      pwaLink.dataset.trackAsset = 'pwa-app';
+      pwaLink.dataset.trackPlatform = 'pwa';
+      pwaLink.textContent = 'Launch';
+      pwaLink.setAttribute('aria-label', 'Launch MUXIS Web and iOS PWA');
+
+      pwaRow.appendChild(pwaName);
+      pwaRow.appendChild(pwaMid);
+      pwaRow.appendChild(pwaLink);
+      rowsContainer.appendChild(pwaRow);
+    }
+
+    // Also update per-platform download cards on download.html if present
+    (['windows', 'android', 'ios', 'macos', 'linux']).forEach((plat) => {
+      const ghPlat = gh.releaseDownloadsByPlatform ? Number(gh.releaseDownloadsByPlatform[plat] || 0) : null;
+      const sitePlat = wd.byPlatform ? Number(wd.byPlatform[plat] || 0) : 0;
+      document.querySelectorAll(`[data-plat-stat="${plat}"]`).forEach((el) => {
+        if (ghPlat !== null) {
+          el.textContent = `${formatNumber(ghPlat)} GitHub downloads · ${formatNumber(sitePlat)} site clicks`;
+        } else {
+          el.textContent = `${formatNumber(sitePlat)} site clicks recorded`;
+        }
+      });
+    });
+  }
+
+  // =========================================================================
+  // 8. Scoped Google AdSense Loader (Public Informational Pages Only)
   // =========================================================================
   async function initPublicAdSense() {
     const p = (window.location.pathname || '/').toLowerCase();
@@ -813,7 +1136,7 @@
     let cfg = { enabled: false, clientId: '', slots: {} };
 
     try {
-      const res = await fetch('https://muxis-api-worker.a-leaf-org.workers.dev/api/public/monetization');
+      const res = await fetch(`${WORKER_BASE}/api/public/monetization`);
       if (res.ok) {
         const d = await res.json();
         if (d && d.clientId) cfg = d;
@@ -840,7 +1163,7 @@
       const slotId = (cfg.slots && cfg.slots[placement]) || box.dataset.adSlot || '';
       if (!/^\d{6,20}$/.test(slotId)) return;
 
-      box.innerHTML = `<span class="muxis-ad-label">Advertisement &middot; Supports Free Open-Source MUXIS</span><ins class="adsbygoogle" style="display:block" data-ad-client="${clientId}" data-ad-slot="${slotId}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
+      box.innerHTML = `<span class="muxis-ad-label">Advertisement · Supports Free Open-Source MUXIS</span><ins class="adsbygoogle" style="display:block" data-ad-client="${clientId}" data-ad-slot="${slotId}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
       box.style.display = 'block';
       try {
         (window.adsbygoogle = window.adsbygoogle || []).push({});
@@ -849,13 +1172,13 @@
   }
 
   // =========================================================================
-  // 9. Public Website Community Reviews (1 IP = 1 Review, Editable & Collapsible)
+  // 9. Community Reviews (Cloudflare D1, 1 IP = 1 Editable Review)
   // =========================================================================
   function initCommunityReviews() {
     const section = document.getElementById('reviews');
     if (!section) return;
 
-    const REVIEWS_API = 'https://muxis-api-worker.a-leaf-org.workers.dev/api/reviews';
+    const REVIEWS_API = `${WORKER_BASE}/api/reviews`;
     const PREVIEW_LIMIT = 3;
 
     const collapsibleBody = document.getElementById('reviews-collapsible-body');
@@ -890,16 +1213,33 @@
       const target = hoverValue || selectedRating;
       starBtns.forEach((btn) => {
         const val = Number(btn.dataset.star || 0);
-        btn.classList.toggle('active', val <= selectedRating);
+        const isActive = val <= selectedRating;
+        btn.classList.toggle('active', isActive);
         btn.classList.toggle('hovered', Boolean(hoverValue && val <= target));
+        btn.setAttribute('aria-checked', String(val === selectedRating));
       });
     }
 
-    starBtns.forEach((btn) => {
+    starBtns.forEach((btn, idx) => {
       const val = Number(btn.dataset.star || 5);
       btn.addEventListener('click', () => {
         selectedRating = val;
         renderStarButtons(0);
+      });
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const next = starBtns[Math.min(starBtns.length - 1, idx + 1)];
+          selectedRating = Number(next.dataset.star || 5);
+          renderStarButtons(0);
+          next.focus();
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const prev = starBtns[Math.max(0, idx - 1)];
+          selectedRating = Number(prev.dataset.star || 1);
+          renderStarButtons(0);
+          prev.focus();
+        }
       });
       btn.addEventListener('mouseenter', () => renderStarButtons(val));
       btn.addEventListener('mouseleave', () => renderStarButtons(0));
@@ -1024,10 +1364,10 @@
 
       if (reviews.length === 0) {
         const empty = document.createElement('div');
-        empty.className = 'glass-tile liquid-surface';
+        empty.className = 'panel-card';
         empty.style.gridColumn = '1 / -1';
         const p = document.createElement('p');
-        p.textContent = 'No reviews yet — be the first listener to rate MUXIS.';
+        p.textContent = 'No reviews submitted yet. Use the form above to add the first review for your setup.';
         empty.appendChild(p);
         listContainer.appendChild(empty);
         if (expandRow) expandRow.style.display = 'none';
@@ -1037,7 +1377,7 @@
       const visible = showAllReviews ? reviews : reviews.slice(0, PREVIEW_LIMIT);
       visible.forEach((rev) => {
         const card = document.createElement('article');
-        card.className = `review-card liquid-surface${rev.is_mine ? ' is-mine' : ''}`;
+        card.className = `review-card panel-card${rev.is_mine ? ' is-mine' : ''}`;
 
         const top = document.createElement('div');
         top.className = 'review-card-top';
@@ -1120,7 +1460,7 @@
           expandRow.style.display = 'flex';
           const hiddenCount = reviews.length - PREVIEW_LIMIT;
           expandToggleBtn.textContent = showAllReviews
-            ? `Shrink to Top ${PREVIEW_LIMIT}`
+            ? `Show Top ${PREVIEW_LIMIT}`
             : `Show All ${reviews.length} Reviews (+${hiddenCount} more)`;
         } else {
           expandRow.style.display = 'none';
@@ -1140,10 +1480,10 @@
         if (listContainer) {
           listContainer.innerHTML = '';
           const fallback = document.createElement('div');
-          fallback.className = 'glass-tile liquid-surface';
+          fallback.className = 'panel-card';
           fallback.style.gridColumn = '1 / -1';
           const p = document.createElement('p');
-          p.textContent = 'Unable to reach the reviews service right now. You can still try submitting below.';
+          p.textContent = 'Unable to load community reviews from Cloudflare D1 right now. Reload the page or try submitting below.';
           fallback.appendChild(p);
           listContainer.appendChild(fallback);
         }
@@ -1209,8 +1549,8 @@
           if (statusEl) {
             statusEl.className = 'review-status ok';
             statusEl.textContent = data.action === 'updated'
-              ? 'Your review was updated and resubmitted!'
-              : 'Thanks! Your review is live — you can edit and resubmit anytime.';
+              ? 'Your review was updated and resubmitted.'
+              : 'Your review is live, and you can edit or resubmit it anytime.';
           }
         } catch (err) {
           if (statusEl) {

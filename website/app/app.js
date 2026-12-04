@@ -4114,4 +4114,31 @@
     const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show');
     clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2500);
   }
+
+  // Anonymous PWA platform presence ping (never sends user identity or audio metadata)
+  (function reportPwaPresence() {
+    try {
+      const sessKey = 'muxis_pwa_visit_reported_v1';
+      if (window.sessionStorage && sessionStorage.getItem(sessKey)) return;
+      let cid = localStorage.getItem('muxis_visitor_cid');
+      if (!cid || cid.length < 8) {
+        cid = (window.crypto && crypto.randomUUID)
+          ? crypto.randomUUID()
+          : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        localStorage.setItem('muxis_visitor_cid', cid);
+      }
+      const ua = navigator.userAgent || '';
+      const plat = (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1))
+        ? 'ios'
+        : (/Android/i.test(ua) ? 'android' : (/Win/i.test(ua) ? 'windows' : (/Mac/i.test(ua) ? 'macos' : (/Linux/i.test(ua) ? 'linux' : 'other'))));
+      fetch(`${WORKER_URL}/api/public/visit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: true,
+        body: JSON.stringify({ client_id: cid, platform: plat, surface: 'pwa', version: '1.2.29' })
+      }).then(() => {
+        if (window.sessionStorage) sessionStorage.setItem(sessKey, '1');
+      }).catch(() => {});
+    } catch (_) {}
+  })();
 })();

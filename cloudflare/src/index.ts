@@ -12,9 +12,10 @@
 import { CloudEnv, handleCloudRoute } from './cloud_auth';
 import { handlePlatformLinksRoute } from './platform_links';
 import { handleReviewRoute } from './reviews';
+import { handlePublicStatsRoute, StatsEnv } from './public_stats';
 import { handleStreamRoute } from './stream_api';
 
-export interface Env extends CloudEnv {
+export interface Env extends CloudEnv, StatsEnv {
   MUXIS_STORAGE?: R2Bucket;
   ENVIRONMENT?: string;
   LATEST_VERSION?: string;
@@ -124,6 +125,12 @@ export default {
         return reviewResp;
       }
 
+      // 2a3. Public Ecosystem Stats, Download Events & Visitor Telemetry API
+      const statsResp = await handlePublicStatsRoute(request, env, jsonResponse, errorResponse);
+      if (statsResp) {
+        return statsResp;
+      }
+
       // 2b. MUXIS Cloud Auth & D1 Sync routes
       const cloudResp = await handleCloudRoute(request, env, jsonResponse, errorResponse);
       if (cloudResp) {
@@ -177,7 +184,7 @@ function handleVersionCheck(env: Env): Response {
     app_name: 'MUXIS — PRISMATIC AURA',
     latest_version: latestVersion,
     min_supported_version: minVersion,
-    release_date: '2026-12-03',
+    release_date: '2026-12-04',
     platforms: {
       windows: {
         version: latestVersion,
