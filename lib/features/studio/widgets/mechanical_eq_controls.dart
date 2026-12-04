@@ -1,37 +1,36 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/audio/dsp/audio_telemetry.dart';
 import '../../../core/audio/dsp/equalizer_node.dart';
+import '../../../core/audio/dsp/vocal_remover.dart';
 
-const List<String> kStudioEqPresets = [
-  'Prismatic Neon',
-  'Sub-Bass Thump',
-  'Vocal Clarity',
-  'Electronic & EDM',
-  'Rock & Metal',
-  'Jazz & Acoustic',
-  'Lo-Fi Warmth',
-  'Flat',
-];
+const List<String> kStudioEqPresets = kBuiltInStudioPresets;
 
-/// Warm charcoal-bronze & amber-gold palette matching the Studio Console rack.
+/// Warm charcoal-bronze & amber-gold palette matching Design #11 – Studio Console.
 abstract final class StudioConsoleColors {
-  static const Color cabinetTop = Color(0xFF1F1711);
-  static const Color cabinetBottom = Color(0xFF0E0A08);
-  static const Color recessTop = Color(0xFF130E0A);
-  static const Color recessBottom = Color(0xFF090605);
+  static const Color cabinetTop = Color(0xFF1D1510);
+  static const Color cabinetBottom = Color(0xFF0C0806);
+  static const Color recessTop = Color(0xFF140F0B);
+  static const Color recessBottom = Color(0xFF080605);
+  static const Color graphiteTop = Color(0xFF231D19);
+  static const Color graphiteBottom = Color(0xFF14100D);
   static const Color bronzeBorder = Color(0xFF6B4829);
   static const Color copperGlow = Color(0xFFD98A3C);
   static const Color amber = Color(0xFFF59E0B);
   static const Color amberBright = Color(0xFFFFBC58);
   static const Color buttonTop = Color(0xFF281F18);
-  static const Color buttonBottom = Color(0xFF17110D);
+  static const Color buttonBottom = Color(0xFF16100C);
   static const Color textPrimary = Color(0xFFF6EFE6);
   static const Color textMuted = Color(0xFFB39C84);
+  static const Color meterGreen = Color(0xFF15803D);
+  static const Color meterYellow = Color(0xFFD97706);
   static const Color meterRed = Color(0xFFDC2626);
 }
 
@@ -43,8 +42,8 @@ String formatEqFreqLabel(int hz) {
   return '$hz';
 }
 
-/// Zero-slop polar rotary recognizer: passes raw global pointer coordinates so
-/// knobs rotate 1:1 around their dial center in the exact pointer/finger direction.
+/// Zero-slop polar rotary recognizer: passes raw global pointer positions so
+/// knobs spin 1:1 around their center in the pointer/finger movement direction.
 class _DirectRotaryRecognizer extends OneSequenceGestureRecognizer {
   bool enabled;
   VoidCallback? onDragStart;
@@ -156,8 +155,8 @@ class _DirectRotaryRecognizer extends OneSequenceGestureRecognizer {
   void didStopTrackingLastPointer(int pointer) {}
 }
 
-/// Zero-slop vertical fader recognizer that yields horizontal swipes cleanly to
-/// scrollable horizontal fader racks while owning vertical slides and taps immediately.
+/// Zero-slop vertical fader recognizer yielding sideways rack swipes while
+/// claiming vertical drags and direct taps immediately.
 class _DirectVerticalFaderRecognizer extends OneSequenceGestureRecognizer {
   bool enabled;
   VoidCallback? onDragStart;
@@ -277,48 +276,38 @@ class _DirectVerticalFaderRecognizer extends OneSequenceGestureRecognizer {
   void didStopTrackingLastPointer(int pointer) {}
 }
 
-/// Golden multi-bar waveform emblem matching the Studio Console header mark.
 class StudioWaveformMark extends StatelessWidget {
   final double size;
-  final Color color;
-
-  const StudioWaveformMark({
-    super.key,
-    this.size = 24,
-    this.color = StudioConsoleColors.amberBright,
-  });
+  const StudioWaveformMark({super.key, this.size = 24});
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      size: Size.square(size),
-      painter: _StudioWaveformMarkPainter(color: color),
-    );
+    return CustomPaint(size: Size.square(size), painter: _WaveformMarkPainter());
   }
 }
 
-class _StudioWaveformMarkPainter extends CustomPainter {
-  final Color color;
-  _StudioWaveformMarkPainter({required this.color});
-
+class _WaveformMarkPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     const heights = [0.34, 0.62, 0.94, 0.72, 0.44];
     final barW = size.width / 8.5;
     final gap = (size.width - heights.length * barW) / (heights.length - 1);
     final paint = Paint()
-      ..shader = LinearGradient(
+      ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [const Color(0xFFFFE19D), color, const Color(0xFFB85E14)],
-      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+        colors: [
+          Color(0xFFFFE19D),
+          StudioConsoleColors.amberBright,
+          Color(0xFFB85E14),
+        ],
+      ).createShader(Offset.zero & size);
     for (int i = 0; i < heights.length; i++) {
       final bh = size.height * heights[i];
       final x = i * (barW + gap);
-      final top = (size.height - bh) / 2;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, top, barW, bh),
+          Rect.fromLTWH(x, (size.height - bh) / 2, barW, bh),
           Radius.circular(barW / 2),
         ),
         paint,
@@ -327,11 +316,9 @@ class _StudioWaveformMarkPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _StudioWaveformMarkPainter oldDelegate) =>
-      oldDelegate.color != color;
+  bool shouldRepaint(covariant _WaveformMarkPainter oldDelegate) => false;
 }
 
-/// Outer warm brushed dark-bronze aluminum cabinet container for the Studio Console.
 class MechanicalChassisCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -344,45 +331,40 @@ class MechanicalChassisCard extends StatelessWidget {
     required this.child,
     this.accentColor = StudioConsoleColors.amber,
     this.padding = const EdgeInsets.all(14),
-    this.borderRadius = 20,
+    this.borderRadius = 16,
     this.recessed = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final topColor = recessed
-        ? StudioConsoleColors.recessTop
-        : StudioConsoleColors.cabinetTop;
-    final bottomColor = recessed
-        ? StudioConsoleColors.recessBottom
-        : StudioConsoleColors.cabinetBottom;
-
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(borderRadius),
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [topColor, bottomColor],
+          colors: recessed
+              ? const [
+                  StudioConsoleColors.recessTop,
+                  StudioConsoleColors.recessBottom,
+                ]
+              : const [
+                  StudioConsoleColors.cabinetTop,
+                  StudioConsoleColors.cabinetBottom,
+                ],
         ),
         border: Border.all(
           color: StudioConsoleColors.bronzeBorder.withValues(
-            alpha: recessed ? 0.42 : 0.72,
+            alpha: recessed ? 0.44 : 0.72,
           ),
           width: recessed ? 1.0 : 1.35,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.72),
-            blurRadius: recessed ? 10 : 28,
-            offset: Offset(0, recessed ? 3 : 12),
+            color: Colors.black.withValues(alpha: recessed ? 0.65 : 0.8),
+            blurRadius: recessed ? 8 : 26,
+            offset: Offset(0, recessed ? 2 : 10),
           ),
-          if (!recessed)
-            BoxShadow(
-              color: accentColor.withValues(alpha: 0.14),
-              blurRadius: 24,
-              spreadRadius: -4,
-            ),
         ],
       ),
       child: ClipRRect(
@@ -391,17 +373,17 @@ class MechanicalChassisCard extends StatelessWidget {
           children: [
             Positioned(
               top: 0,
-              left: 22,
-              right: 22,
-              height: 1.4,
+              left: 20,
+              right: 20,
+              height: 1.2,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
                       Colors.transparent,
-                      StudioConsoleColors.copperGlow.withValues(alpha: 0.52),
-                      const Color(0xFFFFD89B).withValues(alpha: 0.48),
-                      StudioConsoleColors.copperGlow.withValues(alpha: 0.52),
+                      StudioConsoleColors.copperGlow.withValues(alpha: 0.45),
+                      const Color(0xFFFFD89B).withValues(alpha: 0.42),
+                      StudioConsoleColors.copperGlow.withValues(alpha: 0.45),
                       Colors.transparent,
                     ],
                   ),
@@ -416,7 +398,6 @@ class MechanicalChassisCard extends StatelessWidget {
   }
 }
 
-/// Glowing warm orange-amber DSP ON / BYPASS capsule switch from console header.
 class StudioPowerPill extends StatelessWidget {
   final bool isOn;
   final VoidCallback onTap;
@@ -425,70 +406,70 @@ class StudioPowerPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: isOn
-                  ? const [Color(0xFFFFAD42), Color(0xFFD96A14)]
-                  : const [Color(0xFF2A2019), Color(0xFF17110D)],
-            ),
-            border: Border.all(
-              color: isOn
-                  ? const Color(0xFFFFD58D)
-                  : StudioConsoleColors.bronzeBorder.withValues(alpha: 0.55),
-              width: 1.1,
-            ),
-            boxShadow: [
-              if (isOn)
-                BoxShadow(
-                  color: const Color(0xFFFF9626).withValues(alpha: 0.46),
-                  blurRadius: 16,
-                  offset: const Offset(0, 2),
-                ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: isOn
-                      ? const Color(0xFFFFF8E8)
-                      : StudioConsoleColors.textMuted.withValues(alpha: 0.45),
-                  boxShadow: isOn
-                      ? [
-                          const BoxShadow(
-                            color: Color(0xFFFFFFFF),
-                            blurRadius: 6,
-                          ),
-                        ]
-                      : null,
-                ),
+    return Tooltip(
+      message: isOn
+          ? 'DSP Processing Active — Tap to Hard Bypass'
+          : 'DSP Bypassed — Tap to Enable Processing',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6.5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: isOn
+                    ? const [Color(0xFFFFAD42), Color(0xFFD96A14)]
+                    : const [Color(0xFF2A2019), Color(0xFF17110D)],
               ),
-              const SizedBox(width: 7),
-              Text(
-                isOn ? 'DSP ON' : 'BYPASS',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  letterSpacing: 0.75,
-                  fontWeight: FontWeight.w900,
-                  color: isOn ? Colors.white : StudioConsoleColors.textMuted,
-                ),
+              border: Border.all(
+                color: isOn
+                    ? const Color(0xFFFFD58D)
+                    : StudioConsoleColors.bronzeBorder.withValues(alpha: 0.55),
+                width: 1.1,
               ),
-            ],
+              boxShadow: [
+                if (isOn)
+                  BoxShadow(
+                    color: const Color(0xFFFF9626).withValues(alpha: 0.44),
+                    blurRadius: 14,
+                    offset: const Offset(0, 2),
+                  ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 7.5,
+                  height: 7.5,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isOn
+                        ? const Color(0xFFFFF8E8)
+                        : StudioConsoleColors.textMuted.withValues(alpha: 0.45),
+                    boxShadow: isOn
+                        ? const [BoxShadow(color: Colors.white, blurRadius: 5)]
+                        : null,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  isOn ? 'DSP ON' : 'BYPASS',
+                  style: TextStyle(
+                    fontSize: 11,
+                    letterSpacing: 0.75,
+                    fontWeight: FontWeight.w900,
+                    color: isOn ? Colors.white : StudioConsoleColors.textMuted,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -496,222 +477,162 @@ class StudioPowerPill extends StatelessWidget {
   }
 }
 
-/// Hardware analog VU meter bridge with 3 vintage cream-backlit needles + side trim modules.
-class AnalogVuMeterBridge extends StatelessWidget {
-  final List<EqualizerBand> bands;
+/// Stereo Left & Right Channel Analog VU Meters driven strictly by real audio telemetry.
+/// Never invents synthetic/random levels when backend metering is inactive.
+class StereoAnalogVuBridge extends StatelessWidget {
+  final AudioTelemetryState telemetry;
   final bool isEnabled;
-  final bool isPlaying;
-  final double animPhase;
-  final double bassBoost;
-  final double trebleBoost;
-  final double preampGainDb;
   final double height;
-  final bool compact;
+  final VoidCallback? onClearClip;
 
-  const AnalogVuMeterBridge({
+  const StereoAnalogVuBridge({
     super.key,
-    required this.bands,
+    required this.telemetry,
     required this.isEnabled,
-    required this.isPlaying,
-    required this.animPhase,
-    this.bassBoost = 0.0,
-    this.trebleBoost = 0.0,
-    this.preampGainDb = 0.0,
-    this.height = 104,
-    this.compact = false,
+    this.height = 96,
+    this.onClearClip,
   });
-
-  double _computeNeedleLevel(double freqEnergy, double drive, double phaseShift) {
-    if (!isEnabled) return 0.06;
-    final preampFactor = ((preampGainDb + 6.0) / 12.0).clamp(0.0, 1.0);
-    if (!isPlaying) {
-      return (0.14 + freqEnergy * 0.24 + preampFactor * 0.14 + drive * 0.12)
-          .clamp(0.08, 0.62);
-    }
-    final t = animPhase * math.pi * 2;
-    final pulse = 0.5 +
-        0.28 * math.sin(t * 2 + phaseShift) +
-        0.16 * math.cos(t * 5 - phaseShift * 1.3) +
-        0.06 * math.sin(t * 7 + phaseShift * 0.7);
-    return (0.20 + pulse * (0.42 + freqEnergy * 0.22 + drive * 0.14) +
-            preampFactor * 0.12)
-        .clamp(0.08, 0.96);
-  }
-
-  double _bandAvg(int startIdx, int endIdx) {
-    if (bands.isEmpty) return 0.5;
-    double sum = 0;
-    int count = 0;
-    for (int i = startIdx; i <= endIdx && i < bands.length; i++) {
-      sum += (bands[i].gainDb.clamp(-12.0, 12.0) + 12.0) / 24.0;
-      count++;
-    }
-    return count == 0 ? 0.5 : sum / count;
-  }
 
   @override
   Widget build(BuildContext context) {
-    final lowEnergy = _bandAvg(0, 3);
-    final midEnergy = _bandAvg(3, 6);
-    final highEnergy = _bandAvg(6, 9);
+    final leftNorm = telemetry.hasLiveTelemetry
+        ? AudioTelemetryState.dbToVuNormalized(telemetry.leftDb)
+        : 0.0;
+    final rightNorm = telemetry.hasLiveTelemetry
+        ? AudioTelemetryState.dbToVuNormalized(telemetry.rightDb)
+        : 0.0;
+    final lPeakClip = telemetry.hasLiveTelemetry && telemetry.leftPeakDb >= -0.3;
+    final rPeakClip = telemetry.hasLiveTelemetry && telemetry.rightPeakDb >= -0.3;
 
-    final leftVal = _computeNeedleLevel(lowEnergy, bassBoost, 0.0);
-    final centerVal = _computeNeedleLevel(midEnergy, 0.35, 1.1);
-    final rightVal = _computeNeedleLevel(highEnergy, trebleBoost, 2.25);
-
-    return Row(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!compact) ...[
-          _ConsoleSidePad(
-            isEnabled: isEnabled,
-            topLabel: 'L',
-            midLabel: 'VU',
-            botLabel: 'R',
-          ),
-          const SizedBox(width: 8),
-        ],
-        Expanded(
-          flex: compact ? 11 : 14,
-          child: SizedBox(
-            height: height,
-            child: _SingleAnalogVuMeter(
-              level: leftVal,
-              isEnabled: isEnabled,
-              label: 'IN / LOW',
+        Row(
+          children: [
+            Expanded(
+              child: _AnimatedVuWindow(
+                targetLevel: leftNorm,
+                isEnabled: isEnabled,
+                hasTelemetry: telemetry.hasLiveTelemetry,
+                channelLabel: 'LEFT CH',
+                peakClip: lPeakClip,
+                dbReadout: telemetry.hasLiveTelemetry
+                    ? '${telemetry.leftDb.toStringAsFixed(1)} dB'
+                    : 'IDLE',
+                height: height,
+              ),
             ),
-          ),
-        ),
-        SizedBox(width: compact ? 6 : 8),
-        Expanded(
-          flex: 10,
-          child: SizedBox(
-            height: height,
-            child: _SingleAnalogVuMeter(
-              level: centerVal,
-              isEnabled: isEnabled,
-              label: 'MASTER',
+            const SizedBox(width: 8),
+            Expanded(
+              child: _AnimatedVuWindow(
+                targetLevel: rightNorm,
+                isEnabled: isEnabled,
+                hasTelemetry: telemetry.hasLiveTelemetry,
+                channelLabel: 'RIGHT CH',
+                peakClip: rPeakClip,
+                dbReadout: telemetry.hasLiveTelemetry
+                    ? '${telemetry.rightDb.toStringAsFixed(1)} dB'
+                    : 'IDLE',
+                height: height,
+              ),
             ),
-          ),
+          ],
         ),
-        SizedBox(width: compact ? 6 : 8),
-        Expanded(
-          flex: 10,
-          child: SizedBox(
-            height: height,
-            child: _SingleAnalogVuMeter(
-              level: rightVal,
-              isEnabled: isEnabled,
-              label: 'AIR / R',
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Icon(
+              telemetry.hasLiveTelemetry
+                  ? Icons.sensors_rounded
+                  : Icons.sensors_off_rounded,
+              size: 13,
+              color: telemetry.hasLiveTelemetry
+                  ? StudioConsoleColors.amberBright
+                  : StudioConsoleColors.textMuted,
             ),
-          ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text(
+                telemetry.hasLiveTelemetry
+                    ? 'IN ${telemetry.inputDb.toStringAsFixed(1)} dB  •  PK L ${telemetry.leftPeakDb.toStringAsFixed(1)} / R ${telemetry.rightPeakDb.toStringAsFixed(1)} dB'
+                    : telemetry.statusLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: StudioConsoleColors.textMuted,
+                ),
+              ),
+            ),
+            if (telemetry.peakClipLatched) ...[
+              const SizedBox(width: 6),
+              InkWell(
+                onTap: onClearClip,
+                borderRadius: BorderRadius.circular(5),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: StudioConsoleColors.meterRed.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(color: StudioConsoleColors.meterRed),
+                  ),
+                  child: const Text(
+                    'CLIP! TAP RESET',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFFFCA5A5),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
-        if (!compact) ...[
-          const SizedBox(width: 8),
-          _ConsoleSidePad(
-            isEnabled: isEnabled,
-            topLabel: '+',
-            midLabel: '0',
-            botLabel: '-',
-          ),
-        ],
       ],
     );
   }
 }
 
-class _ConsoleSidePad extends StatelessWidget {
+class _AnimatedVuWindow extends StatelessWidget {
+  final double targetLevel;
   final bool isEnabled;
-  final String topLabel;
-  final String midLabel;
-  final String botLabel;
+  final bool hasTelemetry;
+  final String channelLabel;
+  final bool peakClip;
+  final String dbReadout;
+  final double height;
 
-  const _ConsoleSidePad({
+  const _AnimatedVuWindow({
+    required this.targetLevel,
     required this.isEnabled,
-    required this.topLabel,
-    required this.midLabel,
-    required this.botLabel,
+    required this.hasTelemetry,
+    required this.channelLabel,
+    required this.peakClip,
+    required this.dbReadout,
+    required this.height,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 30,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      height: height,
       decoration: BoxDecoration(
-        color: const Color(0xFF100B08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: StudioConsoleColors.bronzeBorder.withValues(alpha: 0.36),
-        ),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          _microCap(topLabel, active: false),
-          _microCap(midLabel, active: isEnabled),
-          _microCap(botLabel, active: false),
-        ],
-      ),
-    );
-  }
-
-  Widget _microCap(String txt, {required bool active}) {
-    return Container(
-      width: 20,
-      height: 18,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(4),
-        color: active ? const Color(0xFF312113) : const Color(0xFF1A1410),
-        border: Border.all(
-          color: active
-              ? StudioConsoleColors.amber.withValues(alpha: 0.72)
-              : const Color(0xFF392B1E),
-        ),
-      ),
-      child: Text(
-        txt,
-        style: TextStyle(
-          fontFamily: 'monospace',
-          fontSize: 8.5,
-          fontWeight: FontWeight.w900,
-          color: active
-              ? StudioConsoleColors.amberBright
-              : StudioConsoleColors.textMuted,
-        ),
-      ),
-    );
-  }
-}
-
-class _SingleAnalogVuMeter extends StatelessWidget {
-  final double level;
-  final bool isEnabled;
-  final String label;
-
-  const _SingleAnalogVuMeter({
-    required this.level,
-    required this.isEnabled,
-    required this.label,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFF0A0705),
+        color: const Color(0xFF090705),
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: const Color(0xFF3C2918), width: 1.5),
+        border: Border.all(color: const Color(0xFF422D1B), width: 1.4),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.8),
+            color: Colors.black.withValues(alpha: 0.78),
             blurRadius: 8,
             offset: const Offset(0, 3),
           ),
           if (isEnabled)
             BoxShadow(
-              color: const Color(0xFFF5A63B).withValues(alpha: 0.16),
+              color: const Color(0xFFF5A63B).withValues(alpha: 0.14),
               blurRadius: 12,
             ),
         ],
@@ -719,27 +640,65 @@ class _SingleAnalogVuMeter extends StatelessWidget {
       padding: const EdgeInsets.all(3),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: CustomPaint(
-          painter: _VuDialPainter(
-            level: level,
-            isEnabled: isEnabled,
-            label: label,
-          ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            TweenAnimationBuilder<double>(
+              tween: Tween<double>(end: targetLevel),
+              duration: const Duration(milliseconds: 95),
+              curve: Curves.easeOutCubic,
+              builder: (_, val, __) => CustomPaint(
+                painter: _StereoVuDialPainter(
+                  level: val,
+                  isEnabled: isEnabled,
+                  hasTelemetry: hasTelemetry,
+                  channelLabel: channelLabel,
+                  dbReadout: dbReadout,
+                ),
+              ),
+            ),
+            Positioned(
+              top: 6,
+              right: 7,
+              child: Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: peakClip
+                      ? StudioConsoleColors.meterRed
+                      : const Color(0xFF3E2918),
+                  boxShadow: peakClip
+                      ? const [
+                          BoxShadow(
+                            color: StudioConsoleColors.meterRed,
+                            blurRadius: 6,
+                          ),
+                        ]
+                      : null,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _VuDialPainter extends CustomPainter {
+class _StereoVuDialPainter extends CustomPainter {
   final double level;
   final bool isEnabled;
-  final String label;
+  final bool hasTelemetry;
+  final String channelLabel;
+  final String dbReadout;
 
-  _VuDialPainter({
+  _StereoVuDialPainter({
     required this.level,
     required this.isEnabled,
-    required this.label,
+    required this.hasTelemetry,
+    required this.channelLabel,
+    required this.dbReadout,
   });
 
   @override
@@ -748,18 +707,17 @@ class _VuDialPainter extends CustomPainter {
     final h = size.height;
     final rect = Offset.zero & size;
 
-    // 1. Warm vintage cream-amber illuminated dial background
     canvas.drawRect(
       rect,
       Paint()
         ..shader = RadialGradient(
           center: const Alignment(0, 0.15),
-          radius: 0.92,
+          radius: 0.94,
           colors: isEnabled
               ? const [
                   Color(0xFFFFECC2),
                   Color(0xFFF3C677),
-                  Color(0xFFBA7C35),
+                  Color(0xFFB87933),
                 ]
               : const [
                   Color(0xFF473E34),
@@ -769,7 +727,6 @@ class _VuDialPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    // 2. Top inner bezel vignette
     canvas.drawRect(
       rect,
       Paint()
@@ -777,95 +734,109 @@ class _VuDialPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            Colors.black.withValues(alpha: 0.36),
+            Colors.black.withValues(alpha: 0.34),
             Colors.transparent,
-            Colors.black.withValues(alpha: 0.28),
+            Colors.black.withValues(alpha: 0.25),
           ],
-          stops: const [0.0, 0.25, 1.0],
+          stops: const [0.0, 0.28, 1.0],
         ).createShader(rect),
     );
 
-    // 3. Curved VU scale ticks + Red overload segment
-    final pivot = Offset(w * 0.5, h * 1.12);
+    final pivot = Offset(w * 0.5, h * 1.13);
     final arcR = h * 0.84;
     const minRad = -math.pi * 0.5 - 0.68;
     const maxRad = -math.pi * 0.5 + 0.68;
-    const redThreshold = 0.72;
+    const yellowStart = 0.65; // -5..-1 dB amber zone
+    const redStart = 0.82; // 0..+3 dB red overload zone
 
-    canvas.drawArc(
-      Rect.fromCircle(center: pivot, radius: arcR),
-      minRad,
-      (maxRad - minRad) * redThreshold,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6
-        ..color = isEnabled ? const Color(0xFF2B2016) : const Color(0xFF6B5D4F),
-    );
-
-    canvas.drawArc(
-      Rect.fromCircle(center: pivot, radius: arcR),
-      minRad + (maxRad - minRad) * redThreshold,
-      (maxRad - minRad) * (1.0 - redThreshold),
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.2
-        ..color = isEnabled
-            ? StudioConsoleColors.meterRed
-            : const Color(0xFF7B3B3B),
-    );
-
-    const tickCount = 15;
-    for (int i = 0; i <= tickCount; i++) {
-      final f = i / tickCount;
-      final a = minRad + f * (maxRad - minRad);
-      final isMajor = i % 3 == 0;
-      final isRed = f >= redThreshold;
-      final p1 = Offset(
-        pivot.dx + math.cos(a) * (arcR - (isMajor ? 7.5 : 4.5)),
-        pivot.dy + math.sin(a) * (arcR - (isMajor ? 7.5 : 4.5)),
-      );
-      final p2 = Offset(
-        pivot.dx + math.cos(a) * (arcR + 1.5),
-        pivot.dy + math.sin(a) * (arcR + 1.5),
-      );
-      canvas.drawLine(
-        p1,
-        p2,
+    void drawBand(double f0, double f1, Color col, double sw) {
+      canvas.drawArc(
+        Rect.fromCircle(center: pivot, radius: arcR),
+        minRad + f0 * (maxRad - minRad),
+        (f1 - f0) * (maxRad - minRad),
+        false,
         Paint()
-          ..strokeWidth = isMajor ? 1.5 : 0.9
-          ..color = isRed
-              ? (isEnabled
-                    ? StudioConsoleColors.meterRed
-                    : const Color(0xFF7B3B3B))
-              : (isEnabled ? const Color(0xFF241A12) : const Color(0xFF6B5D4F)),
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = sw
+          ..color = col,
       );
     }
 
-    // 4. Miniature center dial glyph
-    final tp = TextPainter(
+    drawBand(0.0, yellowStart, StudioConsoleColors.meterGreen, 2.2);
+    drawBand(yellowStart, redStart, StudioConsoleColors.meterYellow, 2.5);
+    drawBand(redStart, 1.0, StudioConsoleColors.meterRed, 3.2);
+
+    const marks = ['-20', '-10', '-5', '0', '+3'];
+    const markPos = [0.0, 0.36, 0.65, 0.82, 1.0];
+    for (int i = 0; i <= 14; i++) {
+      final f = i / 14.0;
+      final a = minRad + f * (maxRad - minRad);
+      final isMajor = i % 2 == 0;
+      final color = f >= redStart
+          ? StudioConsoleColors.meterRed
+          : (f >= yellowStart
+                ? const Color(0xFF78350F)
+                : const Color(0xFF1E1610));
+      canvas.drawLine(
+        Offset(
+          pivot.dx + math.cos(a) * (arcR - (isMajor ? 7.0 : 4.0)),
+          pivot.dy + math.sin(a) * (arcR - (isMajor ? 7.0 : 4.0)),
+        ),
+        Offset(
+          pivot.dx + math.cos(a) * (arcR + 1.5),
+          pivot.dy + math.sin(a) * (arcR + 1.5),
+        ),
+        Paint()
+          ..strokeWidth = isMajor ? 1.4 : 0.85
+          ..color = color,
+      );
+    }
+
+    for (int m = 0; m < marks.length; m++) {
+      final f = markPos[m];
+      final a = minRad + f * (maxRad - minRad);
+      final tp = TextPainter(
+        text: TextSpan(
+          text: marks[m],
+          style: TextStyle(
+            fontFamily: 'monospace',
+            fontSize: math.max(6.8, h * 0.075),
+            fontWeight: FontWeight.w900,
+            color: f >= redStart
+                ? StudioConsoleColors.meterRed
+                : const Color(0xFF281C12),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final rText = arcR - 14.5;
+      tp.paint(
+        canvas,
+        Offset(
+          pivot.dx + math.cos(a) * rText - tp.width / 2,
+          pivot.dy + math.sin(a) * rText - tp.height / 2,
+        ),
+      );
+    }
+
+    final tpChan = TextPainter(
       text: TextSpan(
-        text: label,
+        text: '$channelLabel  •  $dbReadout',
         style: TextStyle(
           fontFamily: 'monospace',
-          fontSize: math.max(7.0, h * 0.085),
+          fontSize: math.max(7.2, h * 0.082),
           fontWeight: FontWeight.w900,
-          letterSpacing: 0.7,
-          color: (isEnabled ? const Color(0xFF3B2816) : const Color(0xFF847566))
-              .withValues(alpha: 0.82),
+          color: const Color(0xFF332315).withValues(alpha: 0.85),
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    tp.paint(canvas, Offset((w - tp.width) / 2, h * 0.56));
+    tpChan.paint(canvas, Offset((w - tpChan.width) / 2, h * 0.62));
 
-    // 5. Needle shadow + crisp dark-orange analog needle
-    final clamped = level.clamp(0.0, 1.0);
-    final needleAngle = minRad + clamped * (maxRad - minRad);
+    final na = minRad + level.clamp(0.0, 1.0) * (maxRad - minRad);
     final tip = Offset(
-      pivot.dx + math.cos(needleAngle) * (arcR + 5),
-      pivot.dy + math.sin(needleAngle) * (arcR + 5),
+      pivot.dx + math.cos(na) * (arcR + 5),
+      pivot.dy + math.sin(na) * (arcR + 5),
     );
     canvas.drawLine(
       pivot.translate(1.5, 1.5),
@@ -873,18 +844,19 @@ class _VuDialPainter extends CustomPainter {
       Paint()
         ..strokeWidth = 2.0
         ..strokeCap = StrokeCap.round
-        ..color = Colors.black.withValues(alpha: 0.28),
+        ..color = Colors.black.withValues(alpha: 0.25),
     );
     canvas.drawLine(
       pivot,
       tip,
       Paint()
-        ..strokeWidth = 1.9
+        ..strokeWidth = 2.0
         ..strokeCap = StrokeCap.round
-        ..color = isEnabled ? const Color(0xFFB91C1C) : const Color(0xFF6F564A),
+        ..color = hasTelemetry
+            ? const Color(0xFFB91C1C)
+            : const Color(0xFF4A3A2E),
     );
 
-    // 6. Bottom semicircular dark pivot hood
     canvas.drawCircle(
       Offset(w * 0.5, h * 1.04),
       h * 0.22,
@@ -893,16 +865,297 @@ class _VuDialPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _VuDialPainter oldDelegate) =>
+  bool shouldRepaint(covariant _StereoVuDialPainter oldDelegate) =>
       oldDelegate.level != level ||
       oldDelegate.isEnabled != isEnabled ||
-      oldDelegate.label != label;
+      oldDelegate.hasTelemetry != hasTelemetry ||
+      oldDelegate.dbReadout != dbReadout;
 }
 
-/// Interactive brushed-metallic rotary knob that spins smoothly with the pointer
-/// or finger angle around its dial center (with center linear fallback & wheel/reset).
+/// Real-Time DSP Response Analyzer: separates EQ Transfer Curve (and optional A/B ref curve)
+/// cleanly from real audio FFT spectrum bars (`32 Hz .. 16 kHz`, `-12 dB .. +12 dB`).
+class HardwareAnalyzerDisplay extends StatelessWidget {
+  final List<EqualizerBand> bands;
+  final DspSnapshot? comparisonSnapshot;
+  final List<double> spectrumBins;
+  final bool hasLiveFft;
+  final bool isEnabled;
+  final double height;
+  final double preampDb;
+  final double bassBoost;
+  final double trebleBoost;
+
+  const HardwareAnalyzerDisplay({
+    super.key,
+    required this.bands,
+    required this.isEnabled,
+    this.comparisonSnapshot,
+    this.spectrumBins = const [],
+    this.hasLiveFft = false,
+    this.height = 112,
+    this.preampDb = 0.0,
+    this.bassBoost = 0.0,
+    this.trebleBoost = 0.0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: const Color(0xFF0A0705),
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(
+          color: StudioConsoleColors.bronzeBorder.withValues(alpha: 0.58),
+          width: 1.3,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.72),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Stack(
+          children: [
+            CustomPaint(
+              size: Size.infinite,
+              painter: _HardwareCurvePainter(
+                bands: bands,
+                comparisonSnapshot: comparisonSnapshot,
+                spectrumBins: spectrumBins,
+                hasLiveFft: hasLiveFft,
+                isEnabled: isEnabled,
+                preampDb: preampDb,
+                bassBoost: bassBoost,
+                trebleBoost: trebleBoost,
+              ),
+            ),
+            Positioned(
+              top: 6,
+              left: 9,
+              child: Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isEnabled
+                          ? StudioConsoleColors.amberBright
+                          : StudioConsoleColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    isEnabled
+                        ? (hasLiveFft
+                              ? 'EQ CURVE + LIVE FFT SPECTRUM'
+                              : 'PARAMETRIC EQ RESPONSE')
+                        : 'HARD BYPASS (0 dB)',
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                      color: StudioConsoleColors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Positioned(
+              top: 6,
+              right: 9,
+              child: Text(
+                '32 Hz - 16 kHz  •  ±12 dB',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 9,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF7D6753),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HardwareCurvePainter extends CustomPainter {
+  final List<EqualizerBand> bands;
+  final DspSnapshot? comparisonSnapshot;
+  final List<double> spectrumBins;
+  final bool hasLiveFft;
+  final bool isEnabled;
+  final double preampDb;
+  final double bassBoost;
+  final double trebleBoost;
+
+  _HardwareCurvePainter({
+    required this.bands,
+    required this.comparisonSnapshot,
+    required this.spectrumBins,
+    required this.hasLiveFft,
+    required this.isEnabled,
+    required this.preampDb,
+    required this.bassBoost,
+    required this.trebleBoost,
+  });
+
+  double _effectiveDbAt(int i, double baseGain) {
+    if (!isEnabled) return 0.0;
+    double d = baseGain;
+    if (i <= 2) d += bassBoost * (2.6 - i * 0.7);
+    if (i >= 7) d += trebleBoost * ((i - 6) * 0.85);
+    return (d + preampDb * 0.25).clamp(-12.0, 12.0);
+  }
+
+  List<Offset> _buildPoints(Size size, List<double> gains, {bool withDrive = true}) {
+    final padX = size.width * 0.04;
+    final effW = size.width - padX * 2;
+    return List<Offset>.generate(gains.length, (i) {
+      final x = padX + (i / (gains.length - 1)) * effW;
+      final g = withDrive ? _effectiveDbAt(i, gains[i]) : (isEnabled ? gains[i] : 0.0);
+      final norm = (g.clamp(-12.0, 12.0) + 12.0) / 24.0;
+      final y = size.height * (0.86 - norm * 0.64);
+      return Offset(x, y);
+    });
+  }
+
+  Path _splinePath(List<Offset> pts, Size size, double zeroY) {
+    final p = Path()
+      ..moveTo(0, zeroY)
+      ..lineTo(pts.first.dx, pts.first.dy);
+    for (int i = 0; i < pts.length - 1; i++) {
+      final midX = (pts[i].dx + pts[i + 1].dx) * 0.5;
+      p.cubicTo(midX, pts[i].dy, midX, pts[i + 1].dy, pts[i + 1].dx, pts[i + 1].dy);
+    }
+    p.lineTo(size.width, zeroY);
+    return p;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (bands.isEmpty) return;
+    final w = size.width;
+    final h = size.height;
+    final zeroY = h * 0.54;
+
+    final gridPaint = Paint()
+      ..color = StudioConsoleColors.bronzeBorder.withValues(alpha: 0.20)
+      ..strokeWidth = 0.8;
+    for (final frac in [0.22, 0.54, 0.86]) {
+      canvas.drawLine(
+        Offset(0, h * frac),
+        Offset(w, h * frac),
+        frac == 0.54
+            ? (Paint()
+                ..color = StudioConsoleColors.amber.withValues(alpha: 0.30)
+                ..strokeWidth = 1.0)
+            : gridPaint,
+      );
+    }
+    for (int i = 0; i < bands.length; i++) {
+      final x = w * 0.04 + (i / (bands.length - 1)) * (w * 0.92);
+      canvas.drawLine(Offset(x, h * 0.16), Offset(x, h * 0.92), gridPaint);
+    }
+
+    // Real FFT Audio Spectrum layer (only drawn from real backend FFT samples)
+    if (hasLiveFft && spectrumBins.isNotEmpty) {
+      final bw = w / spectrumBins.length;
+      final fftPaint = Paint()
+        ..color = const Color(0xFF2DD4BF).withValues(alpha: 0.28);
+      for (int i = 0; i < spectrumBins.length; i++) {
+        final mag = spectrumBins[i].clamp(0.0, 1.0);
+        final bh = mag * (h * 0.72);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(i * bw + 1, h - bh - 2, math.max(1.5, bw - 2.5), bh),
+            const Radius.circular(1.5),
+          ),
+          fftPaint,
+        );
+      }
+    }
+
+    // Optional A/B Comparison Ghost Reference Spline
+    if (comparisonSnapshot != null &&
+        comparisonSnapshot!.gainsDb.length == bands.length) {
+      final refPts = _buildPoints(
+        size,
+        comparisonSnapshot!.gainsDb,
+        withDrive: false,
+      );
+      canvas.drawPath(
+        _splinePath(refPts, size, zeroY),
+        Paint()
+          ..color = StudioConsoleColors.textMuted.withValues(alpha: 0.35)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4,
+      );
+    }
+
+    // Primary EQ Response Spline
+    final pts = _buildPoints(
+      size,
+      bands.map((b) => b.gainDb).toList(growable: false),
+    );
+    final curvePath = _splinePath(pts, size, zeroY);
+    final fillPath = Path.from(curvePath)
+      ..lineTo(w, h)
+      ..lineTo(0, h)
+      ..close();
+
+    final glowColor = isEnabled
+        ? StudioConsoleColors.amberBright
+        : const Color(0xFF6B5D4F);
+    canvas.drawPath(
+      fillPath,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            glowColor.withValues(alpha: isEnabled ? 0.28 : 0.06),
+            Colors.transparent,
+          ],
+        ).createShader(Offset.zero & size),
+    );
+    canvas.drawPath(
+      curvePath,
+      Paint()
+        ..color = glowColor
+        ..strokeWidth = 2.4
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round,
+    );
+    for (final pt in pts) {
+      canvas.drawCircle(pt, 2.8, Paint()..color = glowColor);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HardwareCurvePainter oldDelegate) =>
+      oldDelegate.bands != bands ||
+      oldDelegate.isEnabled != isEnabled ||
+      oldDelegate.hasLiveFft != hasLiveFft ||
+      oldDelegate.spectrumBins != spectrumBins ||
+      oldDelegate.preampDb != preampDb ||
+      oldDelegate.bassBoost != bassBoost ||
+      oldDelegate.trebleBoost != trebleBoost ||
+      oldDelegate.comparisonSnapshot != comparisonSnapshot;
+}
+
 class MechanicalRotaryKnob extends StatefulWidget {
   final String label;
+  final String tooltip;
   final String valueText;
   final double value;
   final double min;
@@ -913,6 +1166,8 @@ class MechanicalRotaryKnob extends StatefulWidget {
   final bool bipolar;
   final double size;
   final ValueChanged<double> onChanged;
+  final VoidCallback? onDragBegin;
+  final VoidCallback? onDragEnd;
 
   const MechanicalRotaryKnob({
     super.key,
@@ -922,11 +1177,14 @@ class MechanicalRotaryKnob extends StatefulWidget {
     required this.min,
     required this.max,
     required this.onChanged,
+    this.tooltip = '',
     this.activeColor = StudioConsoleColors.amber,
     this.defaultValue = 0.0,
     this.enabled = true,
     this.bipolar = false,
-    this.size = 66,
+    this.size = 64,
+    this.onDragBegin,
+    this.onDragEnd,
   });
 
   @override
@@ -975,16 +1233,12 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
       final center = box.size.center(Offset.zero);
       final prevRel = box.globalToLocal(prevGlobal) - center;
       final currRel = box.globalToLocal(currGlobal) - center;
-      final rPrev = prevRel.distance;
-      final rCurr = currRel.distance;
-
-      // Polar angular rotation when orbiting outside the 9px center pivot
-      if (rPrev >= 9.0 && rCurr >= 9.0) {
+      if (prevRel.distance >= 9.0 && currRel.distance >= 9.0) {
         double dTheta =
             math.atan2(currRel.dy, currRel.dx) - math.atan2(prevRel.dy, prevRel.dx);
         if (dTheta > math.pi) dTheta -= 2 * math.pi;
         if (dTheta < -math.pi) dTheta += 2 * math.pi;
-        deltaNorm = dTheta / (math.pi * 1.5); // 270deg total sweep = 1:1 dial turn
+        deltaNorm = dTheta / (math.pi * 1.5);
       } else {
         final d = currGlobal - prevGlobal;
         deltaNorm = (-d.dy + d.dx * 0.72) / 135.0;
@@ -994,19 +1248,14 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
       deltaNorm = (-d.dy + d.dx * 0.72) / 135.0;
     }
 
-    final current = _dragValue ?? widget.value;
-    _emitValue(current + deltaNorm * span);
+    _emitValue((_dragValue ?? widget.value) + deltaNorm * span);
   }
 
   String get _formattedLiveValue {
     if (!_isDragging || _dragValue == null) return widget.valueText;
     final v = _dragValue!;
-    if (widget.valueText.endsWith('%')) {
-      return '${(v * 100).round()}%';
-    }
-    if (widget.valueText.endsWith('x')) {
-      return '${v.toStringAsFixed(2)}x';
-    }
+    if (widget.valueText.endsWith('%')) return '${(v * 100).round()}%';
+    if (widget.valueText.endsWith('x')) return '${v.toStringAsFixed(2)}x';
     if (widget.valueText.endsWith(' dB')) {
       return '${v >= 0 ? '+' : ''}${v.toStringAsFixed(1)} dB';
     }
@@ -1022,16 +1271,18 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
         ? widget.activeColor
         : const Color(0xFF6B5D4F);
     final glowBoost = _isDragging
-        ? 0.48
+        ? 0.46
         : (widget.enabled ? (0.14 + 0.22 * _normalized) : 0.0);
 
     return Listener(
       onPointerSignal: (event) {
         if (!widget.enabled) return;
         if (event is PointerScrollEvent) {
+          widget.onDragBegin?.call();
           final step =
               (widget.max - widget.min) * (event.scrollDelta.dy > 0 ? -0.04 : 0.04);
           widget.onChanged((widget.value + step).clamp(widget.min, widget.max));
+          widget.onDragEnd?.call();
         }
       },
       child: RawGestureDetector(
@@ -1048,6 +1299,7 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
                     ..enabled = widget.enabled
                     ..onDragStart = () {
                       if (!widget.enabled || !mounted) return;
+                      widget.onDragBegin?.call();
                       setState(() {
                         _isDragging = true;
                         _dragValue = widget.value;
@@ -1055,6 +1307,7 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
                     }
                     ..onDragPoints = _handlePolarPoints
                     ..onDragEnd = () {
+                      widget.onDragEnd?.call();
                       if (mounted) {
                         setState(() {
                           _isDragging = false;
@@ -1065,18 +1318,21 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
                     ..onDoubleTap = () {
                       if (!widget.enabled) return;
                       if (!kIsWeb) HapticFeedback.lightImpact();
+                      widget.onDragBegin?.call();
                       final def = widget.defaultValue.clamp(widget.min, widget.max);
                       setState(() => _dragValue = def);
                       widget.onChanged(def);
+                      widget.onDragEnd?.call();
                     };
                 },
               ),
         },
         child: Tooltip(
-          message:
-              '${widget.label} ($_formattedLiveValue) • Spin around dial or double-tap to reset',
+          message: widget.tooltip.isNotEmpty
+              ? '${widget.label}: ${widget.tooltip} ($_formattedLiveValue • Spin dial or double-tap reset)'
+              : '${widget.label} ($_formattedLiveValue)',
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 3),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1085,15 +1341,14 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 0.2,
                     color: _isDragging
                         ? StudioConsoleColors.amberBright
                         : StudioConsoleColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 5),
                 Container(
                   key: _dialKey,
                   width: widget.size,
@@ -1104,8 +1359,7 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
                       if (glowBoost > 0.01)
                         BoxShadow(
                           color: widget.activeColor.withValues(alpha: glowBoost),
-                          blurRadius: _isDragging ? 22 : 14,
-                          spreadRadius: _isDragging ? 1.5 : 0,
+                          blurRadius: _isDragging ? 20 : 12,
                         ),
                     ],
                   ),
@@ -1119,12 +1373,12 @@ class _MechanicalRotaryKnobState extends State<MechanicalRotaryKnob> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Text(
                   _formattedLiveValue,
                   style: TextStyle(
                     fontFamily: 'monospace',
-                    fontSize: 10,
+                    fontSize: 9.8,
                     fontWeight: FontWeight.w800,
                     color: widget.enabled
                         ? (_isDragging
@@ -1161,7 +1415,7 @@ class _MechanicalKnobPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final outerR = size.width * 0.48;
-    final trackR = outerR - 2.6;
+    final trackR = outerR - 2.4;
     final bodyR = outerR * 0.80;
     final capR = outerR * 0.67;
 
@@ -1171,7 +1425,6 @@ class _MechanicalKnobPainter extends CustomPainter {
     const fullSweepRad = sweepDeg * math.pi / 180.0;
     final pointerAngle = (startDeg + normalized * sweepDeg) * math.pi / 180.0;
 
-    // 1. Dark recessed halo ring track + warm illuminated amber arc
     final trackRect = Rect.fromCircle(center: center, radius: trackR);
     canvas.drawArc(
       trackRect,
@@ -1180,7 +1433,7 @@ class _MechanicalKnobPainter extends CustomPainter {
       false,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0
+        ..strokeWidth = 2.8
         ..strokeCap = StrokeCap.round
         ..color = const Color(0xFF281D14),
     );
@@ -1196,57 +1449,29 @@ class _MechanicalKnobPainter extends CustomPainter {
           false,
           Paint()
             ..style = PaintingStyle.stroke
-            ..strokeWidth = isDragging ? 4.0 : 3.2
+            ..strokeWidth = isDragging ? 3.8 : 3.0
             ..strokeCap = StrokeCap.round
             ..color = activeColor,
         );
       }
     }
 
-    // 2. Subtle outer calibrated scale notches
-    const ticks = 19;
-    for (int i = 0; i < ticks; i++) {
-      final f = i / (ticks - 1);
-      final rad = startRad + f * fullSweepRad;
-      final lit = enabled &&
-          (bipolar
-              ? ((normalized >= 0.5 && f >= 0.5 && f <= normalized + 0.03) ||
-                    (normalized < 0.5 && f <= 0.5 && f >= normalized - 0.03))
-              : (f <= normalized + 0.03));
-      canvas.drawLine(
-        Offset(
-          center.dx + math.cos(rad) * (bodyR + 1.5),
-          center.dy + math.sin(rad) * (bodyR + 1.5),
-        ),
-        Offset(
-          center.dx + math.cos(rad) * (bodyR + (i % 9 == 0 ? 4.2 : 3.0)),
-          center.dy + math.sin(rad) * (bodyR + (i % 9 == 0 ? 4.2 : 3.0)),
-        ),
-        Paint()
-          ..strokeWidth = 1.2
-          ..strokeCap = StrokeCap.round
-          ..color = lit ? activeColor : const Color(0xFF473729),
-      );
-    }
-
-    // 3. Recessed aluminum housing drop shadow + chrome knurled collar
     canvas.drawCircle(
-      center.translate(0, 2.5),
-      bodyR + 1.5,
+      center.translate(0, 2.2),
+      bodyR + 1.4,
       Paint()..color = Colors.black.withValues(alpha: 0.78),
     );
     canvas.drawCircle(
       center,
       bodyR,
       Paint()
-        ..shader = LinearGradient(
+        ..shader = const LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: const [Color(0xFF545A63), Color(0xFF15171B)],
+          colors: [Color(0xFF545A63), Color(0xFF15171B)],
         ).createShader(Rect.fromCircle(center: center, radius: bodyR)),
     );
 
-    // 4. Spinning machined cap + fluted SweepGradient rotating WITH the dial!
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(pointerAngle);
@@ -1267,15 +1492,14 @@ class _MechanicalKnobPainter extends CustomPainter {
           ],
         ).createShader(localRect),
     );
-    // Machined knurling flutes that visibly spin on rotation
     const flutes = 16;
     for (int k = 0; k < flutes; k++) {
       final a = (k / flutes) * math.pi * 2;
       canvas.drawLine(
-        Offset(math.cos(a) * (capR - 3.5), math.sin(a) * (capR - 3.5)),
+        Offset(math.cos(a) * (capR - 3.0), math.sin(a) * (capR - 3.0)),
         Offset(math.cos(a) * (bodyR - 0.3), math.sin(a) * (bodyR - 0.3)),
         Paint()
-          ..strokeWidth = 1.3
+          ..strokeWidth = 1.2
           ..color = k.isEven
               ? Colors.black.withValues(alpha: 0.55)
               : Colors.white.withValues(alpha: 0.16),
@@ -1286,18 +1510,17 @@ class _MechanicalKnobPainter extends CustomPainter {
       capR,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
+        ..strokeWidth = 1.0
         ..color = isDragging
             ? activeColor
-            : Colors.white.withValues(alpha: 0.32),
+            : Colors.white.withValues(alpha: 0.30),
     );
 
-    // Engraved amber pointer slot & glowing pip (rotates cleanly along +X in rotated frame)
     canvas.drawLine(
       Offset(capR * 0.25, 0),
       Offset(capR * 0.88, 0),
       Paint()
-        ..strokeWidth = 3.2
+        ..strokeWidth = 3.0
         ..strokeCap = StrokeCap.round
         ..color = Colors.black.withValues(alpha: 0.72),
     );
@@ -1305,14 +1528,14 @@ class _MechanicalKnobPainter extends CustomPainter {
       Offset(capR * 0.25, 0),
       Offset(capR * 0.88, 0),
       Paint()
-        ..strokeWidth = 2.0
+        ..strokeWidth = 1.9
         ..strokeCap = StrokeCap.round
         ..color = enabled ? activeColor : const Color(0xFF7C6F63),
     );
     if (enabled) {
       canvas.drawCircle(
         Offset(capR * 0.84, 0),
-        2.3,
+        2.2,
         Paint()..color = const Color(0xFFFFF4DC),
       );
     }
@@ -1320,16 +1543,14 @@ class _MechanicalKnobPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _MechanicalKnobPainter oldDelegate) {
-    return oldDelegate.normalized != normalized ||
-        oldDelegate.activeColor != activeColor ||
-        oldDelegate.bipolar != bipolar ||
-        oldDelegate.enabled != enabled ||
-        oldDelegate.isDragging != isDragging;
-  }
+  bool shouldRepaint(covariant _MechanicalKnobPainter oldDelegate) =>
+      oldDelegate.normalized != normalized ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.bipolar != bipolar ||
+      oldDelegate.enabled != enabled ||
+      oldDelegate.isDragging != isDragging;
 }
 
-/// Sleek vintage vertical amber channel fader matching the Studio Console rack.
 class MechanicalChannelFader extends StatefulWidget {
   final String freqLabel;
   final double gainDb;
@@ -1337,6 +1558,8 @@ class MechanicalChannelFader extends StatefulWidget {
   final Color activeColor;
   final double faderHeight;
   final ValueChanged<double> onChanged;
+  final VoidCallback? onDragBegin;
+  final VoidCallback? onDragEnd;
 
   const MechanicalChannelFader({
     super.key,
@@ -1345,7 +1568,9 @@ class MechanicalChannelFader extends StatefulWidget {
     required this.enabled,
     required this.onChanged,
     this.activeColor = StudioConsoleColors.amber,
-    this.faderHeight = 148,
+    this.faderHeight = 136,
+    this.onDragBegin,
+    this.onDragEnd,
   });
 
   @override
@@ -1369,7 +1594,7 @@ class _MechanicalChannelFaderState extends State<MechanicalChannelFader> {
   }
 
   double _offsetToGain(double localY) {
-    const inset = 13.0;
+    const inset = 12.0;
     final usable = (widget.faderHeight - inset * 2).clamp(20.0, 400.0);
     final norm = (1.0 - ((localY - inset) / usable)).clamp(0.0, 1.0);
     final raw = (norm * 24.0) - 12.0;
@@ -1400,93 +1625,120 @@ class _MechanicalChannelFaderState extends State<MechanicalChannelFader> {
       onPointerSignal: (event) {
         if (!widget.enabled) return;
         if (event is PointerScrollEvent) {
+          widget.onDragBegin?.call();
           final delta = event.scrollDelta.dy > 0 ? -0.5 : 0.5;
           widget.onChanged((widget.gainDb + delta).clamp(-12.0, 12.0));
+          widget.onDragEnd?.call();
         }
       },
-      child: Tooltip(
-        message: '${widget.freqLabel} Hz: $gainStr dB • Drag or double-tap for 0 dB',
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              gainStr,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 9,
-                fontWeight: FontWeight.w800,
-                color: !widget.enabled
-                    ? const Color(0xFF5D5045)
-                    : (_isDragging || currentGain.abs() >= 0.3
-                          ? StudioConsoleColors.amberBright
-                          : StudioConsoleColors.textMuted),
+      child: Focus(
+        onKeyEvent: (_, ev) {
+          if (!widget.enabled || ev is! KeyDownEvent) {
+            return KeyEventResult.ignored;
+          }
+          if (ev.logicalKey == LogicalKeyboardKey.arrowUp) {
+            widget.onChanged((widget.gainDb + 0.5).clamp(-12.0, 12.0));
+            return KeyEventResult.handled;
+          }
+          if (ev.logicalKey == LogicalKeyboardKey.arrowDown) {
+            widget.onChanged((widget.gainDb - 0.5).clamp(-12.0, 12.0));
+            return KeyEventResult.handled;
+          }
+          if (ev.logicalKey == LogicalKeyboardKey.home) {
+            widget.onChanged(0.0);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Tooltip(
+          message:
+              '${widget.freqLabel} Hz: $gainStr dB • Drag vertically or double-tap for 0.0 dB',
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                gainStr,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 8.8,
+                  fontWeight: FontWeight.w800,
+                  color: !widget.enabled
+                      ? const Color(0xFF5D5045)
+                      : (_isDragging || currentGain.abs() >= 0.3
+                            ? StudioConsoleColors.amberBright
+                            : StudioConsoleColors.textMuted),
+                ),
               ),
-            ),
-            const SizedBox(height: 3),
-            SizedBox(
-              key: _trackKey,
-              height: widget.faderHeight,
-              width: 40,
-              child: RawGestureDetector(
-                behavior: HitTestBehavior.opaque,
-                gestures: <Type, GestureRecognizerFactory>{
-                  _DirectVerticalFaderRecognizer:
-                      GestureRecognizerFactoryWithHandlers<
-                        _DirectVerticalFaderRecognizer
-                      >(
-                        () => _DirectVerticalFaderRecognizer(
-                          debugOwner: this,
-                          enabled: widget.enabled,
-                        ),
-                        (instance) {
-                          instance
-                            ..enabled = widget.enabled
-                            ..onDragStart = () {
-                              if (!widget.enabled || !mounted) return;
-                              setState(() {
-                                _isDragging = true;
-                                _dragGain = widget.gainDb;
-                              });
-                            }
-                            ..onGlobalPosition = _updateFromGlobal
-                            ..onDragEnd = () {
-                              if (mounted) {
+              const SizedBox(height: 2),
+              SizedBox(
+                key: _trackKey,
+                height: widget.faderHeight,
+                width: 38,
+                child: RawGestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  gestures: <Type, GestureRecognizerFactory>{
+                    _DirectVerticalFaderRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          _DirectVerticalFaderRecognizer
+                        >(
+                          () => _DirectVerticalFaderRecognizer(
+                            debugOwner: this,
+                            enabled: widget.enabled,
+                          ),
+                          (instance) {
+                            instance
+                              ..enabled = widget.enabled
+                              ..onDragStart = () {
+                                if (!widget.enabled || !mounted) return;
+                                widget.onDragBegin?.call();
                                 setState(() {
-                                  _isDragging = false;
-                                  _dragGain = null;
+                                  _isDragging = true;
+                                  _dragGain = widget.gainDb;
                                 });
                               }
-                            }
-                            ..onDoubleTap = () {
-                              if (!widget.enabled) return;
-                              if (!kIsWeb) HapticFeedback.lightImpact();
-                              setState(() => _dragGain = 0.0);
-                              widget.onChanged(0.0);
-                            };
-                        },
-                      ),
-                },
-                child: CustomPaint(
-                  painter: _FaderPainter(
-                    gainDb: currentGain,
-                    activeColor: widget.activeColor,
-                    enabled: widget.enabled,
-                    isDragging: _isDragging,
+                              ..onGlobalPosition = _updateFromGlobal
+                              ..onDragEnd = () {
+                                widget.onDragEnd?.call();
+                                if (mounted) {
+                                  setState(() {
+                                    _isDragging = false;
+                                    _dragGain = null;
+                                  });
+                                }
+                              }
+                              ..onDoubleTap = () {
+                                if (!widget.enabled) return;
+                                if (!kIsWeb) HapticFeedback.lightImpact();
+                                widget.onDragBegin?.call();
+                                setState(() => _dragGain = 0.0);
+                                widget.onChanged(0.0);
+                                widget.onDragEnd?.call();
+                              };
+                          },
+                        ),
+                  },
+                  child: CustomPaint(
+                    painter: _FaderPainter(
+                      gainDb: currentGain,
+                      activeColor: widget.activeColor,
+                      enabled: widget.enabled,
+                      isDragging: _isDragging,
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              widget.freqLabel,
-              style: TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 9,
-                fontWeight: FontWeight.w700,
-                color: StudioConsoleColors.textMuted,
+              const SizedBox(height: 3),
+              Text(
+                widget.freqLabel,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 8.8,
+                  fontWeight: FontWeight.w700,
+                  color: StudioConsoleColors.textMuted,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1508,7 +1760,7 @@ class _FaderPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const inset = 13.0;
+    const inset = 12.0;
     final trackX = size.width * 0.5;
     final topY = inset;
     final botY = size.height - inset;
@@ -1516,41 +1768,40 @@ class _FaderPainter extends CustomPainter {
     final norm = ((gainDb + 12.0) / 24.0).clamp(0.0, 1.0);
     final capY = botY - norm * usableH;
 
-    // 1. Etched dark console tick marks flanking the rail
     for (int step = 0; step <= 10; step++) {
       final y = topY + (usableH * step / 10.0);
       final isCenter = step == 5;
-      final len = isCenter ? 6.5 : (step.isEven ? 4.5 : 2.5);
-      final paint = Paint()
+      final len = isCenter ? 6.0 : (step.isEven ? 4.0 : 2.2);
+      final p = Paint()
         ..strokeWidth = isCenter ? 1.3 : 0.85
         ..color = isCenter
             ? (enabled
                   ? StudioConsoleColors.amber.withValues(alpha: 0.72)
                   : const Color(0xFF473729))
             : const Color(0xFF3E3024);
-      canvas.drawLine(Offset(trackX - 6 - len, y), Offset(trackX - 6, y), paint);
-      canvas.drawLine(Offset(trackX + 6, y), Offset(trackX + 6 + len, y), paint);
+      canvas.drawLine(Offset(trackX - 5.5 - len, y), Offset(trackX - 5.5, y), p);
+      canvas.drawLine(Offset(trackX + 5.5, y), Offset(trackX + 5.5 + len, y), p);
     }
 
-    // 2. Dark recessed vertical fader channel groove + warm amber illumination rail
-    final groove = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset(trackX, size.height / 2),
-        width: 4.0,
-        height: usableH + 8,
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(trackX, size.height / 2),
+          width: 4.0,
+          height: usableH + 8,
+        ),
+        const Radius.circular(2),
       ),
-      const Radius.circular(2),
+      Paint()..color = const Color(0xFF050403),
     );
-    canvas.drawRRect(groove, Paint()..color = const Color(0xFF050403));
 
-    // Glowing amber full rail below & up to cap (matching the warm illuminated fader slots)
     canvas.drawLine(
       Offset(trackX, topY - 2),
       Offset(trackX, botY + 2),
       Paint()
-        ..strokeWidth = 1.6
+        ..strokeWidth = 1.5
         ..color = enabled
-            ? activeColor.withValues(alpha: 0.36)
+            ? activeColor.withValues(alpha: 0.34)
             : const Color(0xFF33271D),
     );
     if (enabled) {
@@ -1558,19 +1809,18 @@ class _FaderPainter extends CustomPainter {
         Offset(trackX, botY),
         Offset(trackX, capY),
         Paint()
-          ..strokeWidth = 2.6
+          ..strokeWidth = 2.5
           ..strokeCap = StrokeCap.round
           ..color = activeColor,
       );
     }
 
-    // 3. Vintage machined brass/gold square fader cap
     final capRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(center: Offset(trackX, capY), width: 18, height: 22),
+      Rect.fromCenter(center: Offset(trackX, capY), width: 17, height: 21),
       const Radius.circular(3.5),
     );
     canvas.drawRRect(
-      capRect.shift(const Offset(0, 2.5)),
+      capRect.shift(const Offset(0, 2.2)),
       Paint()..color = Colors.black.withValues(alpha: 0.75),
     );
     canvas.drawRRect(
@@ -1604,12 +1854,12 @@ class _FaderPainter extends CustomPainter {
             : Colors.black.withValues(alpha: 0.45),
     );
     canvas.drawLine(
-      Offset(trackX - 5.5, capY),
-      Offset(trackX + 5.5, capY),
+      Offset(trackX - 5.0, capY),
+      Offset(trackX + 5.0, capY),
       Paint()
         ..strokeWidth = 1.8
         ..strokeCap = StrokeCap.round
-        ..color = const Color(0xFF24160A).withValues(alpha: 0.78),
+        ..color = const Color(0xFF24160A).withValues(alpha: 0.8),
     );
   }
 
@@ -1621,13 +1871,14 @@ class _FaderPainter extends CustomPainter {
       oldDelegate.isDragging != isDragging;
 }
 
-/// Dark bronze console push-button (Presets v, Reverb, Vocal Cut, Reset).
 class MechanicalHardwareSwitch extends StatelessWidget {
   final String label;
   final IconData? icon;
   final IconData? trailingIcon;
   final bool isOn;
+  final bool isSupported;
   final Color activeColor;
+  final String? tooltip;
   final VoidCallback onTap;
 
   const MechanicalHardwareSwitch({
@@ -1637,177 +1888,559 @@ class MechanicalHardwareSwitch extends StatelessWidget {
     this.icon,
     this.trailingIcon,
     this.isOn = false,
+    this.isSupported = true,
     this.activeColor = StudioConsoleColors.amber,
+    this.tooltip,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final content = Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: isOn
-                  ? [
-                      activeColor.withValues(alpha: 0.34),
-                      activeColor.withValues(alpha: 0.16),
-                    ]
-                  : const [
-                      StudioConsoleColors.buttonTop,
-                      StudioConsoleColors.buttonBottom,
-                    ],
-            ),
-            border: Border.all(
-              color: isOn
-                  ? activeColor
-                  : StudioConsoleColors.bronzeBorder.withValues(alpha: 0.48),
-              width: isOn ? 1.25 : 1.0,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: isOn
-                    ? activeColor.withValues(alpha: 0.25)
-                    : Colors.black.withValues(alpha: 0.55),
-                blurRadius: isOn ? 12 : 6,
-                offset: const Offset(0, 2),
+        borderRadius: BorderRadius.circular(9),
+        child: Opacity(
+          opacity: isSupported ? 1.0 : 0.56,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8.5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: isOn
+                    ? [
+                        activeColor.withValues(alpha: 0.34),
+                        activeColor.withValues(alpha: 0.16),
+                      ]
+                    : const [
+                        StudioConsoleColors.buttonTop,
+                        StudioConsoleColors.buttonBottom,
+                      ],
               ),
-            ],
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(
-                  icon,
-                  size: 14,
+              border: Border.all(
+                color: isOn
+                    ? activeColor
+                    : StudioConsoleColors.bronzeBorder.withValues(alpha: 0.48),
+                width: isOn ? 1.2 : 0.95,
+              ),
+              boxShadow: [
+                BoxShadow(
                   color: isOn
-                      ? StudioConsoleColors.amberBright
-                      : StudioConsoleColors.textMuted,
+                      ? activeColor.withValues(alpha: 0.22)
+                      : Colors.black.withValues(alpha: 0.5),
+                  blurRadius: isOn ? 10 : 5,
+                  offset: const Offset(0, 2),
                 ),
-                const SizedBox(width: 6),
               ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(
+                    icon,
+                    size: 13.5,
                     color: isOn
-                        ? Colors.white
-                        : StudioConsoleColors.textPrimary,
+                        ? StudioConsoleColors.amberBright
+                        : StudioConsoleColors.textMuted,
+                  ),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: isOn
+                          ? Colors.white
+                          : StudioConsoleColors.textPrimary,
+                    ),
                   ),
                 ),
-              ),
-              if (trailingIcon != null) ...[
-                const SizedBox(width: 4),
-                Icon(
-                  trailingIcon,
-                  size: 16,
-                  color: StudioConsoleColors.textMuted,
-                ),
+                if (trailingIcon != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    trailingIcon,
+                    size: 15,
+                    color: StudioConsoleColors.textMuted,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
+    if (tooltip != null && tooltip!.isNotEmpty) {
+      return Tooltip(message: tooltip!, child: content);
+    }
+    return content;
   }
 }
 
-/// Tactile preset selector menu for the Studio Console `Presets v` button.
-Future<void> showStudioPresetPicker({
+/// Interactive Sound Bank Preset Drawer supporting all 9 built-in presets +
+/// Create, Save, Rename, and Delete Custom Presets.
+Future<void> showStudioPresetManager({
   required BuildContext context,
-  required String activePreset,
-  required bool isSlowedAndReverb,
-  required ValueChanged<String> onSelectPreset,
-  required VoidCallback onToggleSlowedAndReverb,
+  required EqualizerState eq,
+  required EqualizerNotifier eqNotifier,
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            StudioConsoleColors.cabinetTop,
-            StudioConsoleColors.cabinetBottom,
-          ],
+    builder: (ctx) => _PresetManagerSheetContent(initialEq: eq),
+  );
+}
+
+class _PresetManagerSheetContent extends StatefulWidget {
+  final EqualizerState initialEq;
+  const _PresetManagerSheetContent({required this.initialEq});
+
+  @override
+  State<_PresetManagerSheetContent> createState() =>
+      _PresetManagerSheetContentState();
+}
+
+class _PresetManagerSheetContentState extends State<_PresetManagerSheetContent> {
+  final TextEditingController _nameCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _promptSaveCustom(
+    BuildContext context,
+    EqualizerNotifier notifier, {
+    StudioCustomPreset? renameTarget,
+  }) async {
+    _nameCtrl.text = renameTarget?.name ?? '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A130E),
+        title: Text(
+          renameTarget == null ? 'Save Custom Preset' : 'Rename Custom Preset',
+          style: const TextStyle(color: StudioConsoleColors.textPrimary),
         ),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-        border: Border.all(
-          color: StudioConsoleColors.bronzeBorder.withValues(alpha: 0.72),
+        content: TextField(
+          controller: _nameCtrl,
+          autofocus: true,
+          style: const TextStyle(color: StudioConsoleColors.textPrimary),
+          decoration: const InputDecoration(
+            hintText: 'e.g. Studio Warm Master',
+            hintStyle: TextStyle(color: StudioConsoleColors.textMuted),
+          ),
         ),
-      ),
-      padding: EdgeInsets.fromLTRB(
-        16,
-        14,
-        16,
-        20 + MediaQuery.paddingOf(ctx).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: StudioConsoleColors.bronzeBorder,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dCtx).pop(false),
+            child: const Text('Cancel'),
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'ACOUSTIC CONSOLE PRESETS',
-            style: TextStyle(
-              fontFamily: 'monospace',
-              fontSize: 11,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 1.0,
-              color: StudioConsoleColors.amberBright,
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: StudioConsoleColors.amber,
             ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final p in kStudioEqPresets)
-                MechanicalHardwareSwitch(
-                  label: p,
-                  isOn: activePreset == p,
-                  onTap: () {
-                    onSelectPreset(p);
-                    Navigator.of(ctx).pop();
-                  },
-                ),
-              MechanicalHardwareSwitch(
-                label: 'Slowed + Reverb',
-                icon: Icons.waves_rounded,
-                isOn: isSlowedAndReverb,
-                onTap: () {
-                  onToggleSlowedAndReverb();
-                  Navigator.of(ctx).pop();
-                },
-              ),
-            ],
+            onPressed: () => Navigator.of(dCtx).pop(true),
+            child: const Text('Save'),
           ),
         ],
       ),
-    ),
-  );
+    );
+    if (ok == true && _nameCtrl.text.trim().isNotEmpty) {
+      if (renameTarget != null) {
+        notifier.renameCustomPreset(renameTarget.id, _nameCtrl.text.trim());
+      } else {
+        notifier.saveCustomPreset(_nameCtrl.text.trim());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer(
+      builder: (ctx, ref, _) {
+        final eq = ref.watch(equalizerProvider);
+        final eqNotifier = ref.read(equalizerProvider.notifier);
+
+        return Container(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                StudioConsoleColors.cabinetTop,
+                StudioConsoleColors.cabinetBottom,
+              ],
+            ),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+            border: Border.all(
+              color: StudioConsoleColors.bronzeBorder.withValues(alpha: 0.72),
+            ),
+          ),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            14,
+            16,
+            20 + MediaQuery.paddingOf(ctx).bottom,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text(
+                      'SOUND BANK PRESETS',
+                      style: TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.0,
+                        color: StudioConsoleColors.amberBright,
+                      ),
+                    ),
+                    const Spacer(),
+                    MechanicalHardwareSwitch(
+                      label: '+ Save Current',
+                      isOn: true,
+                      onTap: () => _promptSaveCustom(ctx, eqNotifier),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final p in kStudioEqPresets)
+                      MechanicalHardwareSwitch(
+                        label: p,
+                        isOn: eq.activePreset == p,
+                        onTap: () {
+                          eqNotifier.applyPreset(p);
+                          Navigator.of(ctx).pop();
+                        },
+                      ),
+                  ],
+                ),
+                if (eq.customPresets.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  const Text(
+                    'USER CUSTOM PRESETS',
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.9,
+                      color: StudioConsoleColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final custom in eq.customPresets)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: MechanicalHardwareSwitch(
+                              label: custom.name,
+                              isOn: eq.activePreset == custom.name,
+                              onTap: () {
+                                eqNotifier.applyPreset(custom.name);
+                                Navigator.of(ctx).pop();
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            tooltip: 'Rename Custom Preset',
+                            icon: const Icon(
+                              Icons.edit_rounded,
+                              size: 18,
+                              color: StudioConsoleColors.textMuted,
+                            ),
+                            onPressed: () => _promptSaveCustom(
+                              ctx,
+                              eqNotifier,
+                              renameTarget: custom,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Delete Custom Preset',
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: StudioConsoleColors.meterRed,
+                            ),
+                            onPressed: () =>
+                                eqNotifier.deleteCustomPreset(custom.id),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Shared Mastering Utility & Advanced Engine Capabilities Drawer inside Console.
+class StudioAdvancedDrawer extends StatelessWidget {
+  final EqualizerState eq;
+  final EqualizerNotifier eqNotifier;
+  final AudioStudioState studio;
+  final AudioStudioNotifier studioNotifier;
+  final AudioTelemetryState telemetry;
+  final Future<bool> Function() onEnableAndroidVuTap;
+
+  const StudioAdvancedDrawer({
+    super.key,
+    required this.eq,
+    required this.eqNotifier,
+    required this.studio,
+    required this.studioNotifier,
+    required this.telemetry,
+    required this.onEnableAndroidVuTap,
+  });
+
+  Widget _capRow(String label, StudioSupportLevel level, String detail) {
+    final Color badgeColor;
+    final String badgeText;
+    switch (level) {
+      case StudioSupportLevel.nativeHardware:
+        badgeColor = const Color(0xFF22C55E);
+        badgeText = 'REAL DSP';
+        break;
+      case StudioSupportLevel.scalarTrim:
+        badgeColor = StudioConsoleColors.amberBright;
+        badgeText = 'GAIN TRIM';
+        break;
+      case StudioSupportLevel.unsupported:
+        badgeColor = StudioConsoleColors.textMuted;
+        badgeText = 'ENGINE N/A';
+        break;
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2.5),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+            decoration: BoxDecoration(
+              color: badgeColor.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: badgeColor.withValues(alpha: 0.55)),
+            ),
+            child: Text(
+              badgeText,
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 8.5,
+                fontWeight: FontWeight.w900,
+                color: badgeColor,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: StudioConsoleColors.textPrimary,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              detail,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontSize: 10,
+                color: StudioConsoleColors.textMuted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sliderRow({
+    required String label,
+    required String valueText,
+    required double value,
+    required double min,
+    required double max,
+    required ValueChanged<double> onChanged,
+  }) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 118,
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: StudioConsoleColors.textPrimary,
+            ),
+          ),
+        ),
+        Expanded(
+          child: SliderTheme(
+            data: SliderThemeData(
+              activeTrackColor: StudioConsoleColors.amber,
+              inactiveTrackColor: const Color(0xFF281D14),
+              thumbColor: StudioConsoleColors.amberBright,
+              overlayColor: StudioConsoleColors.amber.withValues(alpha: 0.2),
+              trackHeight: 3,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+            ),
+            child: Slider(
+              value: value.clamp(min, max).toDouble(),
+              min: min,
+              max: max,
+              onChanged: onChanged,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 56,
+          child: Text(
+            valueText,
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              color: StudioConsoleColors.amberBright,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final caps = telemetry.capabilities;
+    return MechanicalChassisCard(
+      recessed: true,
+      borderRadius: 14,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'MASTERING PARAMETERS & ENGINE DIAGNOSTICS',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.85,
+                  color: StudioConsoleColors.amberBright,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                caps.engineLabel,
+                style: const TextStyle(
+                  fontSize: 9.5,
+                  color: StudioConsoleColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          _sliderRow(
+            label: 'Master Output',
+            valueText:
+                '${eq.masterGainDb >= 0 ? '+' : ''}${eq.masterGainDb.toStringAsFixed(1)} dB',
+            value: eq.masterGainDb,
+            min: -12.0,
+            max: 6.0,
+            onChanged: eqNotifier.setMasterGainDb,
+          ),
+          _sliderRow(
+            label: 'Reverb Mix',
+            valueText: '${(studio.reverbWetDryMix * 100).round()}%',
+            value: studio.reverbWetDryMix,
+            min: 0.0,
+            max: 1.0,
+            onChanged: studioNotifier.setReverbMix,
+          ),
+          _sliderRow(
+            label: 'Room Size',
+            valueText: '${(studio.reverbRoomSize * 100).round()}%',
+            value: studio.reverbRoomSize,
+            min: 0.2,
+            max: 1.0,
+            onChanged: studioNotifier.setReverbRoomSize,
+          ),
+          _sliderRow(
+            label: 'Reverb Decay',
+            valueText: '${studio.reverbDecay.toStringAsFixed(1)}s',
+            value: studio.reverbDecay,
+            min: 0.5,
+            max: 8.0,
+            onChanged: studioNotifier.setReverbDecay,
+          ),
+          _sliderRow(
+            label: 'Slowed Depth',
+            valueText: '${(studio.slowedIntensity * 100).round()}%',
+            value: studio.slowedIntensity,
+            min: 0.0,
+            max: 1.0,
+            onChanged: studioNotifier.setSlowedIntensity,
+          ),
+          _sliderRow(
+            label: 'Vocal Cut Depth',
+            valueText: '${(studio.vocalAttenuation * 100).round()}%',
+            value: studio.vocalAttenuation,
+            min: 0.0,
+            max: 1.0,
+            onChanged: studioNotifier.setVocalAttenuation,
+          ),
+          if (!kIsWeb &&
+              defaultTargetPlatform == TargetPlatform.android &&
+              !telemetry.visualizerPermissionEnabled) ...[
+            const SizedBox(height: 6),
+            MechanicalHardwareSwitch(
+              label: 'Enable Live Hardware VU + FFT Meter Tap (Android Session)',
+              icon: Icons.sensors_rounded,
+              isOn: true,
+              onTap: onEnableAndroidVuTap,
+            ),
+          ],
+          const Divider(height: 16, color: Color(0xFF2D2118)),
+          _capRow('10-Band EQ + Bass/Treble', caps.eqBandsSupport, 'Hardware EQ / Biquad'),
+          _capRow('Pre-Amp & Master Output', caps.preampAndMasterSupport, 'Loudness / Gain Stage'),
+          _capRow('Spatial Stereo Width', caps.spatialSupport, 'Android Virtualizer / Web M-S'),
+          _capRow('Spatial Reverb / Room', caps.reverbSupport, 'Android EnvReverb / Web IR'),
+          _capRow('Karaoke Vocal Cut', caps.vocalCutSupport, 'Web Audio M-S L-R Cut'),
+          _capRow('Independent Speed / Pitch', caps.independentPitchSupport, 'Time-Stretch vs Pitch'),
+          _capRow('Live Stereo VU + FFT', caps.liveMeteringSupport, 'Real Session Samples'),
+        ],
+      ),
+    );
+  }
 }

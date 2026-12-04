@@ -48,6 +48,10 @@ class PreferencesService {
   static const String _keyScFeaturedCache = 'muxis_sc_featured_cache';
   static const String _keyRadioCountryCode = 'muxis_radio_country_code';
   static const String _keyCustomDownloadDir = 'muxis_custom_download_dir';
+  static const String _keyStudioEqState = 'muxis_studio_eq_state_v1';
+  static const String _keyStudioCustomPresets = 'muxis_studio_custom_presets_v1';
+  static const String _keyStudioFxState = 'muxis_studio_fx_state_v1';
+  static const String _keyStudioEnableAndroidVu = 'muxis_studio_enable_android_vu';
 
   Future<void> saveActiveSource(String source) async {
     final prefs = await SharedPreferences.getInstance();
@@ -491,5 +495,45 @@ class PreferencesService {
     final prefs = await SharedPreferences.getInstance();
     final v = prefs.getString(_keyCustomDownloadDir);
     return (v != null && v.trim().isNotEmpty) ? v.trim() : null;
+  }
+
+  Future<void> saveStudioEqStateJson(String jsonStr) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyStudioEqState, jsonStr);
+  }
+
+  Future<String?> getStudioEqStateJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyStudioEqState);
+  }
+
+  Future<void> saveStudioCustomPresetsJson(String jsonStr) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyStudioCustomPresets, jsonStr);
+  }
+
+  Future<String?> getStudioCustomPresetsJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyStudioCustomPresets);
+  }
+
+  Future<void> saveStudioFxStateJson(String jsonStr) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyStudioFxState, jsonStr);
+  }
+
+  Future<String?> getStudioFxStateJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyStudioFxState);
+  }
+
+  Future<void> saveAndroidVuTapEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyStudioEnableAndroidVu, enabled);
+  }
+
+  Future<bool> getAndroidVuTapEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyStudioEnableAndroidVu) ?? false;
   }
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path_provider/path_provider.dart';
@@ -14,6 +15,7 @@ import '../../shared/models/track.dart';
 import '../../shared/utils/storage_scanner_utils.dart';
 import '../database/database_service.dart';
 import '../storage/preferences_service.dart';
+import 'dsp/audio_telemetry.dart';
 import 'dsp/equalizer_node.dart';
 import 'dsp/vocal_remover.dart';
 import 'muxis_audio_handler.dart';
@@ -22,7 +24,11 @@ import 'playback_state.dart';
 final playbackServiceProvider =
     StateNotifierProvider<AudioPlaybackService, PlaybackState>((ref) {
       final db = ref.watch(databaseServiceProvider);
-      final service = AudioPlaybackService(databaseService: db);
+      final telemetry = ref.read(audioTelemetryProvider.notifier);
+      final service = AudioPlaybackService(
+        databaseService: db,
+        telemetry: telemetry,
+      );
 
       // Dynamically wire equalizer and studio listeners to the audio engine
       ref.listen<EqualizerState>(equalizerProvider, (previous, next) {
@@ -40,7 +46,14 @@ final playbackServiceProvider =
     });
 
 class AudioPlaybackService extends StateNotifier<PlaybackState> {
+  static const MethodChannel _androidDspChannel = MethodChannel(
+    'app.muxis/android_dsp',
+  );
+
   final AudioPlayer _player;
+  final AndroidEqualizer? _androidEqualizer;
+  final AndroidLoudnessEnhancer? _androidLoudnessEnhancer;
+  final AudioTelemetryNotifier? _telemetry;
   final InnerTubeMusicProvider _innerTubeProvider;
   final SpotifyMusicProvider _spotifyProvider;
   final SoundCloudMusicProvider _soundCloudProvider;
@@ -51,6 +64,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration?>? _durationSub;
   StreamSubscription<Duration>? _bufferedPositionSub;
+  StreamSubscription<int?>? _androidSessionSub;
 
   double _lastUnmutedVolume = 1.0;
   bool _isDisposed = false;
@@ -66,15 +80,44 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   bool _isBoostedLossless = false;
   DateTime? _loadingStartedAt;
   bool _pausedDuringLoad = false;
+  int _androidAudioSessionId = 0;
+  bool _androidEqWriteInFlight = false;
+  bool _studioMonitoringActive = false;
+  bool _androidVisualizerActive = false;
+  bool _androidVisualizerOptIn = false;
+  Timer? _telemetryTimer;
 
-  AudioPlaybackService({
+  static AudioPlayer _buildDefaultPlayer(
+    AndroidEqualizer? eq,
+    AndroidLoudnessEnhancer? enhancer,
+  ) {
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        eq != null &&
+        enhancer != null) {
+      return AudioPlayer(
+        audioPipeline: AudioPipeline(androidAudioEffects: [eq, enhancer]),
+      );
+    }
+    return AudioPlayer();
+  }
+
+  AudioPlaybackService._internal({
     AudioPlayer? player,
+    AndroidEqualizer? androidEqualizer,
+    AndroidLoudnessEnhancer? androidLoudnessEnhancer,
+    AudioTelemetryNotifier? telemetry,
     InnerTubeMusicProvider? innerTubeProvider,
     SpotifyMusicProvider? spotifyProvider,
     SoundCloudMusicProvider? soundCloudProvider,
     DatabaseService? databaseService,
     MuxisAudioHandler? audioHandler,
-  }) : _player = player ?? AudioPlayer(),
+  }) : _androidEqualizer = androidEqualizer,
+       _androidLoudnessEnhancer = androidLoudnessEnhancer,
+       _telemetry = telemetry,
+       _player =
+           player ??
+           _buildDefaultPlayer(androidEqualizer, androidLoudnessEnhancer),
        _innerTubeProvider = innerTubeProvider ?? InnerTubeMusicProvider(),
        _spotifyProvider = spotifyProvider ?? SpotifyMusicProvider(),
        _soundCloudProvider = soundCloudProvider ?? SoundCloudMusicProvider(),
@@ -83,6 +126,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
        super(const PlaybackState()) {
     _bindAudioHandler();
     _initAudioListeners();
+    _initAndroidDspSession();
     unawaited(refreshAudioQualityPreference());
     if (_databaseService != null) {
       final saved = _databaseService!.getQueueSeedTracks();
@@ -90,6 +134,33 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
         loadInitialTracks(saved);
       }
     }
+  }
+
+  factory AudioPlaybackService({
+    AudioPlayer? player,
+    AudioTelemetryNotifier? telemetry,
+    InnerTubeMusicProvider? innerTubeProvider,
+    SpotifyMusicProvider? spotifyProvider,
+    SoundCloudMusicProvider? soundCloudProvider,
+    DatabaseService? databaseService,
+    MuxisAudioHandler? audioHandler,
+  }) {
+    final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final eq = (player == null && isAndroid) ? AndroidEqualizer() : null;
+    final enhancer = (player == null && isAndroid)
+        ? AndroidLoudnessEnhancer()
+        : null;
+    return AudioPlaybackService._internal(
+      player: player,
+      androidEqualizer: eq,
+      androidLoudnessEnhancer: enhancer,
+      telemetry: telemetry,
+      innerTubeProvider: innerTubeProvider,
+      spotifyProvider: spotifyProvider,
+      soundCloudProvider: soundCloudProvider,
+      databaseService: databaseService,
+      audioHandler: audioHandler,
+    );
   }
 
   void _bindAudioHandler() {
@@ -119,6 +190,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   void updateEqualizer(EqualizerState eq) {
     _currentEq = eq;
     _applyAcousticVolumeAndDsp();
+    unawaited(_syncAndroidHardwareDsp());
   }
 
   void updateAudioStudio(AudioStudioState studio) {
@@ -131,6 +203,222 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
       ).toDouble();
       _player.setPitch(pitchFactor);
     } catch (_) {}
+    unawaited(_syncAndroidHardwareDsp());
+  }
+
+  void _initAndroidDspSession() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    unawaited(() async {
+      _androidVisualizerOptIn = await PreferencesService()
+          .getAndroidVuTapEnabled();
+      if (_androidAudioSessionId > 0 && !_isDisposed) {
+        await _attachAndroidSession(_androidAudioSessionId);
+      }
+    }());
+    _androidSessionSub = _player.androidAudioSessionIdStream.listen((sid) {
+      if (_isDisposed || sid == null || sid <= 0) return;
+      _androidAudioSessionId = sid;
+      unawaited(_attachAndroidSession(sid));
+    });
+  }
+
+  Future<void> _attachAndroidSession(int sessionId) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final wantVis = _studioMonitoringActive && _androidVisualizerOptIn;
+      final res = await _androidDspChannel.invokeMapMethod<String, dynamic>(
+        'attachSession',
+        {'sessionId': sessionId, 'enableVisualizer': wantVis},
+      );
+      _androidVisualizerActive = (res?['visualizer'] as bool?) ?? false;
+      await _syncAndroidHardwareDsp();
+      _refreshTelemetryPolling();
+    } catch (_) {
+      _androidVisualizerActive = false;
+    }
+  }
+
+  Future<bool> enableAndroidVisualizerTap() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      final ok =
+          await _androidDspChannel.invokeMethod<bool>(
+            'requestVisualizerPermission',
+          ) ??
+          false;
+      _androidVisualizerOptIn = ok;
+      await PreferencesService().saveAndroidVuTapEnabled(ok);
+      if (ok && _androidAudioSessionId > 0) {
+        await _attachAndroidSession(_androidAudioSessionId);
+      }
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void setStudioConsoleMonitoring(bool active) {
+    _studioMonitoringActive = active;
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        _androidAudioSessionId > 0 &&
+        _androidVisualizerOptIn) {
+      unawaited(_attachAndroidSession(_androidAudioSessionId));
+    } else {
+      _refreshTelemetryPolling();
+    }
+  }
+
+  void _refreshTelemetryPolling() {
+    _telemetryTimer?.cancel();
+    _telemetryTimer = null;
+
+    if (!_studioMonitoringActive) {
+      _telemetry?.setInactiveTelemetry(
+        statusLabel: 'STANDBY',
+        visualizerEnabled: _androidVisualizerActive,
+      );
+      return;
+    }
+
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      _telemetry?.setInactiveTelemetry(
+        statusLabel: 'ENGINE TELEMETRY UNAVAILABLE ON ${defaultTargetPlatform.name.toUpperCase()}',
+      );
+      return;
+    }
+
+    if (!_androidVisualizerActive) {
+      _telemetry?.setInactiveTelemetry(
+        statusLabel: _androidVisualizerOptIn
+            ? 'WAITING FOR AUDIO SESSION'
+            : 'TAP ENABLE LIVE VU METER IN ADVANCED',
+        visualizerEnabled: false,
+      );
+      return;
+    }
+
+    if (!state.isPlaying) {
+      _telemetry?.setInactiveTelemetry(
+        statusLabel: 'PAUSED · HARDWARE METER READY',
+        visualizerEnabled: true,
+      );
+      return;
+    }
+
+    _telemetryTimer = Timer.periodic(const Duration(milliseconds: 48), (_) {
+      unawaited(_pollAndroidTelemetry());
+    });
+  }
+
+  Future<void> _pollAndroidTelemetry() async {
+    if (_isDisposed || !_studioMonitoringActive || !_androidVisualizerActive) {
+      return;
+    }
+    if (!state.isPlaying) {
+      _telemetry?.setInactiveTelemetry(
+        statusLabel: 'PAUSED · HARDWARE METER READY',
+        visualizerEnabled: true,
+      );
+      return;
+    }
+    try {
+      final raw = await _androidDspChannel.invokeMapMethod<String, dynamic>(
+        'readTelemetry',
+      );
+      if (raw == null || _isDisposed) return;
+      final rmsDb = (raw['rmsDb'] as num?)?.toDouble() ?? -60.0;
+      final peakDb = (raw['peakDb'] as num?)?.toDouble() ?? -60.0;
+      final rawBins = (raw['bins'] as List?) ?? const [];
+      final bins = rawBins
+          .map((e) => ((e as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0))
+          .toList(growable: false);
+      final inputEst = (rmsDb - _currentEq.preampGainDb - _currentEq.masterGainDb)
+          .clamp(-60.0, 0.0);
+      _telemetry?.updateLiveTelemetry(
+        inputDb: inputEst,
+        leftDb: rmsDb,
+        rightDb: rmsDb,
+        leftPeakDb: peakDb,
+        rightPeakDb: peakDb,
+        spectrumBins: bins,
+        statusLabel: 'LIVE HARDWARE SESSION VU + FFT',
+        visualizerEnabled: true,
+      );
+    } catch (_) {}
+  }
+
+  /// Interpolates our 10 parametric EQ bands (+ Bass/Treble shelves) at any Hz.
+  double _sampleParametricDbAt(double targetHz) {
+    final freqs = EqualizerState.defaultFrequencies;
+    final bands = _currentEq.bands;
+    if (bands.isEmpty) return 0.0;
+    final logTarget = log(max(20.0, targetHz));
+    double weightedSum = 0.0;
+    double weightTotal = 0.0;
+    for (int i = 0; i < min(freqs.length, bands.length); i++) {
+      final dist = (logTarget - log(freqs[i].toDouble())).abs();
+      final w = exp(-dist * dist * 2.2);
+      weightedSum += bands[i].gainDb * w;
+      weightTotal += w;
+    }
+    double db = weightTotal > 0 ? weightedSum / weightTotal : 0.0;
+    if (targetHz <= 180.0) {
+      db += _currentEq.bassBoost * 5.0 * (1.0 - targetHz / 220.0);
+    } else if (targetHz >= 3200.0) {
+      db += _currentEq.trebleBoost * 4.5 * ((targetHz - 3000.0) / 13000.0).clamp(0.0, 1.0);
+    }
+    return db;
+  }
+
+  Future<void> _syncAndroidHardwareDsp() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (_androidEqWriteInFlight) return;
+    _androidEqWriteInFlight = true;
+    try {
+      final eq = _currentEq;
+      final studio = _currentStudio;
+
+      if (_androidEqualizer != null) {
+        await _androidEqualizer!.setEnabled(eq.isEnabled);
+        if (eq.isEnabled) {
+          final params = await _androidEqualizer!.parameters;
+          for (final hwBand in params.bands) {
+            final db = _sampleParametricDbAt(hwBand.centerFrequency).clamp(
+              params.minDecibels,
+              params.maxDecibels,
+            );
+            await hwBand.setGain(db);
+          }
+        }
+      }
+
+      if (_androidLoudnessEnhancer != null) {
+        final targetBoost = eq.isEnabled
+            ? (eq.preampGainDb + eq.masterGainDb).clamp(-6.0, 12.0)
+            : eq.masterGainDb.clamp(-6.0, 6.0);
+        await _androidLoudnessEnhancer!.setEnabled(targetBoost.abs() > 0.05);
+        await _androidLoudnessEnhancer!.setTargetGain(targetBoost);
+      }
+
+      if (_androidAudioSessionId > 0) {
+        await _androidDspChannel.invokeMethod('updateDsp', {
+          'spatialEnabled': eq.isEnabled && eq.virtualizer > 0.02,
+          'spatialStrength': (eq.virtualizer * 1000).round().clamp(0, 1000),
+          'reverbEnabled': studio.isReverbEnabled,
+          'reverbDecayMs': (studio.reverbDecay * 1000).round().clamp(100, 8000),
+          'reverbWetLevel': (-2800 + studio.reverbWetDryMix * 2800)
+              .round()
+              .clamp(-9000, 1000),
+          'roomLevel': (-3200 + studio.reverbRoomSize * 2800)
+              .round()
+              .clamp(-9000, 0),
+        });
+      }
+    } catch (_) {
+    } finally {
+      _androidEqWriteInFlight = false;
+    }
   }
 
   Future<void> refreshAudioQualityPreference() async {
@@ -147,7 +435,15 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   void _applyAcousticVolumeAndDsp() {
     try {
       final baseVolume = state.isMuted ? 0.0 : state.volume;
-      final acousticMultiplier = _currentEq.computeAcousticGainMultiplier();
+      // On Android, hardware AndroidEqualizer + AndroidLoudnessEnhancer handle EQ/Preamp;
+      // use clean master trim scalar here to avoid double-attenuating.
+      final useHardwareAndroid =
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          _androidEqualizer != null;
+      final acousticMultiplier = useHardwareAndroid
+          ? pow(10.0, _currentEq.masterGainDb.clamp(-12.0, 0.0) / 20.0).toDouble()
+          : _currentEq.computeAcousticGainMultiplier();
       final losslessBoost = _isBoostedLossless ? 1.18 : 1.0;
       final effectiveVolume = (baseVolume * acousticMultiplier * losslessBoost)
           .clamp(0.0, 1.0);
@@ -192,6 +488,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
 
         state = state.copyWith(status: status);
         _syncHandlerState(forceActive: status == PlaybackStatus.loading);
+        _refreshTelemetryPolling();
       },
       onError: (Object err) {
         if (!_isDisposed) {
@@ -991,11 +1288,13 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   @override
   void dispose() {
     _isDisposed = true;
+    _telemetryTimer?.cancel();
     _audioHandler?.clearCallbacks();
     _playerStateSub?.cancel();
     _positionSub?.cancel();
     _durationSub?.cancel();
     _bufferedPositionSub?.cancel();
+    _androidSessionSub?.cancel();
     _player.dispose();
     super.dispose();
   }

@@ -347,13 +347,13 @@
   </div>
 
   <!-- =======================================================================
-       MECHANICAL AUDIO STUDIO DSP RACK (10-Band Faders + Rotary Knobs + FX)
+       ANALOG STUDIO MASTERING CONSOLE (10-Band EQ + Knobs + Dual VU + FFT)
        ======================================================================= -->
   <div id="studio-sheet-backdrop" class="sheet-backdrop">
-    <div class="bottom-sheet mech-console-sheet studio-vintage-cabinet" role="dialog" aria-label="Muxis Studio Console">
+    <div class="bottom-sheet mech-console-sheet studio-vintage-cabinet" role="dialog" aria-label="Muxis DSP Mastering Console">
       <div class="sheet-handle studio-handle"></div>
       <div class="sheet-head mech-console-head">
-        <div style="display: flex; align-items: center; gap: 10px;">
+        <div class="studio-brand-block">
           <svg class="studio-wave-logo" viewBox="0 0 28 28" aria-hidden="true">
             <defs>
               <linearGradient id="studioWaveGrad" x1="0" y1="0" x2="0" y2="1">
@@ -368,44 +368,136 @@
             <rect x="17.5" y="6" width="3.5" height="16" rx="1.75" fill="url(#studioWaveGrad)"/>
             <rect x="22.5" y="10" width="3.5" height="8" rx="1.75" fill="url(#studioWaveGrad)"/>
           </svg>
-          <strong class="studio-wordmark">Muxis</strong>
-          <span class="studio-console-tag">STUDIO CONSOLE</span>
+          <div class="studio-title-stack">
+            <div class="studio-title-row">
+              <strong class="studio-wordmark">Muxis</strong>
+              <span class="studio-console-tag">DSP MASTERING CONSOLE</span>
+            </div>
+            <span class="studio-subtitle">10-Band Parametric EQ &bull; Analog Drive &bull; Real-Time DSP</span>
+          </div>
         </div>
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <button id="eq-bypass-btn" type="button" class="studio-power-pill active" aria-pressed="true"><span class="power-dot"></span><span id="eq-power-label">DSP ON</span></button>
-          <button id="close-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Close Studio Console">&times;</button>
-        </div>
-      </div>
-
-      <!-- Top Analog Backlit VU Meter Bridge -->
-      <div class="studio-vu-bridge">
-        <div class="vu-side-pad" aria-hidden="true">
-          <span>L</span><span class="lit">VU</span><span>R</span>
-        </div>
-        <div class="vu-bezel vu-wide"><canvas id="vu-meter-left"></canvas></div>
-        <div class="vu-bezel"><canvas id="vu-meter-center"></canvas></div>
-        <div class="vu-bezel"><canvas id="vu-meter-right"></canvas></div>
-        <div class="vu-side-pad" aria-hidden="true">
-          <span>+</span><span class="lit">0</span><span>-</span>
+        <div class="studio-head-actions">
+          <span id="studio-status-pill" class="studio-status-pill" title="Real-time audio engine processing status"><span class="status-dot"></span><span id="studio-status-label">DSP READY</span></span>
+          <button id="clip-warning-badge" type="button" class="clip-warning-badge" hidden title="Signal clip or headroom warning detected — click to reset clip latch">CLIP</button>
+          <button id="eq-bypass-btn" type="button" class="studio-power-pill active" aria-pressed="true" title="Master DSP Hard Bypass"><span class="power-dot"></span><span id="eq-power-label">DSP ON</span></button>
+          <button id="minimize-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Minimize Studio Console" title="Minimize / Expand Console">&minus;</button>
+          <button id="close-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Close Studio Console" title="Close Console">&times;</button>
         </div>
       </div>
 
-      <!-- Middle Recessed 6-Knob Brushed Metal Console Strip -->
-      <div class="dsp-panel-box mech-chassis studio-knob-strip">
-        <div id="mech-knob-deck" class="mech-knob-grid"></div>
-      </div>
+      <div id="studio-console-body" class="studio-console-body">
+        <!-- Dual Stereo Analog VU Meter Bridge (Real L & R Channel Telemetry) -->
+        <div class="studio-vu-bridge stereo-two">
+          <div class="vu-channel-card">
+            <div class="vu-channel-meta">
+              <span class="vu-ch-name">LEFT CH</span>
+              <div class="vu-meta-right">
+                <span id="vu-readout-left" class="vu-db-badge">IDLE</span>
+                <span id="vu-clip-left" class="vu-peak-led" title="Left channel peak overload indicator">PEAK</span>
+              </div>
+            </div>
+            <div class="vu-bezel"><canvas id="vu-meter-left"></canvas></div>
+          </div>
+          <div class="vu-channel-card">
+            <div class="vu-channel-meta">
+              <span class="vu-ch-name">RIGHT CH</span>
+              <div class="vu-meta-right">
+                <span id="vu-readout-right" class="vu-db-badge">IDLE</span>
+                <span id="vu-clip-right" class="vu-peak-led" title="Right channel peak overload indicator">PEAK</span>
+              </div>
+            </div>
+            <div class="vu-bezel"><canvas id="vu-meter-right"></canvas></div>
+          </div>
+        </div>
 
-      <!-- Bottom Rack: 10 Amber Channel Faders + Tactile Command Stack -->
-      <div class="studio-bottom-rack">
-        <div id="eq-sliders-container" class="eq-rack-scroll studio-fader-bank"></div>
-        <div class="studio-btn-stack">
+        <!-- Real-Time DSP Response Analyzer (32 Hz - 16 kHz / +-12 dB + Live FFT) -->
+        <div class="studio-analyzer-bezel">
+          <div class="analyzer-top-strip">
+            <span class="analyzer-title">DSP FREQUENCY RESPONSE &amp; LIVE SPECTRUM</span>
+            <div class="analyzer-legend">
+              <span class="leg-eq">EQ Curve</span>
+              <span id="analyzer-fft-badge" class="leg-fft">FFT READY</span>
+            </div>
+          </div>
+          <canvas id="eq-curve-canvas"></canvas>
+        </div>
+
+        <!-- Console Action Toolbar: Presets, A/B Compare, Undo/Redo, Save, Zero, Advanced, Input dB -->
+        <div class="studio-action-bar">
           <div class="preset-dropdown-wrap">
-            <button id="fx-presets-btn" type="button" class="mech-switch-btn active"><span id="fx-presets-label">Presets</span><span class="caret">&#9662;</span></button>
+            <button id="fx-presets-btn" type="button" class="mech-mini-btn active" title="Open Sound Bank Presets &amp; Custom Preset Manager"><span id="fx-presets-label">Prismatic Neon</span> <span class="caret">&#9662;</span></button>
             <div id="studio-preset-menu" class="studio-preset-menu" hidden></div>
           </div>
-          <button id="fx-reverb-btn" type="button" class="mech-switch-btn">Reverb</button>
-          <button id="fx-karaoke-btn" type="button" class="mech-switch-btn">Vocal Cut</button>
-          <button id="fx-reset-all-btn" type="button" class="mech-switch-btn">&#8635; Reset</button>
+          <div class="ab-group" role="group" aria-label="A/B Configuration Comparison">
+            <button id="ab-slot-a" type="button" class="mech-mini-btn active" title="Select Configuration A">A</button>
+            <button id="ab-slot-b" type="button" class="mech-mini-btn" title="Select Configuration B">B</button>
+            <button id="ab-copy-btn" type="button" class="mech-mini-btn" title="Copy active configuration into inactive A/B slot">A&rarr;B</button>
+          </div>
+          <div class="ab-group" role="group" aria-label="EQ Undo and Redo">
+            <button id="eq-undo-btn" type="button" class="mech-mini-btn" title="Undo last EQ / analog drive change" disabled>&#8630; Undo</button>
+            <button id="eq-redo-btn" type="button" class="mech-mini-btn" title="Redo undone change" disabled>&#8631; Redo</button>
+          </div>
+          <button id="eq-save-custom-btn" type="button" class="mech-mini-btn" title="Save current settings as a named Custom Preset">+ Save</button>
+          <button id="eq-zero-btn" type="button" class="mech-mini-btn" title="Reset all 10 EQ fader bands to 0.0 dB">Zero EQ</button>
+          <button id="eq-advanced-btn" type="button" class="mech-mini-btn" aria-expanded="false" title="Master Output, Reverb Room/Decay, Slowed/Vocal depth &amp; Engine Diagnostics">&#9881; Advanced</button>
+          <span id="input-gain-readout" class="input-gain-pill" title="Measured RMS input signal level before DSP stage">IN &mdash;</span>
+        </div>
+
+        <!-- Middle Recessed 6-Knob Brushed Metal Console Strip -->
+        <div class="dsp-panel-box mech-chassis studio-knob-strip">
+          <div id="mech-knob-deck" class="mech-knob-grid"></div>
+        </div>
+
+        <!-- Bottom Rack: 10 Amber Channel Faders + Tactile Command Stack -->
+        <div class="studio-bottom-rack">
+          <div id="eq-sliders-container" class="eq-rack-scroll studio-fader-bank"></div>
+          <div class="studio-btn-stack">
+            <button id="fx-slowed-btn" type="button" class="mech-switch-btn" title="Slowed + Reverb: time-stretched tempo + spatial hall tail">Slowed + Reverb</button>
+            <button id="fx-reverb-btn" type="button" class="mech-switch-btn" title="Convolution Spatial Reverb (tune Mix, Room Size &amp; Decay in Advanced)">Spatial Reverb</button>
+            <button id="fx-karaoke-btn" type="button" class="mech-switch-btn" title="Karaoke Vocal Cut: Mid-Side phase center cancellation">Vocal Cut</button>
+            <button id="fx-reset-all-btn" type="button" class="mech-switch-btn" title="Reset 10 bands, knobs, speed, pitch, FX &amp; master gain">&#8635; Reset All DSP</button>
+          </div>
+        </div>
+
+        <!-- Expandable Mastering Parameters, Custom Preset Save & Engine Diagnostics -->
+        <div id="studio-advanced-drawer" class="studio-advanced-drawer" hidden>
+          <div class="adv-header-row">
+            <span class="adv-title">MASTERING PARAMETERS &amp; ENGINE DIAGNOSTICS</span>
+            <span id="adv-engine-label" class="adv-engine-tag">Web Audio API PCM Graph</span>
+          </div>
+          <div class="adv-sliders-grid">
+            <label class="adv-slider-row" title="Final mastering output gain trim after EQ &amp; reverb (-12 to +6 dB)">
+              <span>Master Output</span>
+              <input id="adv-master-gain" type="range" min="-12" max="6" step="0.5" value="0">
+              <strong id="adv-master-gain-val">+0.0 dB</strong>
+            </label>
+            <label class="adv-slider-row" title="Wet/dry spatial reverb blend (0% to 100%)">
+              <span>Reverb Mix</span>
+              <input id="adv-reverb-mix" type="range" min="0" max="1" step="0.02" value="0.35">
+              <strong id="adv-reverb-mix-val">35%</strong>
+            </label>
+            <label class="adv-slider-row" title="Simulated acoustic room size &amp; early reflections (20% to 100%)">
+              <span>Room Size</span>
+              <input id="adv-room-size" type="range" min="0.2" max="1" step="0.02" value="0.62">
+              <strong id="adv-room-size-val">62%</strong>
+            </label>
+            <label class="adv-slider-row" title="Convolution hall reverb tail decay duration (0.5s to 8.0s)">
+              <span>Reverb Decay</span>
+              <input id="adv-reverb-decay" type="range" min="0.5" max="8" step="0.1" value="2.5">
+              <strong id="adv-reverb-decay-val">2.5s</strong>
+            </label>
+            <label class="adv-slider-row" title="Slowed + Reverb tempo drop depth (0% to 100%)">
+              <span>Slowed Depth</span>
+              <input id="adv-slowed-depth" type="range" min="0" max="1" step="0.02" value="0.65">
+              <strong id="adv-slowed-depth-val">65%</strong>
+            </label>
+            <label class="adv-slider-row" title="Center-channel vocal cancellation depth when Vocal Cut is active">
+              <span>Vocal Cut Depth</span>
+              <input id="adv-vocal-depth" type="range" min="0" max="1" step="0.02" value="0.85">
+              <strong id="adv-vocal-depth-val">85%</strong>
+            </label>
+          </div>
+          <div id="adv-capabilities-list" class="adv-cap-list"></div>
         </div>
       </div>
     </div>

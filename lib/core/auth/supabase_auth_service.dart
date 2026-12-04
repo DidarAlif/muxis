@@ -39,7 +39,7 @@ class SupabaseAuthService extends StateNotifier<AuthState>
       headers: const {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
-        'User-Agent': 'MUXIS/1.2.27 (CloudAuth)',
+        'User-Agent': 'MUXIS/1.2.28 (CloudAuth)',
       },
       validateStatus: (s) => s != null && s < 600,
     ),
