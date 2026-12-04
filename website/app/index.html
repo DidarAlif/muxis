@@ -350,71 +350,62 @@
        MECHANICAL AUDIO STUDIO DSP RACK (10-Band Faders + Rotary Knobs + FX)
        ======================================================================= -->
   <div id="studio-sheet-backdrop" class="sheet-backdrop">
-    <div class="bottom-sheet mech-console-sheet" role="dialog" aria-label="Audio Studio DSP">
-      <div class="sheet-handle"></div>
+    <div class="bottom-sheet mech-console-sheet studio-vintage-cabinet" role="dialog" aria-label="Muxis Studio Console">
+      <div class="sheet-handle studio-handle"></div>
       <div class="sheet-head mech-console-head">
         <div style="display: flex; align-items: center; gap: 10px;">
-          <div class="studio-badge-icon">&#127899;</div>
-          <div>
-            <strong style="font-size: 15px; letter-spacing: 0.5px;">MUXIS MASTERING DSP</strong>
-            <span style="display: block; font-size: 11px; color: var(--text-muted);">Mechanical Faders &middot; Rotary Pots &middot; Real-Time DSP</span>
-          </div>
+          <svg class="studio-wave-logo" viewBox="0 0 28 28" aria-hidden="true">
+            <defs>
+              <linearGradient id="studioWaveGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#FFE39E"/>
+                <stop offset="55%" stop-color="#F59E0B"/>
+                <stop offset="100%" stop-color="#B85E14"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="9" width="3.5" height="10" rx="1.75" fill="url(#studioWaveGrad)"/>
+            <rect x="7" y="5" width="3.5" height="18" rx="1.75" fill="url(#studioWaveGrad)"/>
+            <rect x="12.2" y="2" width="3.5" height="24" rx="1.75" fill="url(#studioWaveGrad)"/>
+            <rect x="17.5" y="6" width="3.5" height="16" rx="1.75" fill="url(#studioWaveGrad)"/>
+            <rect x="22.5" y="10" width="3.5" height="8" rx="1.75" fill="url(#studioWaveGrad)"/>
+          </svg>
+          <strong class="studio-wordmark">Muxis</strong>
+          <span class="studio-console-tag">STUDIO CONSOLE</span>
         </div>
         <div style="display: flex; align-items: center; gap: 10px;">
-          <label class="bypass-switch" title="Master DSP Bypass"><input id="eq-bypass-toggle" type="checkbox" checked><span></span></label>
-          <button id="close-studio-btn" type="button" class="pb-icon-btn">&times;</button>
+          <button id="eq-bypass-btn" type="button" class="studio-power-pill active" aria-pressed="true"><span class="power-dot"></span><span id="eq-power-label">DSP ON</span></button>
+          <button id="close-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Close Studio Console">&times;</button>
         </div>
       </div>
 
-      <!-- Phosphor OLED Curve Screen -->
-      <div class="mech-oled-bezel">
-        <div class="mech-oled-topbar">
-          <span class="mech-oled-dot" id="eq-oled-led"></span>
-          <span id="eq-oled-status">DSP RESPONSE ANALYZER</span>
-          <span style="margin-left:auto;">&plusmn;12 dB</span>
+      <!-- Top Analog Backlit VU Meter Bridge -->
+      <div class="studio-vu-bridge">
+        <div class="vu-side-pad" aria-hidden="true">
+          <span>L</span><span class="lit">VU</span><span>R</span>
         </div>
-        <canvas id="eq-curve-canvas" height="82"></canvas>
+        <div class="vu-bezel vu-wide"><canvas id="vu-meter-left"></canvas></div>
+        <div class="vu-bezel"><canvas id="vu-meter-center"></canvas></div>
+        <div class="vu-bezel"><canvas id="vu-meter-right"></canvas></div>
+        <div class="vu-side-pad" aria-hidden="true">
+          <span>+</span><span class="lit">0</span><span>-</span>
+        </div>
       </div>
 
-      <div class="chips-scroll" id="studio-preset-chips">
-        <button type="button" class="filter-chip active" data-preset="Prismatic Neon">Prismatic Neon</button>
-        <button type="button" class="filter-chip" data-preset="Sub-Bass Thump">Sub-Bass Thump</button>
-        <button type="button" class="filter-chip" data-preset="Vocal Clarity">Vocal Clarity</button>
-        <button type="button" class="filter-chip" data-preset="Electronic & EDM">Electronic &amp; EDM</button>
-        <button type="button" class="filter-chip" data-preset="Rock & Metal">Rock &amp; Metal</button>
-        <button type="button" class="filter-chip" data-preset="Jazz & Acoustic">Jazz &amp; Acoustic</button>
-        <button type="button" class="filter-chip" data-preset="Lo-Fi Warmth">Lo-Fi Warmth</button>
-        <button type="button" class="filter-chip" data-preset="Flat">Flat</button>
-      </div>
-
-      <!-- Horizontal Scrollable 10-Band Hardware Mixer Rack -->
-      <div class="dsp-panel-box mech-chassis">
-        <div class="sec-head" style="margin-bottom: 6px;">
-          <strong style="font-size: 12px; font-family: var(--font-mono); letter-spacing: 0.9px;">10-CHANNEL MIXER RACK</strong>
-          <button id="eq-reset-flat-btn" type="button" class="link-action">Zero Flat</button>
-        </div>
-        <div id="eq-sliders-container" class="eq-rack-scroll"></div>
-      </div>
-
-      <!-- Mechanical Rotary Potentiometer Deck -->
-      <div class="dsp-panel-box mech-chassis">
-        <div class="sec-head" style="margin-bottom: 10px;">
-          <strong style="font-size: 12px; font-family: var(--font-mono); letter-spacing: 0.9px;">ANALOG ROTARY POTENTIOMETERS</strong>
-          <span style="font-size: 10px; color: var(--text-muted);">Drag dial &middot; Double-tap reset</span>
-        </div>
+      <!-- Middle Recessed 6-Knob Brushed Metal Console Strip -->
+      <div class="dsp-panel-box mech-chassis studio-knob-strip">
         <div id="mech-knob-deck" class="mech-knob-grid"></div>
       </div>
 
-      <!-- Creative Hardware Switchboard -->
-      <div class="dsp-panel-box mech-chassis">
-        <div class="sec-head" style="margin-bottom: 10px;">
-          <strong style="font-size: 12px; font-family: var(--font-mono); letter-spacing: 0.9px;">HARDWARE DSP SWITCHES</strong>
-          <button id="fx-reset-all-btn" type="button" class="ghost-btn-sm">Reset All DSP</button>
-        </div>
-        <div class="mech-switch-row">
-          <button id="fx-slowed-btn" type="button" class="mech-switch-btn"><span class="led-pip"></span>Slowed + Reverb</button>
-          <button id="fx-karaoke-btn" type="button" class="mech-switch-btn"><span class="led-pip"></span>Karaoke Cut</button>
-          <button id="fx-reverb-btn" type="button" class="mech-switch-btn"><span class="led-pip"></span>Spatial Reverb</button>
+      <!-- Bottom Rack: 10 Amber Channel Faders + Tactile Command Stack -->
+      <div class="studio-bottom-rack">
+        <div id="eq-sliders-container" class="eq-rack-scroll studio-fader-bank"></div>
+        <div class="studio-btn-stack">
+          <div class="preset-dropdown-wrap">
+            <button id="fx-presets-btn" type="button" class="mech-switch-btn active"><span id="fx-presets-label">Presets</span><span class="caret">&#9662;</span></button>
+            <div id="studio-preset-menu" class="studio-preset-menu" hidden></div>
+          </div>
+          <button id="fx-reverb-btn" type="button" class="mech-switch-btn">Reverb</button>
+          <button id="fx-karaoke-btn" type="button" class="mech-switch-btn">Vocal Cut</button>
+          <button id="fx-reset-all-btn" type="button" class="mech-switch-btn">&#8635; Reset</button>
         </div>
       </div>
     </div>

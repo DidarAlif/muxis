@@ -61,16 +61,19 @@
   let vocalCutGain = null;
   let leftCut = null;
   let rightCut = null;
+  let sideWidthGain = null;
   let analyser = null;
 
   // Studio State
   let eqEnabled = true;
   let eqGains = [...EQ_PRESETS['Prismatic Neon']];
   let activePresetName = 'Prismatic Neon';
-  let bassBoost = 0; // 0..1
-  let trebleBoost = 0; // 0..1
+  let bassBoost = 0.35; // 0..1
+  let trebleBoost = 0.25; // 0..1
+  let spatialBoost = 0.30; // 0..1
   let preampDb = 0;
   let playbackSpeed = 1.0;
+  let pitchSemitones = 0.0;
   let isSlowedReverb = false;
   let isKaraoke = false;
   let vocalAttenuation = 0.85;
@@ -354,7 +357,10 @@
     document.getElementById('top-cloud-pill').addEventListener('click', () => switchTab('settings'));
 
     const studioSheet = document.getElementById('studio-sheet-backdrop');
-    const openDsp = () => studioSheet.classList.add('open');
+    const openDsp = () => {
+      studioSheet.classList.add('open');
+      requestAnimationFrame(() => { renderEqFaders(); kickVuMeters(); });
+    };
     document.getElementById('top-dsp-btn').addEventListener('click', openDsp);
     document.getElementById('settings-open-dsp').addEventListener('click', openDsp);
     document.getElementById('np-open-dsp').addEventListener('click', openDsp);
@@ -821,6 +827,10 @@
       cutMerger.connect(vocalCutGain);
       vocalCutGain.connect(normalMerge);
 
+      // Subtle M-S Stereo Widener path for Spatial knob
+      sideWidthGain = audioCtx.createGain();
+      cutMerger.connect(sideWidthGain);
+
       // Dry vs Spatial Reverb Wet Mix
       dryGain = audioCtx.createGain();
       reverbGain = audioCtx.createGain();
@@ -829,6 +839,7 @@
       analyser = audioCtx.createAnalyser(); analyser.fftSize = 128;
 
       normalMerge.connect(dryGain); dryGain.connect(analyser);
+      sideWidthGain.connect(analyser);
       normalMerge.connect(reverbConvolver); reverbConvolver.connect(reverbGain); reverbGain.connect(analyser);
       analyser.connect(audioCtx.destination);
     }
@@ -837,9 +848,10 @@
   }
 
   function applyDspParameters() {
-    localAudio.playbackRate = playbackSpeed;
-    streamAudio.playbackRate = playbackSpeed;
-    const preserve = !isSlowedReverb;
+    const combinedRate = Math.max(0.25, Math.min(3.5, playbackSpeed * Math.pow(2, pitchSemitones / 12)));
+    localAudio.playbackRate = combinedRate;
+    streamAudio.playbackRate = combinedRate;
+    const preserve = !isSlowedReverb && Math.abs(pitchSemitones) < 0.05;
     try { localAudio.preservesPitch = preserve; streamAudio.preservesPitch = preserve; } catch (_) {}
 
     if (!audioCtx) return;
@@ -847,6 +859,7 @@
     bassShelf.gain.value = eqEnabled ? bassBoost * 9 : 0;
     trebleShelf.gain.value = eqEnabled ? trebleBoost * 9 : 0;
     preampGain.gain.value = eqEnabled ? Math.pow(10, preampDb / 20) : 1;
+    if (sideWidthGain) sideWidthGain.gain.value = eqEnabled ? spatialBoost * 0.42 : 0;
 
     if (isKaraoke) {
       normalGain.gain.value = 1 - vocalAttenuation;
@@ -1030,8 +1043,8 @@
     });
 
     [localAudio, streamAudio].forEach((el) => {
-      el.addEventListener('play', () => { if (el === activeAudio) updatePlayButtons(true); });
-      el.addEventListener('pause', () => { if (el === activeAudio) updatePlayButtons(false); });
+      el.addEventListener('play', () => { if (el === activeAudio) { updatePlayButtons(true); kickVuMeters(); } });
+      el.addEventListener('pause', () => { if (el === activeAudio) { updatePlayButtons(false); kickVuMeters(); } });
       el.addEventListener('ended', () => { if (el === activeAudio) playNext(); });
       el.addEventListener('timeupdate', () => {
         if (el !== activeAudio) return;
@@ -1132,59 +1145,171 @@
   }
 
   // =========================================================================
-  // MOBILE AUDIO STUDIO DSP UI & SPECTRUM
+  // STUDIO CONSOLE (BACKLIT VU METERS + POLAR KNOBS + AMBER FADERS)
   // =========================================================================
-  function drawEqCurveCanvas() {
-    const canvas = document.getElementById('eq-curve-canvas');
-    if (!canvas) return;
-    const led = document.getElementById('eq-oled-led');
-    const st = document.getElementById('eq-oled-status');
-    if (led) led.style.background = eqEnabled ? 'var(--accent)' : '#6b7280';
-    if (st) st.textContent = eqEnabled ? 'DSP RESPONSE ANALYZER' : 'HARD BYPASS';
+  const vuSmooth = [0.16, 0.16, 0.16];
+  let vuLoopRunning = false;
 
-    const w = canvas.clientWidth || 320;
-    const h = 78;
+  function drawSingleVuDial(canvasId, level, label) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+    const w = rect.width, h = rect.height;
+    const tw = Math.round(w * dpr), th = Math.round(h * dpr);
+    if (canvas.width !== tw || canvas.height !== th) { canvas.width = tw; canvas.height = th; }
     const ctx = canvas.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-    ctx.lineWidth = 1;
-    [0.2, 0.5, 0.8].forEach((f) => {
-      ctx.beginPath(); ctx.moveTo(0, h * f); ctx.lineTo(w, h * f); ctx.stroke();
-    });
-
-    const theme = THEMES[activeThemeId] || THEMES.obsidian_aurora;
-    const color = eqEnabled ? theme.accent : '#6b7280';
-    const padX = w * 0.04;
-    const effW = w - padX * 2;
-    const pts = eqGains.map((g, i) => {
-      const gain = eqEnabled ? g : 0;
-      const norm = (Math.max(-12, Math.min(12, gain)) + 12) / 24;
-      return { x: padX + (i / (eqGains.length - 1)) * effW, y: h * (0.86 - norm * 0.68) };
-    });
-
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.5);
-    ctx.lineTo(pts[0].x, pts[0].y);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const midX = (pts[i].x + pts[i + 1].x) * 0.5;
-      ctx.bezierCurveTo(midX, pts[i].y, midX, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y);
+    // 1. Cream-amber backlit dial background
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.62, 2, w * 0.5, h * 0.55, Math.max(w, h) * 0.75);
+    if (eqEnabled) {
+      bg.addColorStop(0, '#ffecc2');
+      bg.addColorStop(0.58, '#f3c677');
+      bg.addColorStop(1, '#ba7c35');
+    } else {
+      bg.addColorStop(0, '#473e34');
+      bg.addColorStop(0.6, '#302922');
+      bg.addColorStop(1, '#1d1814');
     }
-    ctx.lineTo(w, h * 0.5);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.4;
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Vignette
+    const vig = ctx.createLinearGradient(0, 0, 0, h);
+    vig.addColorStop(0, 'rgba(0,0,0,0.36)');
+    vig.addColorStop(0.28, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.28)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+
+    // Curved VU scale + overload red segment
+    const px = w * 0.5, py = h * 1.12;
+    const arcR = h * 0.84;
+    const minRad = -Math.PI * 0.5 - 0.68;
+    const maxRad = -Math.PI * 0.5 + 0.68;
+    const redCut = 0.72;
+
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(px, py, arcR, minRad, minRad + (maxRad - minRad) * redCut);
+    ctx.strokeStyle = eqEnabled ? '#2b2016' : '#6b5d4f';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    pts.forEach((p) => {
+    ctx.beginPath();
+    ctx.arc(px, py, arcR, minRad + (maxRad - minRad) * redCut, maxRad);
+    ctx.strokeStyle = eqEnabled ? '#dc2626' : '#7b3b3b';
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+
+    for (let i = 0; i <= 15; i++) {
+      const f = i / 15;
+      const a = minRad + f * (maxRad - minRad);
+      const isMajor = i % 3 === 0;
+      const isRed = f >= redCut;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 2.8, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-    });
+      ctx.moveTo(px + Math.cos(a) * (arcR - (isMajor ? 7.5 : 4.5)), py + Math.sin(a) * (arcR - (isMajor ? 7.5 : 4.5)));
+      ctx.lineTo(px + Math.cos(a) * (arcR + 1.5), py + Math.sin(a) * (arcR + 1.5));
+      ctx.strokeStyle = isRed ? (eqEnabled ? '#dc2626' : '#7b3b3b') : (eqEnabled ? '#241a12' : '#6b5d4f');
+      ctx.lineWidth = isMajor ? 1.5 : 0.9;
+      ctx.stroke();
+    }
+
+    ctx.font = `900 ${Math.max(7, Math.round(h * 0.09))}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = eqEnabled ? 'rgba(59, 40, 22, 0.82)' : 'rgba(132, 117, 102, 0.8)';
+    ctx.fillText(label, w * 0.5, h * 0.62);
+
+    // Needle shadow + orange-red needle
+    const clamped = Math.max(0, Math.min(1, level));
+    const na = minRad + clamped * (maxRad - minRad);
+    const tx = px + Math.cos(na) * (arcR + 5);
+    const ty = py + Math.sin(na) * (arcR + 5);
+    ctx.beginPath(); ctx.moveTo(px + 1.5, py + 1.5); ctx.lineTo(tx + 1.5, ty + 1.5);
+    ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.lineWidth = 2; ctx.stroke();
+
+    ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty);
+    ctx.strokeStyle = eqEnabled ? '#b91c1c' : '#6f564a'; ctx.lineWidth = 1.9; ctx.stroke();
+
+    // Pivot dome
+    ctx.beginPath(); ctx.arc(w * 0.5, h * 1.04, h * 0.22, 0, Math.PI * 2);
+    ctx.fillStyle = '#15100c'; ctx.fill();
+  }
+
+  function renderVuMeters(ts) {
+    const backdrop = document.getElementById('studio-sheet-backdrop');
+    const studioOpen = backdrop && backdrop.classList.contains('open');
+    const playing = activeAudio && !activeAudio.paused && !activeAudio.ended;
+    const bandsAvg = (a, b) => {
+      let s = 0, c = 0;
+      for (let i = a; i <= b && i < eqGains.length; i++) { s += (eqGains[i] + 12) / 24; c++; }
+      return c ? s / c : 0.5;
+    };
+    const lowE = bandsAvg(0, 3), midE = bandsAvg(3, 6), highE = bandsAvg(6, 9);
+    const preFactor = (preampDb + 6) / 12;
+    let fftLow = 0, fftMid = 0, fftHigh = 0;
+
+    if (eqEnabled && playing && analyser && activeAudio === localAudio) {
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(bins);
+      const n = bins.length || 1;
+      for (let i = 0; i < n; i++) {
+        const v = bins[i] / 255;
+        if (i < n * 0.28) fftLow += v;
+        else if (i < n * 0.65) fftMid += v;
+        else fftHigh += v;
+      }
+      fftLow /= Math.max(1, Math.floor(n * 0.28));
+      fftMid /= Math.max(1, Math.floor(n * 0.37));
+      fftHigh /= Math.max(1, Math.floor(n * 0.35));
+    } else if (eqEnabled && playing) {
+      const t = (ts || performance.now()) * 0.004;
+      fftLow = 0.42 + 0.26 * Math.sin(t * 2.1) + 0.14 * Math.cos(t * 4.7);
+      fftMid = 0.44 + 0.25 * Math.sin(t * 2.5 + 1.1) + 0.14 * Math.cos(t * 5.2);
+      fftHigh = 0.38 + 0.28 * Math.sin(t * 2.9 + 2.2) + 0.14 * Math.cos(t * 5.8);
+    }
+
+    const targets = !eqEnabled
+      ? [0.06, 0.06, 0.06]
+      : (playing
+          ? [
+              Math.min(0.96, 0.16 + fftLow * (0.48 + bassBoost * 0.24 + lowE * 0.16) + preFactor * 0.12),
+              Math.min(0.96, 0.18 + fftMid * (0.50 + midE * 0.22) + preFactor * 0.14),
+              Math.min(0.96, 0.16 + fftHigh * (0.48 + trebleBoost * 0.24 + highE * 0.16) + preFactor * 0.12),
+            ]
+          : [
+              Math.min(0.58, 0.14 + lowE * 0.22 + bassBoost * 0.10 + preFactor * 0.10),
+              Math.min(0.58, 0.16 + midE * 0.22 + preFactor * 0.12),
+              Math.min(0.58, 0.14 + highE * 0.22 + trebleBoost * 0.10 + preFactor * 0.10),
+            ]);
+
+    let maxDelta = 0;
+    for (let i = 0; i < 3; i++) {
+      const prev = vuSmooth[i];
+      const next = prev + (targets[i] - prev) * 0.24;
+      vuSmooth[i] = next;
+      maxDelta = Math.max(maxDelta, Math.abs(targets[i] - next));
+    }
+
+    drawSingleVuDial('vu-meter-left', vuSmooth[0], 'IN / LOW');
+    drawSingleVuDial('vu-meter-center', vuSmooth[1], 'MASTER');
+    drawSingleVuDial('vu-meter-right', vuSmooth[2], 'AIR / R');
+
+    if (studioOpen && !document.hidden && (playing || maxDelta > 0.004)) {
+      vuLoopRunning = true;
+      requestAnimationFrame(renderVuMeters);
+    } else {
+      vuLoopRunning = false;
+    }
+  }
+
+  function kickVuMeters() {
+    if (!vuLoopRunning) {
+      vuLoopRunning = true;
+      requestAnimationFrame(renderVuMeters);
+    }
   }
 
   function setStudioDragLock(locked) {
@@ -1198,11 +1323,13 @@
     const deck = document.getElementById('mech-knob-deck');
     if (!deck) return;
     const specs = [
-      { id: 'bass', label: 'Sub-Bass', min: 0, max: 1, def: 0.35, get: () => bassBoost, set: (v) => { bassBoost = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--accent)', bipolar: false, disabledByBypass: true },
-      { id: 'treble', label: 'Treble Air', min: 0, max: 1, def: 0.25, get: () => trebleBoost, set: (v) => { trebleBoost = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--secondary)', bipolar: false, disabledByBypass: true },
-      { id: 'preamp', label: 'Pre-Amp', min: -6, max: 6, def: 0, get: () => preampDb, set: (v) => { preampDb = Math.abs(v) < 0.12 ? 0 : Math.round(v * 10) / 10; }, fmt: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`, accent: 'var(--tertiary)', bipolar: true, disabledByBypass: true },
-      { id: 'speed', label: 'Speed', min: 0.5, max: 2.0, def: 1.0, get: () => playbackSpeed, set: (v) => { playbackSpeed = Math.abs(v - 1.0) < 0.02 ? 1.0 : Math.round(v * 20) / 20; }, fmt: (v) => `${v.toFixed(2)}x`, accent: 'var(--accent)', bipolar: false, disabledByBypass: false },
-      ...(isKaraoke ? [{ id: 'vocal', label: 'Vocal Cut', min: 0, max: 1, def: 0.85, get: () => vocalAttenuation, set: (v) => { vocalAttenuation = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: 'var(--tertiary)', bipolar: false, disabledByBypass: false }] : []),
+      { id: 'bass', label: 'Sub-Bass', min: 0, max: 1, def: 0.35, get: () => bassBoost, set: (v) => { bassBoost = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: '#f59e0b', bipolar: false, disabledByBypass: true },
+      { id: 'treble', label: 'Treble Air', min: 0, max: 1, def: 0.25, get: () => trebleBoost, set: (v) => { trebleBoost = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: '#f59e0b', bipolar: false, disabledByBypass: true },
+      { id: 'spatial', label: 'Spatial', min: 0, max: 1, def: 0.30, get: () => spatialBoost, set: (v) => { spatialBoost = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: '#f59e0b', bipolar: false, disabledByBypass: true },
+      { id: 'preamp', label: 'Pre-Amp', min: -6, max: 6, def: 0, get: () => preampDb, set: (v) => { preampDb = Math.abs(v) < 0.12 ? 0 : Math.round(v * 10) / 10; }, fmt: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} dB`, accent: '#f59e0b', bipolar: true, disabledByBypass: true },
+      { id: 'speed', label: 'Speed', min: 0.5, max: 2.0, def: 1.0, get: () => playbackSpeed, set: (v) => { playbackSpeed = Math.abs(v - 1.0) < 0.02 ? 1.0 : Math.round(v * 20) / 20; }, fmt: (v) => `${v.toFixed(2)}x`, accent: '#f59e0b', bipolar: false, disabledByBypass: false },
+      { id: 'pitch', label: 'Pitch', min: -12, max: 12, def: 0, get: () => pitchSemitones, set: (v) => { pitchSemitones = Math.abs(v) < 0.18 ? 0 : Math.round(v * 10) / 10; }, fmt: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} st`, accent: '#f59e0b', bipolar: true, disabledByBypass: false },
+      ...(isKaraoke ? [{ id: 'vocal', label: 'Vocal Cut', min: 0, max: 1, def: 0.85, get: () => vocalAttenuation, set: (v) => { vocalAttenuation = Math.round(v * 100) / 100; }, fmt: (v) => `${Math.round(v * 100)}%`, accent: '#ffad42', bipolar: false, disabledByBypass: false }] : []),
     ];
 
     const polarPt = (deg, r) => {
@@ -1233,32 +1360,39 @@
       const readout = document.createElement('span'); readout.className = 'mech-knob-readout';
 
       const defs = document.createElementNS(svgNS, 'defs');
-      defs.innerHTML = `<linearGradient id="knobGrad-${sp.id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#53617b"/><stop offset="50%" stop-color="#222a38"/><stop offset="100%" stop-color="#10151f"/></linearGradient>`;
+      defs.innerHTML = `
+        <linearGradient id="knobGrad-${sp.id}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#88909c"/><stop offset="28%" stop-color="#292d34"/>
+          <stop offset="52%" stop-color="#6e7682"/><stop offset="76%" stop-color="#1b1f25"/><stop offset="100%" stop-color="#5a616c"/>
+        </linearGradient>
+        <linearGradient id="knobShine-${sp.id}" x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0%" stop-color="rgba(255,255,255,0.03)"/><stop offset="50%" stop-color="rgba(255,255,255,0.22)"/><stop offset="100%" stop-color="rgba(0,0,0,0.35)"/>
+        </linearGradient>`;
       svg.appendChild(defs);
 
       const trackBg = document.createElementNS(svgNS, 'path');
       trackBg.setAttribute('d', describeArc(135, 405, 34.5));
-      trackBg.setAttribute('fill', 'none'); trackBg.setAttribute('stroke', '#1f2838');
-      trackBg.setAttribute('stroke-width', '3'); trackBg.setAttribute('stroke-linecap', 'round');
+      trackBg.setAttribute('fill', 'none'); trackBg.setAttribute('stroke', '#281d14');
+      trackBg.setAttribute('stroke-width', '3.2'); trackBg.setAttribute('stroke-linecap', 'round');
       svg.appendChild(trackBg);
 
       const activeArc = document.createElementNS(svgNS, 'path');
-      activeArc.setAttribute('fill', 'none'); activeArc.setAttribute('stroke-width', '3.4'); activeArc.setAttribute('stroke-linecap', 'round');
+      activeArc.setAttribute('fill', 'none'); activeArc.setAttribute('stroke-width', '3.5'); activeArc.setAttribute('stroke-linecap', 'round');
       svg.appendChild(activeArc);
 
       const ticksGroup = document.createElementNS(svgNS, 'g');
       const tickNodes = [];
-      for (let i = 0; i < 21; i++) {
-        const f = i / 20;
+      for (let i = 0; i < 19; i++) {
+        const f = i / 18;
         const a = (135 + f * 270) * Math.PI / 180;
-        const isMajor = i % 10 === 0;
-        const r1 = isMajor ? 28.5 : 30.2;
+        const isMajor = i % 9 === 0;
+        const r1 = 29.0, r2 = isMajor ? 32.8 : 31.6;
         const ln = document.createElementNS(svgNS, 'line');
         ln.setAttribute('x1', (40 + Math.cos(a) * r1).toFixed(1));
         ln.setAttribute('y1', (40 + Math.sin(a) * r1).toFixed(1));
-        ln.setAttribute('x2', (40 + Math.cos(a) * 33.4).toFixed(1));
-        ln.setAttribute('y2', (40 + Math.sin(a) * 33.4).toFixed(1));
-        ln.setAttribute('stroke-width', isMajor ? '2.2' : '1.3');
+        ln.setAttribute('x2', (40 + Math.cos(a) * r2).toFixed(1));
+        ln.setAttribute('y2', (40 + Math.sin(a) * r2).toFixed(1));
+        ln.setAttribute('stroke-width', isMajor ? '2.0' : '1.2');
         ln.setAttribute('stroke-linecap', 'round');
         ticksGroup.appendChild(ln);
         tickNodes.push({ ln, f });
@@ -1266,21 +1400,37 @@
       svg.appendChild(ticksGroup);
 
       const skirt = document.createElementNS(svgNS, 'circle');
-      skirt.setAttribute('cx', '40'); skirt.setAttribute('cy', '40'); skirt.setAttribute('r', '25.5');
-      skirt.setAttribute('fill', '#161c27'); skirt.setAttribute('stroke', '#445169'); skirt.setAttribute('stroke-width', '1.6');
+      skirt.setAttribute('cx', '40'); skirt.setAttribute('cy', '40'); skirt.setAttribute('r', '26.5');
+      skirt.setAttribute('fill', '#141519'); skirt.setAttribute('stroke', '#4d4136'); skirt.setAttribute('stroke-width', '1.4');
       svg.appendChild(skirt);
 
-      const cap = document.createElementNS(svgNS, 'circle');
-      cap.setAttribute('cx', '40'); cap.setAttribute('cy', '40'); cap.setAttribute('r', '21');
-      cap.setAttribute('fill', `url(#knobGrad-${sp.id})`); cap.setAttribute('stroke', 'rgba(255,255,255,0.26)'); cap.setAttribute('stroke-width', '1');
-      svg.appendChild(cap);
-
+      // Entire fluted metallic rotor rotates smoothly around (40, 40)
       const rotor = document.createElementNS(svgNS, 'g');
+      const cap = document.createElementNS(svgNS, 'circle');
+      cap.setAttribute('cx', '40'); cap.setAttribute('cy', '40'); cap.setAttribute('r', '22.5');
+      cap.setAttribute('fill', `url(#knobGrad-${sp.id})`); cap.setAttribute('stroke', 'rgba(255,255,255,0.3)'); cap.setAttribute('stroke-width', '1');
+      const capOverlay = document.createElementNS(svgNS, 'circle');
+      capOverlay.setAttribute('cx', '40'); capOverlay.setAttribute('cy', '40'); capOverlay.setAttribute('r', '22.5');
+      capOverlay.setAttribute('fill', `url(#knobShine-${sp.id})`);
+      rotor.append(cap, capOverlay);
+
+      for (let k = 0; k < 16; k++) {
+        const ka = (k / 16) * Math.PI * 2;
+        const fl = document.createElementNS(svgNS, 'line');
+        fl.setAttribute('x1', (40 + Math.cos(ka) * 19.2).toFixed(1));
+        fl.setAttribute('y1', (40 + Math.sin(ka) * 19.2).toFixed(1));
+        fl.setAttribute('x2', (40 + Math.cos(ka) * 26.0).toFixed(1));
+        fl.setAttribute('y2', (40 + Math.sin(ka) * 26.0).toFixed(1));
+        fl.setAttribute('stroke', k % 2 === 0 ? 'rgba(0,0,0,0.58)' : 'rgba(255,255,255,0.18)');
+        fl.setAttribute('stroke-width', '1.3');
+        rotor.appendChild(fl);
+      }
+
       const ptrLine = document.createElementNS(svgNS, 'line');
       ptrLine.setAttribute('x1', '40'); ptrLine.setAttribute('y1', '34'); ptrLine.setAttribute('x2', '40'); ptrLine.setAttribute('y2', '20');
       ptrLine.setAttribute('stroke-width', '2.8'); ptrLine.setAttribute('stroke-linecap', 'round');
       const ptrTip = document.createElementNS(svgNS, 'circle');
-      ptrTip.setAttribute('cx', '40'); ptrTip.setAttribute('cy', '20'); ptrTip.setAttribute('r', '2.1');
+      ptrTip.setAttribute('cx', '40'); ptrTip.setAttribute('cy', '20'); ptrTip.setAttribute('r', '2.2');
       rotor.append(ptrLine, ptrTip);
       svg.appendChild(rotor);
 
@@ -1292,23 +1442,23 @@
         const val = sp.get();
         const dialVal = (typeof displayOverride === 'number') ? displayOverride : val;
         const norm = Math.max(0, Math.min(1, (dialVal - sp.min) / (sp.max - sp.min)));
-        const col = active ? sp.accent : '#5d677a';
+        const col = active ? sp.accent : '#6b5d4f';
         cell.setAttribute('aria-valuenow', String(val));
         readout.textContent = sp.fmt(val);
-        readout.style.color = col;
+        readout.style.color = active ? (dragging ? '#ffbc58' : '#d6ae7e') : '#6b5d4f';
         const dStart = sp.bipolar ? (135 + Math.min(0.5, norm) * 270) : 135;
         const dEnd = sp.bipolar ? (135 + Math.max(0.5, norm) * 270) : (135 + norm * 270);
         activeArc.setAttribute('d', active ? describeArc(dStart, dEnd, 34.5) : '');
         activeArc.setAttribute('stroke', col);
         ptrLine.setAttribute('stroke', col);
-        ptrTip.setAttribute('fill', active ? '#ffffff' : col);
+        ptrTip.setAttribute('fill', active ? '#fff4dc' : col);
         const rotDeg = -135 + norm * 270;
         rotor.setAttribute('transform', `rotate(${rotDeg.toFixed(2)} 40 40)`);
         tickNodes.forEach(({ ln, f }) => {
           const lit = active && (sp.bipolar
             ? ((norm >= 0.5 && f >= 0.5 && f <= norm + 0.03) || (norm < 0.5 && f <= 0.5 && f >= norm - 0.03))
             : (f <= norm + 0.03));
-          ln.setAttribute('stroke', lit ? sp.accent : '#2a3447');
+          ln.setAttribute('stroke', lit ? sp.accent : '#473729');
         });
       }
 
@@ -1325,7 +1475,7 @@
           const now = Date.now();
           if (now - lastTapAt < 340) {
             sp.set(sp.def); rawVal = sp.get();
-            updateVisual(); applyDspParameters();
+            updateVisual(); applyDspParameters(); kickVuMeters();
             lastTapAt = 0;
             return;
           }
@@ -1354,18 +1504,34 @@
         if (!dragging || e.pointerId !== activePointerId) return;
         e.preventDefault();
         e.stopPropagation();
-        const dx = e.clientX - lastX;
-        const dy = -(e.clientY - lastY);
+        const rect = svg.getBoundingClientRect();
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        const prevRelX = lastX - cx, prevRelY = lastY - cy;
+        const currRelX = e.clientX - cx, currRelY = e.clientY - cy;
+        const rPrev = Math.hypot(prevRelX, prevRelY);
+        const rCurr = Math.hypot(currRelX, currRelY);
+        movedDist += Math.hypot(e.clientX - lastX, e.clientY - lastY);
         lastX = e.clientX;
         lastY = e.clientY;
-        movedDist += Math.hypot(dx, dy);
-        const delta = ((dx >= 0 && dy >= 0) || (dx <= 0 && dy <= 0))
-          ? (dy + dx * 0.72)
-          : (Math.abs(dy) >= Math.abs(dx) ? dy : dx);
-        rawVal = Math.max(sp.min, Math.min(sp.max, rawVal + (delta / 115) * (sp.max - sp.min)));
+
+        let deltaNorm = 0;
+        if (rPrev >= 9 && rCurr >= 9) {
+          let dTheta = Math.atan2(currRelY, currRelX) - Math.atan2(prevRelY, prevRelX);
+          if (dTheta > Math.PI) dTheta -= Math.PI * 2;
+          if (dTheta < -Math.PI) dTheta += Math.PI * 2;
+          deltaNorm = dTheta / (Math.PI * 1.5);
+        } else {
+          const dx = currRelX - prevRelX;
+          const dy = currRelY - prevRelY;
+          deltaNorm = (-dy + dx * 0.72) / 135;
+        }
+
+        rawVal = Math.max(sp.min, Math.min(sp.max, rawVal + deltaNorm * (sp.max - sp.min)));
         sp.set(rawVal);
         updateVisual(rawVal);
         applyDspParameters();
+        kickVuMeters();
       });
 
       cell.addEventListener('pointerup', (e) => stopDrag(e, false));
@@ -1378,7 +1544,7 @@
         if (sp.disabledByBypass && !eqEnabled) return;
         e.preventDefault();
         sp.set(sp.def); rawVal = sp.get();
-        updateVisual(); applyDspParameters();
+        updateVisual(); applyDspParameters(); kickVuMeters();
       });
 
       cell.addEventListener('wheel', (e) => {
@@ -1388,7 +1554,7 @@
         const step = (sp.max - sp.min) * (e.deltaY > 0 ? -0.04 : 0.04);
         rawVal = Math.max(sp.min, Math.min(sp.max, sp.get() + step));
         sp.set(rawVal);
-        updateVisual(); applyDspParameters();
+        updateVisual(); applyDspParameters(); kickVuMeters();
       }, { passive: false });
 
       cell.addEventListener('keydown', (e) => {
@@ -1400,7 +1566,7 @@
         else if (e.key === 'Home') next = sp.def;
         if (next === null) return;
         e.preventDefault();
-        rawVal = next; sp.set(next); updateVisual(); applyDspParameters();
+        rawVal = next; sp.set(next); updateVisual(); applyDspParameters(); kickVuMeters();
       });
 
       cell.append(lbl, svg, readout);
@@ -1432,15 +1598,8 @@
       const zeroLine = document.createElement('div'); zeroLine.className = 'mech-fader-zero';
       const slot = document.createElement('div'); slot.className = 'mech-fader-slot';
       const fill = document.createElement('div'); fill.className = 'mech-fader-fill';
-      const vu = document.createElement('div'); vu.className = 'mech-fader-vu';
-      const leds = [];
-      for (let seg = 0; seg < 9; seg++) {
-        const dot = document.createElement('i');
-        vu.appendChild(dot);
-        leds.push(dot);
-      }
       const cap = document.createElement('div'); cap.className = 'mech-fader-cap';
-      track.append(ruler, zeroLine, slot, fill, vu, cap);
+      track.append(ruler, zeroLine, slot, fill, cap);
 
       const hz = document.createElement('span'); hz.className = 'eq-hz'; hz.textContent = lbl;
       col.append(valEl, track, hz);
@@ -1449,34 +1608,24 @@
       function syncFaderVisual() {
         const g = eqGains[i];
         const norm = (Math.max(-12, Math.min(12, g)) + 12) / 24;
-        const inset = 14;
+        const inset = 13;
         const trackH = track.clientHeight || 132;
         const usable = Math.max(24, trackH - inset * 2);
         const capY = (trackH - inset) - norm * usable;
-        const zeroY = inset + usable * 0.5;
+        const botY = trackH - inset;
 
         col.classList.toggle('disabled', !eqEnabled);
         valEl.textContent = `${g >= 0 ? '+' : ''}${g.toFixed(1)}`;
-        valEl.style.color = !eqEnabled ? '#6b7487' : (Math.abs(g) >= 0.3 ? 'var(--accent)' : '#b7c3d6');
+        valEl.style.color = !eqEnabled ? '#5d5045' : (Math.abs(g) >= 0.3 ? '#ffbc58' : '#b39c84');
         track.setAttribute('aria-valuenow', String(g));
 
         cap.style.top = `${capY.toFixed(1)}px`;
-        if (eqEnabled && Math.abs(capY - zeroY) > 1.5) {
+        if (eqEnabled) {
           fill.style.display = 'block';
-          fill.style.top = `${Math.min(capY, zeroY).toFixed(1)}px`;
-          fill.style.height = `${Math.abs(capY - zeroY).toFixed(1)}px`;
+          fill.style.top = `${capY.toFixed(1)}px`;
+          fill.style.height = `${Math.max(2, botY - capY).toFixed(1)}px`;
         } else {
           fill.style.display = 'none';
-        }
-
-        const activeCount = eqEnabled ? Math.round((Math.abs(g) / 12) * 9) : 0;
-        for (let idx = 0; idx < 9; idx++) {
-          const levelIdx = 8 - idx; // top bar is highest level
-          if (levelIdx < activeCount) {
-            leds[idx].style.background = levelIdx >= 7 ? '#ff4d8d' : (levelIdx >= 4 ? 'var(--accent)' : '#34d399');
-          } else {
-            leds[idx].style.background = '#1f2633';
-          }
         }
       }
 
@@ -1484,7 +1633,7 @@
 
       function yToGain(clientY) {
         const rect = track.getBoundingClientRect();
-        const inset = 14;
+        const inset = 13;
         const usable = Math.max(24, rect.height - inset * 2);
         const norm = Math.max(0, Math.min(1, 1 - ((clientY - rect.top - inset) / usable)));
         const raw = norm * 24 - 12;
@@ -1494,11 +1643,11 @@
       function applyBandGain(g) {
         eqGains[i] = Math.max(-12, Math.min(12, g));
         syncFaderVisual();
-        drawEqCurveCanvas();
         applyDspParameters();
+        kickVuMeters();
       }
 
-      let mode = null; // null | 'pending' | 'fader' | 'scroll'
+      let mode = null;
       let activePid = null, downX = 0, downY = 0, lastScrollX = 0, lastTapAt = 0;
 
       const finish = (e) => {
@@ -1601,55 +1750,93 @@
     });
   }
 
-  function initEqStudio() {
-    renderEqFaders();
-    drawEqCurveCanvas();
-    renderMechanicalKnobs();
-
-    document.getElementById('eq-bypass-toggle').onchange = (e) => {
-      eqEnabled = e.target.checked;
-      renderEqFaders(); drawEqCurveCanvas(); renderMechanicalKnobs(); applyDspParameters();
-    };
-    document.getElementById('eq-reset-flat-btn').onclick = () => {
-      activePresetName = 'Flat'; eqGains = [...EQ_PRESETS.Flat];
-      renderEqFaders(); drawEqCurveCanvas(); renderMechanicalKnobs(); applyDspParameters();
-    };
-    document.querySelectorAll('#studio-preset-chips .filter-chip').forEach((chip) => {
-      chip.onclick = () => {
-        const name = chip.dataset.preset; if (!EQ_PRESETS[name]) return;
-        activePresetName = name; eqGains = [...EQ_PRESETS[name]];
-        renderEqFaders(); drawEqCurveCanvas(); renderMechanicalKnobs(); applyDspParameters();
-        document.querySelectorAll('#studio-preset-chips .filter-chip').forEach((c) => c.classList.toggle('active', c === chip));
+  function renderPresetMenu() {
+    const menu = document.getElementById('studio-preset-menu');
+    const lbl = document.getElementById('fx-presets-label');
+    if (lbl) lbl.textContent = activePresetName === 'Prismatic Neon' ? 'Presets' : activePresetName;
+    if (!menu) return;
+    menu.innerHTML = '';
+    Object.keys(EQ_PRESETS).forEach((name) => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'studio-preset-opt' + (activePresetName === name ? ' active' : '');
+      item.innerHTML = `<span>${name}</span><span>${activePresetName === name ? '●' : ''}</span>`;
+      item.onclick = () => {
+        activePresetName = name;
+        eqGains = [...EQ_PRESETS[name]];
+        menu.hidden = true;
+        renderEqFaders(); renderMechanicalKnobs(); renderPresetMenu(); applyDspParameters(); kickVuMeters();
         if (authToken) pushCloudSync({ settings: { dark_preset: activeThemeId, eq_preset: name } });
       };
+      menu.appendChild(item);
     });
-
-    document.getElementById('fx-slowed-btn').onclick = (e) => {
+    const slowed = document.createElement('button');
+    slowed.type = 'button';
+    slowed.className = 'studio-preset-opt' + (isSlowedReverb ? ' active' : '');
+    slowed.innerHTML = `<span>Slowed + Reverb</span><span>${isSlowedReverb ? 'ON' : ''}</span>`;
+    slowed.onclick = () => {
       isSlowedReverb = !isSlowedReverb;
-      e.currentTarget.classList.toggle('active', isSlowedReverb);
-      if (isSlowedReverb) { playbackSpeed = 0.85; isReverb = true; } else { playbackSpeed = 1.0; isReverb = false; }
-      document.getElementById('fx-reverb-btn').classList.toggle('active', isReverb);
-      renderMechanicalKnobs();
-      applyDspParameters();
+      if (isSlowedReverb) { playbackSpeed = 0.85; pitchSemitones = -2.0; isReverb = true; }
+      else { playbackSpeed = 1.0; pitchSemitones = 0.0; isReverb = false; }
+      menu.hidden = true;
+      document.getElementById('fx-reverb-btn')?.classList.toggle('active', isReverb);
+      renderMechanicalKnobs(); renderPresetMenu(); applyDspParameters(); kickVuMeters();
+    };
+    menu.appendChild(slowed);
+  }
+
+  function initEqStudio() {
+    renderEqFaders();
+    renderMechanicalKnobs();
+    renderPresetMenu();
+    kickVuMeters();
+
+    const pwrBtn = document.getElementById('eq-bypass-btn');
+    const pwrLbl = document.getElementById('eq-power-label');
+    if (pwrBtn) {
+      pwrBtn.onclick = () => {
+        eqEnabled = !eqEnabled;
+        pwrBtn.classList.toggle('active', eqEnabled);
+        pwrBtn.setAttribute('aria-pressed', String(eqEnabled));
+        if (pwrLbl) pwrLbl.textContent = eqEnabled ? 'DSP ON' : 'BYPASS';
+        renderEqFaders(); renderMechanicalKnobs(); applyDspParameters(); kickVuMeters();
+      };
+    }
+
+    const presetsBtn = document.getElementById('fx-presets-btn');
+    const presetMenu = document.getElementById('studio-preset-menu');
+    if (presetsBtn && presetMenu) {
+      presetsBtn.onclick = (e) => {
+        e.stopPropagation();
+        presetMenu.hidden = !presetMenu.hidden;
+      };
+      document.addEventListener('click', (e) => {
+        if (!presetMenu.hidden && !presetMenu.contains(e.target) && e.target !== presetsBtn) {
+          presetMenu.hidden = true;
+        }
+      });
+    }
+
+    document.getElementById('fx-reverb-btn').onclick = (e) => {
+      isReverb = !isReverb;
+      e.currentTarget.classList.toggle('active', isReverb);
+      applyDspParameters(); kickVuMeters();
     };
     document.getElementById('fx-karaoke-btn').onclick = (e) => {
       isKaraoke = !isKaraoke;
       e.currentTarget.classList.toggle('active', isKaraoke);
       renderMechanicalKnobs();
-      applyDspParameters();
-    };
-    document.getElementById('fx-reverb-btn').onclick = (e) => {
-      isReverb = !isReverb;
-      e.currentTarget.classList.toggle('active', isReverb);
-      applyDspParameters();
+      applyDspParameters(); kickVuMeters();
     };
     document.getElementById('fx-reset-all-btn').onclick = () => {
-      isSlowedReverb = false; isKaraoke = false; isReverb = false; playbackSpeed = 1.0;
-      bassBoost = 0; trebleBoost = 0; preampDb = 0;
-      ['fx-slowed-btn', 'fx-karaoke-btn', 'fx-reverb-btn'].forEach((id) => document.getElementById(id).classList.remove('active'));
-      renderMechanicalKnobs();
-      drawEqCurveCanvas();
-      applyDspParameters();
+      isSlowedReverb = false; isKaraoke = false; isReverb = false;
+      playbackSpeed = 1.0; pitchSemitones = 0.0;
+      bassBoost = 0.0; trebleBoost = 0.0; spatialBoost = 0.30; preampDb = 0.0;
+      activePresetName = 'Flat'; eqGains = [...EQ_PRESETS.Flat];
+      document.getElementById('fx-karaoke-btn')?.classList.remove('active');
+      document.getElementById('fx-reverb-btn')?.classList.remove('active');
+      if (presetMenu) presetMenu.hidden = true;
+      renderEqFaders(); renderMechanicalKnobs(); renderPresetMenu(); applyDspParameters(); kickVuMeters();
     };
   }
 

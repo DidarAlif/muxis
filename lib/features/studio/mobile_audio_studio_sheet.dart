@@ -1,17 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/theme/muxis_colors.dart';
-import '../../app/theme/muxis_gradients.dart';
 import '../../core/audio/audio_playback_service.dart';
 import '../../core/audio/dsp/equalizer_node.dart';
 import '../../core/audio/dsp/vocal_remover.dart';
-import '../../shared/widgets/muxis_button.dart';
 import 'widgets/mechanical_eq_controls.dart';
 
-/// Mobile tactile Mechanical DSP Console bottom sheet.
-/// Shares rotary pots, LED ladder channel faders, and hardware switches cleanly with desktop.
-class MobileAudioStudioSheet extends ConsumerWidget {
+/// Mobile Vintage Analog Studio Console bottom sheet matching the desktop
+/// Muxis Studio Console (3 backlit VU meters, 6 rotating metallic knobs,
+/// amber channel faders, Presets / Reverb / Vocal Cut / Reset buttons).
+class MobileAudioStudioSheet extends ConsumerStatefulWidget {
   const MobileAudioStudioSheet({super.key});
 
   static Future<void> show(BuildContext context) {
@@ -27,7 +25,31 @@ class MobileAudioStudioSheet extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MobileAudioStudioSheet> createState() =>
+      _MobileAudioStudioSheetState();
+}
+
+class _MobileAudioStudioSheetState extends ConsumerState<MobileAudioStudioSheet>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animController;
+
+  @override
+  void initState() {
+    super.initState();
+    _animController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+  }
+
+  @override
+  void dispose() {
+    _animController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final eq = ref.watch(equalizerProvider);
     final eqCtrl = ref.read(equalizerProvider.notifier);
     final studio = ref.watch(audioStudioProvider);
@@ -35,30 +57,32 @@ class MobileAudioStudioSheet extends ConsumerWidget {
     final isPlaying = ref.watch(
       playbackServiceProvider.select((s) => s.isPlaying),
     );
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = MuxisColors.accent(isDark);
-    final teal = MuxisColors.teal(isDark);
-    final violet = MuxisColors.violet(isDark);
-    final coral = MuxisColors.coral(isDark);
+
+    if (isPlaying && eq.isEnabled && !_animController.isAnimating) {
+      _animController.repeat();
+    } else if ((!isPlaying || !eq.isEnabled) && _animController.isAnimating) {
+      _animController.stop();
+    }
 
     return Container(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
+        gradient: const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: isDark
-              ? const [Color(0xFF171D28), Color(0xFF0B0F16)]
-              : const [Color(0xFFE7ECF4), Color(0xFFD3DCE8)],
+          colors: [
+            StudioConsoleColors.cabinetTop,
+            StudioConsoleColors.cabinetBottom,
+          ],
         ),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
         border: Border.all(
-          color: isDark ? const Color(0xFF303A4D) : const Color(0xFFA7B3C7),
-          width: 1.2,
+          color: StudioConsoleColors.bronzeBorder.withValues(alpha: 0.72),
+          width: 1.25,
         ),
       ),
       child: Column(
         children: [
-          // Drag handle & hardware faceplate top bar
+          // Drag handle + Console Top Bar
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
             child: Column(
@@ -67,62 +91,36 @@ class MobileAudioStudioSheet extends ConsumerWidget {
                   width: 42,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: MuxisColors.textMuted(isDark).withValues(alpha: 0.45),
+                    color: StudioConsoleColors.bronzeBorder.withValues(
+                      alpha: 0.65,
+                    ),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        gradient: MuxisGradients.auroraSpectrum,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.tune_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'AUDIO STUDIO CONSOLE',
-                            style: TextStyle(
-                              fontSize: 15,
-                              letterSpacing: 0.6,
-                              fontWeight: FontWeight.w900,
-                              color: MuxisColors.textPrimary(isDark),
-                            ),
-                          ),
-                          Text(
-                            'Mechanical Faders • Rotary Knobs • Real-Time DSP',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: MuxisColors.textSecondary(isDark),
-                            ),
-                          ),
-                        ],
+                    const StudioWaveformMark(size: 22),
+                    const SizedBox(width: 9),
+                    const Text(
+                      'Muxis',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.3,
+                        color: StudioConsoleColors.textPrimary,
                       ),
                     ),
-                    MechanicalHardwareSwitch(
-                      label: eq.isEnabled ? 'ON' : 'OFF',
-                      icon: Icons.power_settings_new_rounded,
+                    const Spacer(),
+                    StudioPowerPill(
                       isOn: eq.isEnabled,
-                      activeColor: accent,
                       onTap: eqCtrl.toggleEnabled,
                     ),
+                    const SizedBox(width: 6),
                     IconButton(
-                      icon: Icon(
+                      icon: const Icon(
                         Icons.close_rounded,
-                        color: MuxisColors.textMuted(isDark),
+                        color: StudioConsoleColors.textMuted,
                       ),
                       onPressed: () => Navigator.of(context).pop(),
                     ),
@@ -131,9 +129,11 @@ class MobileAudioStudioSheet extends ConsumerWidget {
               ],
             ),
           ),
-          Divider(height: 1, color: MuxisColors.border(isDark)),
+          Divider(
+            height: 1,
+            color: StudioConsoleColors.bronzeBorder.withValues(alpha: 0.35),
+          ),
 
-          // Scrollable Console Body
           Expanded(
             child: ListView(
               physics: const BouncingScrollPhysics(),
@@ -141,310 +141,218 @@ class MobileAudioStudioSheet extends ConsumerWidget {
                 14,
                 14,
                 14,
-                28 + MediaQuery.paddingOf(context).bottom,
+                26 + MediaQuery.paddingOf(context).bottom,
               ),
               children: [
-                // 1. Hardware OLED Analyzer Visor
-                HardwareAnalyzerDisplay(
-                  bands: eq.bands,
-                  isEnabled: eq.isEnabled,
-                  isPlaying: isPlaying,
-                  animPhase: 0.25,
-                  activeColor: accent,
-                  height: 88,
+                // 1. 3 Vintage Backlit Analog VU Meters
+                AnimatedBuilder(
+                  animation: _animController,
+                  builder: (context, _) => AnalogVuMeterBridge(
+                    bands: eq.bands,
+                    isEnabled: eq.isEnabled,
+                    isPlaying: isPlaying,
+                    animPhase: _animController.value,
+                    bassBoost: eq.bassBoost,
+                    trebleBoost: eq.trebleBoost,
+                    preampGainDb: eq.preampGainDb,
+                    height: 82,
+                    compact: true,
+                  ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
 
-                // 2. Hardware Preset Strip
+                // 2. Recessed 6-Knob Polar Control Deck
+                MechanicalChassisCard(
+                  recessed: true,
+                  borderRadius: 15,
+                  padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
+                  child: Column(
+                    children: [
+                      Wrap(
+                        alignment: WrapAlignment.spaceEvenly,
+                        spacing: 16,
+                        runSpacing: 12,
+                        children: [
+                          MechanicalRotaryKnob(
+                            label: 'Sub-Bass',
+                            valueText: '${(eq.bassBoost * 100).round()}%',
+                            value: eq.bassBoost,
+                            min: 0.0,
+                            max: 1.0,
+                            defaultValue: 0.35,
+                            enabled: eq.isEnabled,
+                            size: 62,
+                            onChanged: eqCtrl.setBassBoost,
+                          ),
+                          MechanicalRotaryKnob(
+                            label: 'Treble Air',
+                            valueText: '${(eq.trebleBoost * 100).round()}%',
+                            value: eq.trebleBoost,
+                            min: 0.0,
+                            max: 1.0,
+                            defaultValue: 0.25,
+                            enabled: eq.isEnabled,
+                            size: 62,
+                            onChanged: eqCtrl.setTrebleBoost,
+                          ),
+                          MechanicalRotaryKnob(
+                            label: 'Spatial',
+                            valueText: '${(eq.virtualizer * 100).round()}%',
+                            value: eq.virtualizer,
+                            min: 0.0,
+                            max: 1.0,
+                            defaultValue: 0.30,
+                            enabled: eq.isEnabled,
+                            size: 62,
+                            onChanged: eqCtrl.setVirtualizer,
+                          ),
+                          MechanicalRotaryKnob(
+                            label: 'Pre-Amp',
+                            valueText:
+                                '${eq.preampGainDb >= 0 ? '+' : ''}${eq.preampGainDb.toStringAsFixed(1)} dB',
+                            value: eq.preampGainDb,
+                            min: -6.0,
+                            max: 6.0,
+                            defaultValue: 0.0,
+                            bipolar: true,
+                            enabled: eq.isEnabled,
+                            size: 62,
+                            onChanged: eqCtrl.setPreampGain,
+                          ),
+                          MechanicalRotaryKnob(
+                            label: 'Speed',
+                            valueText: '${studio.playbackSpeed.toStringAsFixed(2)}x',
+                            value: studio.playbackSpeed,
+                            min: 0.5,
+                            max: 2.0,
+                            defaultValue: 1.0,
+                            size: 62,
+                            onChanged: studioCtrl.setPlaybackSpeed,
+                          ),
+                          MechanicalRotaryKnob(
+                            label: 'Pitch',
+                            valueText:
+                                '${studio.pitchShiftSemitones >= 0 ? '+' : ''}${studio.pitchShiftSemitones.toStringAsFixed(1)} st',
+                            value: studio.pitchShiftSemitones,
+                            min: -12.0,
+                            max: 12.0,
+                            defaultValue: 0.0,
+                            bipolar: true,
+                            size: 62,
+                            onChanged: studioCtrl.setPitchShift,
+                          ),
+                          if (studio.isKaraokeEnabled)
+                            MechanicalRotaryKnob(
+                              label: 'Vocal Cut',
+                              valueText:
+                                  '${(studio.vocalAttenuation * 100).round()}%',
+                              value: studio.vocalAttenuation,
+                              min: 0.0,
+                              max: 1.0,
+                              defaultValue: 0.85,
+                              size: 62,
+                              onChanged: studioCtrl.setVocalAttenuation,
+                            ),
+                          if (studio.isReverbEnabled)
+                            MechanicalRotaryKnob(
+                              label: 'Reverb Mix',
+                              valueText:
+                                  '${(studio.reverbWetDryMix * 100).round()}%',
+                              value: studio.reverbWetDryMix,
+                              min: 0.0,
+                              max: 1.0,
+                              defaultValue: 0.35,
+                              size: 62,
+                              onChanged: studioCtrl.setReverbMix,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 3. 10-Channel Vertical Amber Mixer Rack
+                MechanicalChassisCard(
+                  recessed: true,
+                  borderRadius: 15,
+                  padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+                  child: SizedBox(
+                    height: 184,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: eq.bands.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 4),
+                      itemBuilder: (_, idx) {
+                        final band = eq.bands[idx];
+                        return SizedBox(
+                          width: 44,
+                          child: MechanicalChannelFader(
+                            freqLabel: formatEqFreqLabel(band.frequencyHz),
+                            gainDb: band.gainDb,
+                            enabled: eq.isEnabled,
+                            faderHeight: 136,
+                            onChanged: (v) => eqCtrl.setBandGain(idx, v),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 4. Tactile 4-Button Console Switch Deck (Presets, Reverb, Vocal Cut, Reset)
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'SOUND BANK PRESETS',
-                      style: TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.1,
-                        color: accent,
+                    Expanded(
+                      child: MechanicalHardwareSwitch(
+                        label: 'Presets',
+                        trailingIcon: Icons.keyboard_arrow_down_rounded,
+                        isOn: eq.activePreset != 'Flat',
+                        onTap: () => showStudioPresetPicker(
+                          context: context,
+                          activePreset: eq.activePreset,
+                          isSlowedAndReverb: studio.isSlowedAndReverb,
+                          onSelectPreset: eqCtrl.applyPreset,
+                          onToggleSlowedAndReverb:
+                              studioCtrl.toggleSlowedAndReverb,
+                        ),
                       ),
                     ),
-                    TextButton(
-                      onPressed: eqCtrl.resetToFlat,
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                      child: Text(
-                        'Zero Flat',
-                        style: TextStyle(fontSize: 11, color: accent),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: MechanicalHardwareSwitch(
+                        label: 'Reverb',
+                        isOn: studio.isReverbEnabled,
+                        onTap: studioCtrl.toggleReverb,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                MechanicalPresetStrip(
-                  activePreset: eq.activePreset,
-                  activeColor: accent,
-                  scrollable: true,
-                  onSelect: eqCtrl.applyPreset,
-                ),
-                const SizedBox(height: 14),
-
-                // 3. Scrollable 10-Band Vertical Hardware Mixer Rack
-                MechanicalChassisCard(
-                  accentColor: accent,
-                  borderRadius: 16,
-                  padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              '10-CHANNEL HARDWARE MIXER',
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 1.0,
-                                color: MuxisColors.textMuted(isDark),
-                              ),
-                            ),
-                            Text(
-                              'Double-tap = 0 dB',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: MuxisColors.textMuted(isDark),
-                              ),
-                            ),
-                          ],
-                        ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: MechanicalHardwareSwitch(
+                        label: 'Vocal Cut',
+                        isOn: studio.isKaraokeEnabled,
+                        onTap: studioCtrl.toggleKaraoke,
                       ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        height: 208,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          physics: const BouncingScrollPhysics(),
-                          itemCount: eq.bands.length,
-                          separatorBuilder: (_, __) => const SizedBox(width: 7),
-                          itemBuilder: (_, idx) {
-                            final band = eq.bands[idx];
-                            return SizedBox(
-                              width: 54,
-                              child: MechanicalChannelFader(
-                                freqLabel: formatEqFreqLabel(band.frequencyHz),
-                                gainDb: band.gainDb,
-                                enabled: eq.isEnabled,
-                                activeColor: accent,
-                                faderHeight: 140,
-                                onChanged: (v) => eqCtrl.setBandGain(idx, v),
-                              ),
-                            );
-                          },
-                        ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: MechanicalHardwareSwitch(
+                        label: 'Reset',
+                        icon: Icons.refresh_rounded,
+                        isOn: false,
+                        onTap: () {
+                          eqCtrl.resetToFlat();
+                          studioCtrl.resetAll();
+                        },
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // 4. Rotary Potentiometer Bank
-                MechanicalChassisCard(
-                  accentColor: accent,
-                  borderRadius: 16,
-                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'ANALOG DRIVE & TIME ROTARY POTS',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.0,
-                          color: accent,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Center(
-                        child: Wrap(
-                          alignment: WrapAlignment.spaceEvenly,
-                          spacing: 18,
-                          runSpacing: 16,
-                          children: [
-                            MechanicalRotaryKnob(
-                              label: 'Sub-Bass',
-                              valueText: '${(eq.bassBoost * 100).round()}%',
-                              value: eq.bassBoost,
-                              min: 0.0,
-                              max: 1.0,
-                              defaultValue: 0.35,
-                              activeColor: accent,
-                              enabled: eq.isEnabled,
-                              size: 64,
-                              onChanged: eqCtrl.setBassBoost,
-                            ),
-                            MechanicalRotaryKnob(
-                              label: 'Treble Air',
-                              valueText: '${(eq.trebleBoost * 100).round()}%',
-                              value: eq.trebleBoost,
-                              min: 0.0,
-                              max: 1.0,
-                              defaultValue: 0.25,
-                              activeColor: teal,
-                              enabled: eq.isEnabled,
-                              size: 64,
-                              onChanged: eqCtrl.setTrebleBoost,
-                            ),
-                            MechanicalRotaryKnob(
-                              label: 'Spatial',
-                              valueText: '${(eq.virtualizer * 100).round()}%',
-                              value: eq.virtualizer,
-                              min: 0.0,
-                              max: 1.0,
-                              defaultValue: 0.30,
-                              activeColor: violet,
-                              enabled: eq.isEnabled,
-                              size: 64,
-                              onChanged: eqCtrl.setVirtualizer,
-                            ),
-                            MechanicalRotaryKnob(
-                              label: 'Pre-Amp',
-                              valueText:
-                                  '${eq.preampGainDb >= 0 ? '+' : ''}${eq.preampGainDb.toStringAsFixed(1)} dB',
-                              value: eq.preampGainDb,
-                              min: -6.0,
-                              max: 6.0,
-                              defaultValue: 0.0,
-                              bipolar: true,
-                              activeColor: coral,
-                              enabled: eq.isEnabled,
-                              size: 64,
-                              onChanged: eqCtrl.setPreampGain,
-                            ),
-                            MechanicalRotaryKnob(
-                              label: 'Speed',
-                              valueText: '${studio.playbackSpeed.toStringAsFixed(2)}x',
-                              value: studio.playbackSpeed,
-                              min: 0.5,
-                              max: 2.0,
-                              defaultValue: 1.0,
-                              activeColor: accent,
-                              size: 64,
-                              onChanged: studioCtrl.setPlaybackSpeed,
-                            ),
-                            MechanicalRotaryKnob(
-                              label: 'Pitch',
-                              valueText:
-                                  '${studio.pitchShiftSemitones >= 0 ? '+' : ''}${studio.pitchShiftSemitones.toStringAsFixed(1)} st',
-                              value: studio.pitchShiftSemitones,
-                              min: -12.0,
-                              max: 12.0,
-                              defaultValue: 0.0,
-                              bipolar: true,
-                              activeColor: coral,
-                              size: 64,
-                              onChanged: studioCtrl.setPitchShift,
-                            ),
-                            if (studio.isKaraokeEnabled)
-                              MechanicalRotaryKnob(
-                                label: 'Vocal Cut',
-                                valueText: '${(studio.vocalAttenuation * 100).round()}%',
-                                value: studio.vocalAttenuation,
-                                min: 0.0,
-                                max: 1.0,
-                                defaultValue: 0.85,
-                                activeColor: coral,
-                                size: 64,
-                                onChanged: studioCtrl.setVocalAttenuation,
-                              ),
-                            if (studio.isReverbEnabled)
-                              MechanicalRotaryKnob(
-                                label: 'Reverb Mix',
-                                valueText: '${(studio.reverbWetDryMix * 100).round()}%',
-                                value: studio.reverbWetDryMix,
-                                min: 0.0,
-                                max: 1.0,
-                                defaultValue: 0.35,
-                                activeColor: teal,
-                                size: 64,
-                                onChanged: studioCtrl.setReverbMix,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // 5. Creative DSP Switchboard
-                MechanicalChassisCard(
-                  accentColor: accent,
-                  borderRadius: 16,
-                  padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'HARDWARE DSP SWITCHBOARD',
-                        style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.0,
-                          color: MuxisColors.textMuted(isDark),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          MechanicalHardwareSwitch(
-                            label: 'Slowed + Reverb',
-                            icon: Icons.waves_rounded,
-                            isOn: studio.isSlowedAndReverb,
-                            activeColor: violet,
-                            onTap: studioCtrl.toggleSlowedAndReverb,
-                          ),
-                          MechanicalHardwareSwitch(
-                            label: 'Karaoke Cut',
-                            icon: Icons.mic_off_rounded,
-                            isOn: studio.isKaraokeEnabled,
-                            activeColor: coral,
-                            onTap: studioCtrl.toggleKaraoke,
-                          ),
-                          MechanicalHardwareSwitch(
-                            label: 'Spatial Reverb',
-                            icon: Icons.surround_sound_rounded,
-                            isOn: studio.isReverbEnabled,
-                            activeColor: teal,
-                            onTap: studioCtrl.toggleReverb,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: MuxisButton(
-                          label: 'Reset All DSP',
-                          variant: MuxisButtonVariant.secondary,
-                          height: 34,
-                          onPressed: () {
-                            eqCtrl.resetToFlat();
-                            studioCtrl.resetAll();
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ],
             ),

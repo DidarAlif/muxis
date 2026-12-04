@@ -115,7 +115,7 @@ final appUpdateProvider =
 class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
   static const String githubOwner = 'DidarAlif';
   static const String githubRepo = 'muxis';
-  static const String fallbackAppVersion = '1.2.26';
+  static const String fallbackAppVersion = '1.2.27';
 
   final PreferencesService _prefs;
   final Dio _dio = Dio(
@@ -124,7 +124,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
       receiveTimeout: const Duration(minutes: 10),
       headers: const {
         'Accept': 'application/vnd.github+json',
-        'User-Agent': 'MUXIS-App-Updater/1.2.26',
+        'User-Agent': 'MUXIS-App-Updater/1.2.27',
       },
     ),
   );
@@ -696,7 +696,7 @@ class AppUpdateNotifier extends StateNotifier<AppUpdateState> {
         options: Options(
           headers: const {
             'Accept': 'text/html',
-            'User-Agent': 'MUXIS-App-Updater/1.2.26',
+            'User-Agent': 'MUXIS-App-Updater/1.2.27',
           },
           responseType: ResponseType.plain,
         ),
