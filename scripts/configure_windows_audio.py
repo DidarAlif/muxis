@@ -1114,7 +1114,7 @@ class WindowsAudioDspEngine {
       bool playing_now = false;
       bool finished_now = false;
       size_t pulled = 0;
-      const size_t wanted = (std::min)<size_t>(avail, 1024U);
+      const size_t wanted = avail < 1024U ? static_cast<size_t>(avail) : size_t{1024};
       const double eff_slow_factor =
           cfg.is_slowed_reverb ? (1.0 - cfg.slowed_intensity * 0.22) : 1.0;
       const double eff_speed =
