@@ -49,6 +49,9 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   static const MethodChannel _androidDspChannel = MethodChannel(
     'app.muxis/android_dsp',
   );
+  static const MethodChannel _winDspChannel = MethodChannel(
+    'app.muxis/windows_dsp',
+  );
 
   final AudioPlayer _player;
   final AndroidEqualizer? _androidEqualizer;
@@ -86,6 +89,15 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   bool _androidVisualizerActive = false;
   bool _androidVisualizerOptIn = false;
   Timer? _telemetryTimer;
+
+  // Native Windows WASAPI + MediaFoundation PCM DSP state
+  bool _windowsDspMode = false;
+  bool _windowsCompletedHandled = false;
+  bool _windowsDspWriteInFlight = false;
+  bool _windowsDspPendingSync = false;
+  bool _windowsPollInFlight = false;
+  bool _windowsLastFastPoll = false;
+  Timer? _windowsPollTimer;
 
   static AudioPlayer _buildDefaultPlayer(
     AndroidEqualizer? eq,
@@ -177,9 +189,14 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   void _syncHandlerState({bool forceActive = false}) {
     final handler = _audioHandler;
     if (handler == null) return;
+    final procState = _windowsDspMode
+        ? (state.status == PlaybackStatus.loading
+              ? ProcessingState.loading
+              : (_hasLoadedSource ? ProcessingState.ready : ProcessingState.idle))
+        : _player.processingState;
     handler.syncPlaybackState(
-      playing: _player.playing,
-      processingState: _player.processingState,
+      playing: _windowsDspMode ? state.isPlaying : _player.playing,
+      processingState: procState,
       position: state.position,
       bufferedPosition: state.bufferedPosition,
       speed: _currentStudio.playbackSpeed,
@@ -191,19 +208,23 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     _currentEq = eq;
     _applyAcousticVolumeAndDsp();
     unawaited(_syncAndroidHardwareDsp());
+    unawaited(_syncWindowsHardwareDsp());
   }
 
   void updateAudioStudio(AudioStudioState studio) {
     _currentStudio = studio;
-    try {
-      _player.setSpeed(studio.playbackSpeed);
-      final pitchFactor = pow(
-        2.0,
-        studio.pitchShiftSemitones / 12.0,
-      ).toDouble();
-      _player.setPitch(pitchFactor);
-    } catch (_) {}
+    if (!_windowsDspMode) {
+      try {
+        _player.setSpeed(studio.playbackSpeed);
+        final pitchFactor = pow(
+          2.0,
+          studio.pitchShiftSemitones / 12.0,
+        ).toDouble();
+        _player.setPitch(pitchFactor);
+      } catch (_) {}
+    }
     unawaited(_syncAndroidHardwareDsp());
+    unawaited(_syncWindowsHardwareDsp());
   }
 
   void _initAndroidDspSession() {
@@ -272,6 +293,36 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   void _refreshTelemetryPolling() {
     _telemetryTimer?.cancel();
     _telemetryTimer = null;
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      _reconfigureWindowsPolling();
+      if (!_studioMonitoringActive) {
+        _telemetry?.setInactiveTelemetry(
+          statusLabel: 'STANDBY',
+          windowsPcmActive: _windowsDspMode || !state.isPlaying,
+        );
+        return;
+      }
+      if (_windowsDspMode && state.isPlaying) {
+        unawaited(_pollWindowsState());
+        return;
+      }
+      if (!state.isPlaying) {
+        _telemetry?.setInactiveTelemetry(
+          statusLabel: _windowsDspMode
+              ? 'PAUSED · WASAPI PCM METER READY'
+              : 'READY · WASAPI PCM METER ARMED',
+          visualizerEnabled: true,
+          windowsPcmActive: true,
+        );
+        return;
+      }
+      _telemetry?.setInactiveTelemetry(
+        statusLabel: 'MEDIAENGINE FALLBACK · TELEMETRY IDLE',
+        windowsPcmActive: false,
+      );
+      return;
+    }
 
     if (!_studioMonitoringActive) {
       _telemetry?.setInactiveTelemetry(
@@ -441,6 +492,12 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
           !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android &&
           _androidEqualizer != null;
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.windows &&
+          _windowsDspMode) {
+        unawaited(_syncWindowsHardwareDsp());
+        return;
+      }
       final acousticMultiplier = useHardwareAndroid
           ? pow(10.0, _currentEq.masterGainDb.clamp(-12.0, 0.0) / 20.0).toDouble()
           : _currentEq.computeAcousticGainMultiplier();
@@ -451,10 +508,166 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     } catch (_) {}
   }
 
+  Future<void> _syncWindowsHardwareDsp() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
+    if (_windowsDspWriteInFlight) {
+      _windowsDspPendingSync = true;
+      return;
+    }
+    _windowsDspWriteInFlight = true;
+    try {
+      do {
+        _windowsDspPendingSync = false;
+        final eq = _currentEq;
+        final studio = _currentStudio;
+        final baseVolume = state.isMuted ? 0.0 : state.volume;
+        final losslessBoost = _isBoostedLossless ? 1.12 : 1.0;
+        final outputVol = (baseVolume * losslessBoost).clamp(0.0, 1.0);
+        await _winDspChannel.invokeMethod('updateDsp', {
+          'enabled': eq.isEnabled,
+          'bands': eq.bands.map((b) => b.gainDb).toList(growable: false),
+          'preampDb': eq.preampGainDb,
+          'masterGainDb': eq.masterGainDb,
+          'bassBoost': eq.bassBoost,
+          'trebleBoost': eq.trebleBoost,
+          'virtualizer': eq.virtualizer,
+          'speed': studio.playbackSpeed,
+          'pitchSemitones': studio.pitchShiftSemitones,
+          'isSlowedAndReverb': studio.isSlowedAndReverb,
+          'slowedIntensity': studio.slowedIntensity,
+          'isReverbEnabled': studio.isReverbEnabled,
+          'reverbDecay': studio.reverbDecay,
+          'reverbMix': studio.reverbWetDryMix,
+          'reverbRoomSize': studio.reverbRoomSize,
+          'isKaraokeEnabled': studio.isKaraokeEnabled,
+          'vocalAttenuation': studio.vocalAttenuation,
+          'volume': outputVol,
+        });
+      } while (_windowsDspPendingSync && !_isDisposed);
+    } catch (_) {
+    } finally {
+      _windowsDspWriteInFlight = false;
+    }
+  }
+
+  void _reconfigureWindowsPolling() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
+    if (!_windowsDspMode) {
+      _windowsPollTimer?.cancel();
+      _windowsPollTimer = null;
+      return;
+    }
+    final wantFast = _studioMonitoringActive && state.isPlaying;
+    if (_windowsPollTimer != null && wantFast == _windowsLastFastPoll) {
+      return;
+    }
+    _windowsPollTimer?.cancel();
+    _windowsLastFastPoll = wantFast;
+    _windowsPollTimer = Timer.periodic(
+      Duration(milliseconds: wantFast ? 48 : 180),
+      (_) => unawaited(_pollWindowsState()),
+    );
+  }
+
+  Future<void> _stopWindowsDsp() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) return;
+    _windowsDspMode = false;
+    _windowsPollTimer?.cancel();
+    _windowsPollTimer = null;
+    try {
+      await _winDspChannel.invokeMethod('stop');
+    } catch (_) {}
+  }
+
+  Future<void> _pollWindowsState() async {
+    if (_isDisposed || !_windowsDspMode || _windowsPollInFlight) return;
+    _windowsPollInFlight = true;
+    try {
+      final raw = await _winDspChannel.invokeMapMethod<String, dynamic>(
+        'pollState',
+      );
+      if (raw == null || _isDisposed || !_windowsDspMode) return;
+
+      final openState = raw['openState']?.toString() ?? 'idle';
+      final playing = (raw['playing'] as bool?) ?? false;
+      final completed = (raw['completed'] as bool?) ?? false;
+      final posMs = (raw['positionMs'] as num?)?.toInt() ?? 0;
+      final durMs = (raw['durationMs'] as num?)?.toInt() ?? 0;
+      final bufMs = (raw['bufferedMs'] as num?)?.toInt() ?? posMs;
+
+      if (completed) {
+        if (!_windowsCompletedHandled) {
+          _windowsCompletedHandled = true;
+          _handleTrackCompleted();
+        }
+        return;
+      }
+
+      if (openState == 'ready') {
+        final nextDur = durMs > 0 ? Duration(milliseconds: durMs) : state.duration;
+        final nextPos = Duration(milliseconds: max(0, posMs));
+        final nextBuf = Duration(milliseconds: max(0, bufMs));
+        final nextStatus = playing
+            ? PlaybackStatus.playing
+            : (state.status == PlaybackStatus.loading
+                  ? PlaybackStatus.loading
+                  : PlaybackStatus.paused);
+        state = state.copyWith(
+          status: nextStatus,
+          position: nextPos,
+          duration: nextDur,
+          bufferedPosition: nextBuf,
+        );
+        if (durMs > 0) {
+          _audioHandler?.updateDuration(nextDur);
+        }
+        final now = DateTime.now();
+        if (now.difference(_lastHandlerPositionSync).inMilliseconds >= 1500) {
+          _lastHandlerPositionSync = now;
+          _syncHandlerState();
+        }
+      }
+
+      if (_studioMonitoringActive) {
+        if (playing && openState == 'ready') {
+          final inDb = (raw['inputDb'] as num?)?.toDouble() ?? -60.0;
+          final lDb = (raw['leftDb'] as num?)?.toDouble() ?? -60.0;
+          final rDb = (raw['rightDb'] as num?)?.toDouble() ?? -60.0;
+          final lPk = (raw['leftPeakDb'] as num?)?.toDouble() ?? -60.0;
+          final rPk = (raw['rightPeakDb'] as num?)?.toDouble() ?? -60.0;
+          final rawBins = (raw['bins'] as List?) ?? const [];
+          final bins = rawBins
+              .map((e) => ((e as num?)?.toDouble() ?? 0.0).clamp(0.0, 1.0))
+              .toList(growable: false);
+          _telemetry?.updateLiveTelemetry(
+            inputDb: inDb,
+            leftDb: lDb,
+            rightDb: rDb,
+            leftPeakDb: lPk,
+            rightPeakDb: rPk,
+            spectrumBins: bins,
+            statusLabel: 'LIVE WINDOWS WASAPI PCM + FFT',
+            visualizerEnabled: true,
+            windowsPcmActive: true,
+          );
+        } else {
+          _telemetry?.setInactiveTelemetry(
+            statusLabel: 'PAUSED · WASAPI PCM METER READY',
+            visualizerEnabled: true,
+            windowsPcmActive: true,
+          );
+        }
+      }
+    } catch (_) {
+    } finally {
+      _windowsPollInFlight = false;
+    }
+  }
+
   void _initAudioListeners() {
     _playerStateSub = _player.playerStateStream.listen(
       (playerState) {
-        if (_isDisposed) return;
+        if (_isDisposed || _windowsDspMode) return;
 
         final isPlaying = playerState.playing;
         final procState = playerState.processingState;
@@ -513,7 +726,7 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     );
 
     _positionSub = _player.positionStream.listen((pos) {
-      if (_isDisposed) return;
+      if (_isDisposed || _windowsDspMode) return;
       final now = DateTime.now();
       final jumped = (pos - state.position).abs() > const Duration(seconds: 2);
       if (jumped ||
@@ -531,14 +744,14 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     });
 
     _durationSub = _player.durationStream.listen((dur) {
-      if (!_isDisposed && dur != null) {
+      if (!_isDisposed && !_windowsDspMode && dur != null) {
         state = state.copyWith(duration: dur);
         _audioHandler?.updateDuration(dur);
       }
     });
 
     _bufferedPositionSub = _player.bufferedPositionStream.listen((buf) {
-      if (_isDisposed) return;
+      if (_isDisposed || _windowsDspMode) return;
       final now = DateTime.now();
       if (now.difference(_lastBufferEmit).inMilliseconds >= 350) {
         _lastBufferEmit = now;
@@ -645,6 +858,18 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
           } catch (_) {}
         }
         if (await localFile.exists()) {
+          if (!kIsWeb && Platform.isWindows) {
+            final openedWin = await _tryOpenAndPlayWindowsDsp(
+              resolvedPath,
+              requestId,
+              isLiveRadio: false,
+            );
+            if (_isDisposed || requestId != _playRequestId) return;
+            if (openedWin) {
+              _databaseService?.recordPlayedTrack(track);
+              return;
+            }
+          }
           if (!kIsWeb && Platform.isWindows && resolvedPath.contains('+')) {
             final safeUri = Uri.file(
               resolvedPath,
@@ -828,11 +1053,94 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     }
   }
 
+  Future<bool> _tryOpenAndPlayWindowsDsp(
+    String source,
+    int requestId, {
+    required bool isLiveRadio,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.windows) {
+      return false;
+    }
+    if (source.toLowerCase().contains('.m3u8')) {
+      return false;
+    }
+    try {
+      await _player.stop();
+    } catch (_) {}
+    await _stopWindowsDsp();
+    if (_isDisposed || requestId != _playRequestId) return false;
+
+    try {
+      _windowsCompletedHandled = false;
+      await _syncWindowsHardwareDsp();
+      await _winDspChannel.invokeMethod('openAndPlay', {'uri': source});
+
+      final deadline = DateTime.now().add(
+        Duration(seconds: isLiveRadio ? 8 : 6),
+      );
+      while (!_isDisposed &&
+          requestId == _playRequestId &&
+          DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 45));
+        if (_isDisposed || requestId != _playRequestId) {
+          await _stopWindowsDsp();
+          return false;
+        }
+        final raw = await _winDspChannel.invokeMapMethod<String, dynamic>(
+          'pollState',
+        );
+        final openState = raw?['openState']?.toString() ?? 'idle';
+        if (openState == 'ready') {
+          _windowsDspMode = true;
+          _hasLoadedSource = true;
+          final durMs = (raw?['durationMs'] as num?)?.toInt() ?? 0;
+          final nextDur = durMs > 0
+              ? Duration(milliseconds: durMs)
+              : state.duration;
+          if (_pausedDuringLoad) {
+            await _winDspChannel.invokeMethod('pause');
+            state = state.copyWith(
+              status: PlaybackStatus.paused,
+              duration: nextDur,
+            );
+          } else {
+            state = state.copyWith(
+              status: PlaybackStatus.playing,
+              duration: nextDur,
+            );
+          }
+          if (durMs > 0) _audioHandler?.updateDuration(nextDur);
+          _syncHandlerState(forceActive: !_pausedDuringLoad);
+          _refreshTelemetryPolling();
+          return true;
+        }
+        if (openState == 'error') {
+          await _stopWindowsDsp();
+          return false;
+        }
+      }
+      await _stopWindowsDsp();
+    } catch (_) {
+      await _stopWindowsDsp();
+    }
+    return false;
+  }
+
   Future<void> _openAndPlayUri(
     String uri,
     int requestId, {
     bool isLiveRadio = false,
   }) async {
+    if (!kIsWeb && Platform.isWindows) {
+      final openedWin = await _tryOpenAndPlayWindowsDsp(
+        uri,
+        requestId,
+        isLiveRadio: isLiveRadio,
+      );
+      if (_isDisposed || requestId != _playRequestId) return;
+      if (openedWin) return;
+      _refreshTelemetryPolling();
+    }
     try {
       await _player.stop();
     } catch (_) {}
@@ -979,6 +1287,14 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
       return;
     }
     _audioHandler?.activateAudioFocus();
+    if (_windowsDspMode) {
+      _windowsCompletedHandled = false;
+      unawaited(_winDspChannel.invokeMethod('play').catchError((_) {}));
+      state = state.copyWith(status: PlaybackStatus.playing);
+      _refreshTelemetryPolling();
+      _syncHandlerState(forceActive: true);
+      return;
+    }
     _player.play();
     _audioHandler?.syncPlaybackState(
       playing: true,
@@ -1020,6 +1336,13 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
 
   void pause() {
     _pausedDuringLoad = true;
+    if (_windowsDspMode) {
+      unawaited(_winDspChannel.invokeMethod('pause').catchError((_) {}));
+      state = state.copyWith(status: PlaybackStatus.paused);
+      _refreshTelemetryPolling();
+      _syncHandlerState();
+      return;
+    }
     _player.pause();
     _audioHandler?.syncPlaybackState(
       playing: false,
@@ -1033,11 +1356,13 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   void stop() {
     _playRequestId++;
     _hasLoadedSource = false;
+    unawaited(_stopWindowsDsp());
     _player.stop();
     state = state.copyWith(
       status: PlaybackStatus.idle,
       position: Duration.zero,
     );
+    _refreshTelemetryPolling();
     _audioHandler?.syncPlaybackState(
       playing: false,
       processingState: ProcessingState.idle,
@@ -1050,6 +1375,17 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
     final clamped = position < Duration.zero
         ? Duration.zero
         : (position > state.duration ? state.duration : position);
+    if (_windowsDspMode) {
+      _windowsCompletedHandled = false;
+      unawaited(
+        _winDspChannel
+            .invokeMethod('seek', {'positionMs': clamped.inMilliseconds})
+            .catchError((_) {}),
+      );
+      state = state.copyWith(position: clamped);
+      _syncHandlerState();
+      return;
+    }
     _player.seek(clamped);
     state = state.copyWith(position: clamped);
     _syncHandlerState();
@@ -1289,6 +1625,8 @@ class AudioPlaybackService extends StateNotifier<PlaybackState> {
   void dispose() {
     _isDisposed = true;
     _telemetryTimer?.cancel();
+    _windowsPollTimer?.cancel();
+    unawaited(_stopWindowsDsp());
     _audioHandler?.clearCallbacks();
     _playerStateSub?.cancel();
     _positionSub?.cancel();

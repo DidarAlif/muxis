@@ -28,6 +28,7 @@ class StudioEngineCapabilities {
 
   factory StudioEngineCapabilities.detectCurrent({
     required bool androidVisualizerActive,
+    bool windowsPcmActive = true,
   }) {
     if (kIsWeb) {
       return const StudioEngineCapabilities(
@@ -58,6 +59,31 @@ class StudioEngineCapabilities {
               ? StudioSupportLevel.nativeHardware
               : StudioSupportLevel.unsupported,
         );
+      case TargetPlatform.windows:
+        if (windowsPcmActive) {
+          return const StudioEngineCapabilities(
+            engineLabel: 'Windows WASAPI + MediaFoundation PCM DSP',
+            eqBandsSupport: StudioSupportLevel.nativeHardware,
+            preampAndMasterSupport: StudioSupportLevel.nativeHardware,
+            spatialSupport: StudioSupportLevel.nativeHardware,
+            reverbSupport: StudioSupportLevel.nativeHardware,
+            vocalCutSupport: StudioSupportLevel.nativeHardware,
+            independentPitchSupport: StudioSupportLevel.nativeHardware,
+            speedSupport: StudioSupportLevel.nativeHardware,
+            liveMeteringSupport: StudioSupportLevel.nativeHardware,
+          );
+        }
+        return const StudioEngineCapabilities(
+          engineLabel: 'Windows MediaEngine (HLS / Codec Fallback)',
+          eqBandsSupport: StudioSupportLevel.scalarTrim,
+          preampAndMasterSupport: StudioSupportLevel.scalarTrim,
+          spatialSupport: StudioSupportLevel.unsupported,
+          reverbSupport: StudioSupportLevel.unsupported,
+          vocalCutSupport: StudioSupportLevel.unsupported,
+          independentPitchSupport: StudioSupportLevel.unsupported,
+          speedSupport: StudioSupportLevel.nativeHardware,
+          liveMeteringSupport: StudioSupportLevel.unsupported,
+        );
       case TargetPlatform.macOS:
       case TargetPlatform.iOS:
         return const StudioEngineCapabilities(
@@ -71,7 +97,6 @@ class StudioEngineCapabilities {
           speedSupport: StudioSupportLevel.nativeHardware,
           liveMeteringSupport: StudioSupportLevel.unsupported,
         );
-      case TargetPlatform.windows:
       case TargetPlatform.linux:
       default:
         return const StudioEngineCapabilities(
@@ -176,6 +201,7 @@ class AudioTelemetryNotifier extends StateNotifier<AudioTelemetryState> {
     required List<double> spectrumBins,
     required String statusLabel,
     required bool visualizerEnabled,
+    bool windowsPcmActive = true,
   }) {
     final clipped =
         state.peakClipLatched || leftPeakDb >= -0.2 || rightPeakDb >= -0.2;
@@ -192,6 +218,7 @@ class AudioTelemetryNotifier extends StateNotifier<AudioTelemetryState> {
       spectrumBins: spectrumBins,
       capabilities: StudioEngineCapabilities.detectCurrent(
         androidVisualizerActive: visualizerEnabled,
+        windowsPcmActive: windowsPcmActive,
       ),
     );
   }
@@ -199,6 +226,7 @@ class AudioTelemetryNotifier extends StateNotifier<AudioTelemetryState> {
   void setInactiveTelemetry({
     required String statusLabel,
     bool visualizerEnabled = false,
+    bool windowsPcmActive = true,
   }) {
     state = state.copyWith(
       inputDb: -60.0,
@@ -212,6 +240,7 @@ class AudioTelemetryNotifier extends StateNotifier<AudioTelemetryState> {
       spectrumBins: const [],
       capabilities: StudioEngineCapabilities.detectCurrent(
         androidVisualizerActive: visualizerEnabled,
+        windowsPcmActive: windowsPcmActive,
       ),
     );
   }
