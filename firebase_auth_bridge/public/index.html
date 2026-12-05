@@ -204,6 +204,14 @@
     } else if (urlState) {
       sessionStorage.removeItem('muxis_oauth_yt');
     }
+    const googleBtn = document.getElementById('googleBtn');
+    const btnLabel = document.getElementById('btnLabel');
+    const heading = document.getElementById('heading');
+    const subtitle = document.getElementById('subtitle');
+    const statusBox = document.getElementById('statusBox');
+    const redirectWrap = document.getElementById('redirectWrap');
+    const returnLink = document.getElementById('returnLink');
+
     const wantYoutubeScope = (urlYt || sessionStorage.getItem('muxis_oauth_yt') || '') === '1';
     if (wantYoutubeScope) {
       provider.addScope('https://www.googleapis.com/auth/youtube.readonly');
@@ -221,14 +229,6 @@
       sessionStorage.getItem('muxis_worker_url') ||
       'https://muxis-api-worker.a-leaf-org.workers.dev'
     ).replace(/\/+$/, '');
-
-    const googleBtn = document.getElementById('googleBtn');
-    const btnLabel = document.getElementById('btnLabel');
-    const heading = document.getElementById('heading');
-    const subtitle = document.getElementById('subtitle');
-    const statusBox = document.getElementById('statusBox');
-    const redirectWrap = document.getElementById('redirectWrap');
-    const returnLink = document.getElementById('returnLink');
 
     function setStatus(type, msg) {
       statusBox.className = 'status ' + (type === 'ok' ? 'ok' : 'err');
