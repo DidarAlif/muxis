@@ -27,7 +27,7 @@ class MuxisMiniPlayer extends ConsumerStatefulWidget {
 }
 
 class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
-  // 0 = Crystal Ultra-Transparent (14%), 1 = Sheer Frost (24%, default), 2 = Smoked (48%)
+  // 0 = Ghost Blend (6%), 1 = Ultra Crystal (16%, default), 2 = Sheer Frost (30%), 3 = Smoked (52%)
   int _glassTier = 1;
   bool _isHovered = false;
   bool _alwaysOnTop = true;
@@ -39,7 +39,7 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
           defaultTargetPlatform == TargetPlatform.linux);
 
   void _cycleGlassTier() {
-    setState(() => _glassTier = (_glassTier + 1) % 3);
+    setState(() => _glassTier = (_glassTier + 1) % 4);
   }
 
   Future<void> _togglePinOnTop() async {
@@ -86,24 +86,29 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
   }
 
   double _glassAlpha(bool isDark) {
+    final hoverBoost = _isHovered ? 0.08 : 0.0;
     switch (_glassTier) {
       case 0:
-        return isDark ? 0.14 : 0.18;
+        return ((isDark ? 0.06 : 0.09) + hoverBoost).clamp(0.04, 0.85);
       case 2:
-        return isDark ? 0.48 : 0.56;
+        return ((isDark ? 0.30 : 0.38) + hoverBoost).clamp(0.10, 0.85);
+      case 3:
+        return (isDark ? 0.54 : 0.62);
       default:
-        return isDark ? 0.24 : 0.30;
+        return ((isDark ? 0.16 : 0.22) + hoverBoost).clamp(0.08, 0.85);
     }
   }
 
   String get _glassLabel {
     switch (_glassTier) {
       case 0:
-        return 'Transparency: Ultra Crystal (14%)';
+        return 'Transparency: Ghost Screen Blend (6%)';
       case 2:
-        return 'Transparency: Smoked Glass (48%)';
+        return 'Transparency: Frosted Glass (30%)';
+      case 3:
+        return 'Transparency: Smoked Dark (54%)';
       default:
-        return 'Transparency: Sheer Frost (24%)';
+        return 'Transparency: Ultra Crystal (16%)';
     }
   }
 
@@ -140,132 +145,70 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
       blurRadius: 8,
     );
 
+    final blurSigma = _glassTier == 0 ? 10.0 : (_glassTier == 1 ? 16.0 : 22.0);
     final outerCard = MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 240),
+        duration: const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
-        padding: const EdgeInsets.all(1.25),
+        height: 50,
+        padding: const EdgeInsets.all(1.0),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(18),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              primaryAccent.withOpacity(_isHovered ? 0.85 : 0.62),
-              Colors.white.withOpacity(isDark ? 0.34 : 0.82),
-              secondaryAccent.withOpacity(_isHovered ? 0.75 : 0.50),
-              violetAccent.withOpacity(0.55),
+              primaryAccent.withOpacity(_isHovered ? 0.78 : (_glassTier == 0 ? 0.35 : 0.54)),
+              Colors.white.withOpacity(isDark ? (_glassTier == 0 ? 0.18 : 0.28) : 0.72),
+              secondaryAccent.withOpacity(_isHovered ? 0.68 : (_glassTier == 0 ? 0.28 : 0.44)),
+              violetAccent.withOpacity(_glassTier == 0 ? 0.25 : 0.45),
             ],
           ),
-          boxShadow: [
-            BoxShadow(
-              color: primaryAccent.withOpacity(_isHovered ? 0.24 : 0.14),
-              blurRadius: 16,
-              spreadRadius: 0.4,
-            ),
-            BoxShadow(
-              color: Colors.black.withOpacity(isDark ? 0.26 : 0.10),
-              blurRadius: 14,
-              offset: const Offset(0, 5),
-            ),
-          ],
+          boxShadow: _glassTier == 0 && !_isHovered
+              ? const []
+              : [
+                  BoxShadow(
+                    color: primaryAccent.withOpacity(_isHovered ? 0.22 : 0.10),
+                    blurRadius: 12,
+                  ),
+                ],
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(24.75),
+          borderRadius: BorderRadius.circular(17),
           child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+            filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
             child: Stack(
               children: [
-                // Crystal translucent base tint so background desktop shows through
+                // Crystal translucent base tint so background desktop shows through seamlessly
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(24.75),
+                      borderRadius: BorderRadius.circular(17),
                       border: Border.all(
-                        color: Colors.white.withOpacity(isDark ? 0.16 : 0.58),
-                        width: 0.7,
+                        color: Colors.white.withOpacity(
+                          isDark ? (_glassTier == 0 ? 0.10 : 0.16) : 0.48,
+                        ),
+                        width: 0.65,
                       ),
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                         colors: [
                           secWash.withOpacity(baseAlpha),
-                          baseWash.withOpacity((baseAlpha + 0.05).clamp(0, 1)),
+                          baseWash.withOpacity((baseAlpha + 0.04).clamp(0, 1)),
                         ],
                       ),
                     ),
                   ),
                 ),
-                // Soft ambient aurora orb radiating subtly from artwork area
+                // Subtle animated liquid spectrum ribbon behind controls
                 Positioned(
-                  left: -24,
-                  top: -26,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: 158,
-                      height: 118,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          colors: [
-                            primaryAccent.withOpacity(isDark ? 0.22 : 0.16),
-                            secondaryAccent.withOpacity(0.08),
-                            Colors.transparent,
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Secondary prism highlight bottom-right
-                Positioned(
-                  right: -20,
-                  bottom: -32,
-                  child: IgnorePointer(
-                    child: Container(
-                      width: 120,
-                      height: 92,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          colors: [
-                            violetAccent.withOpacity(isDark ? 0.16 : 0.12),
-                            Colors.transparent,
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Top crystal glass specular glint
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  height: 32,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.white.withOpacity(isDark ? 0.15 : 0.40),
-                            Colors.transparent,
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // Subtle animated liquid spectrum ribbon behind bottom controls
-                Positioned(
-                  left: 16,
-                  right: 16,
+                  left: 12,
+                  right: 12,
                   bottom: 0,
-                  height: 36,
+                  height: 22,
                   child: IgnorePointer(
                     child: _MiniSpectrumRibbon(
                       isPlaying: playback.isPlaying,
@@ -275,262 +218,195 @@ class _MuxisMiniPlayerState extends ConsumerState<MuxisMiniPlayer> {
                     ),
                   ),
                 ),
-                // Foreground layout
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 12, 12, 11),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // Header Row: Glowing Artwork + Track Info + Floating Window Chrome
-                      Row(
-                        children: [
-                          _MiniArtworkOrb(
-                            track: track,
-                            isPlaying: playback.isPlaying,
-                            isRadio: isRadio,
-                            accent: primaryAccent,
-                            secondaryAccent: secondaryAccent,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  children: [
-                                    if (sourceLabel != null)
-                                      Container(
-                                        margin: const EdgeInsets.only(right: 6),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
+                // Single-row Taskbar-Height Control Strip (48px inner height)
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(7, 0, 5, 3),
+                    child: Row(
+                      children: [
+                        _MiniArtworkOrb(
+                          track: track,
+                          isPlaying: playback.isPlaying,
+                          isRadio: isRadio,
+                          accent: primaryAccent,
+                          secondaryAccent: secondaryAccent,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  if (sourceLabel != null)
+                                    Container(
+                                      margin: const EdgeInsets.only(right: 5),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4.5,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: primaryAccent.withOpacity(
+                                          isDark ? 0.22 : 0.16,
                                         ),
-                                        decoration: BoxDecoration(
-                                          color: primaryAccent.withOpacity(
-                                            isDark ? 0.22 : 0.16,
-                                          ),
-                                          borderRadius:
-                                              BorderRadius.circular(6),
-                                          border: Border.all(
-                                            color: primaryAccent.withOpacity(
-                                              0.48,
-                                            ),
-                                            width: 0.75,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          sourceLabel,
-                                          style: TextStyle(
-                                            fontSize: 8.8,
-                                            letterSpacing: 0.55,
-                                            fontWeight: FontWeight.w800,
-                                            color: isDark
-                                                ? primaryAccent
-                                                : primaryAccent.withOpacity(
-                                                    0.94,
-                                                  ),
-                                          ),
+                                        borderRadius: BorderRadius.circular(4),
+                                        border: Border.all(
+                                          color: primaryAccent.withOpacity(0.45),
+                                          width: 0.65,
                                         ),
                                       ),
-                                    Expanded(
                                       child: Text(
-                                        track?.title ?? 'MUXIS Crystal Ready',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                        sourceLabel,
                                         style: TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 13.8,
-                                          letterSpacing: -0.25,
-                                          color: MuxisColors.textPrimary(
-                                            isDark,
-                                          ),
-                                          shadows: [textShadow],
+                                          fontSize: 7.5,
+                                          letterSpacing: 0.45,
+                                          fontWeight: FontWeight.w800,
+                                          color: isDark
+                                              ? primaryAccent
+                                              : primaryAccent.withOpacity(0.95),
                                         ),
                                       ),
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  track?.artist ??
-                                      'Play any track, mix or radio stream',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: MuxisColors.textSecondary(
-                                      isDark,
-                                    ).withOpacity(0.92),
-                                    shadows: [textShadow],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          // Translucent Pill Chrome Toolbar
-                          AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? Colors.white.withOpacity(
-                                      _isHovered ? 0.11 : 0.06,
-                                    )
-                                  : Colors.black.withOpacity(
-                                      _isHovered ? 0.08 : 0.04,
-                                    ),
-                              borderRadius: BorderRadius.circular(13),
-                              border: Border.all(
-                                color: Colors.white.withOpacity(
-                                  isDark ? 0.16 : 0.45,
-                                ),
-                                width: 0.75,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _MiniWindowBtn(
-                                  icon: Icons.blur_on_rounded,
-                                  tooltip: _glassLabel,
-                                  isDark: isDark,
-                                  accentColor: _glassTier == 0
-                                      ? secondaryAccent
-                                      : (_glassTier == 1
-                                            ? primaryAccent.withOpacity(0.9)
-                                            : null),
-                                  onPressed: _cycleGlassTier,
-                                ),
-                                if (_isDesktopOS)
-                                  _MiniWindowBtn(
-                                    icon: _alwaysOnTop
-                                        ? Icons.push_pin_rounded
-                                        : Icons.push_pin_outlined,
-                                    tooltip: _alwaysOnTop
-                                        ? 'Pinned On Top'
-                                        : 'Unpinned',
-                                    isDark: isDark,
-                                    accentColor: _alwaysOnTop
-                                        ? primaryAccent
-                                        : null,
-                                    onPressed: _togglePinOnTop,
-                                  ),
-                                if (widget.onMinimizeToTaskbar != null)
-                                  _MiniWindowBtn(
-                                    icon: Icons.remove_rounded,
-                                    tooltip: 'Minimize to Taskbar',
-                                    isDark: isDark,
-                                    onPressed: widget.onMinimizeToTaskbar!,
-                                  ),
-                                if (widget.onExpandFull != null)
-                                  _MiniWindowBtn(
-                                    icon: Icons.open_in_full_rounded,
-                                    tooltip: 'Restore Full Window',
-                                    isDark: isDark,
-                                    accentColor: primaryAccent,
-                                    onPressed: widget.onExpandFull!,
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 11),
-
-                      // Footer: Interactive Liquid Scrubber + Tabular Clock + Transport Console
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _MiniScrubber(
-                                  fraction: isRadio
-                                      ? 1.0
-                                      : playback.progressFraction,
-                                  isRadio: isRadio,
-                                  isHovered: _isHovered,
-                                  primaryAccent: primaryAccent,
-                                  secondaryAccent: secondaryAccent,
-                                  isDark: isDark,
-                                  onSeekFraction:
-                                      (!isRadio &&
-                                          playback.duration.inMilliseconds > 0)
-                                      ? (frac) {
-                                          final ms =
-                                              (frac *
-                                                      playback
-                                                          .duration
-                                                          .inMilliseconds)
-                                                  .round();
-                                          audioService.seek(
-                                            Duration(milliseconds: ms),
-                                          );
-                                        }
-                                      : null,
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      isRadio
-                                          ? 'LIVE STREAM'
-                                          : _formatClock(playback.position),
+                                  Expanded(
+                                    child: Text(
+                                      track?.title ?? 'MUXIS Crystal Ready',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                        color: isRadio
-                                            ? primaryAccent
-                                            : MuxisColors.textSecondary(
-                                                isDark,
-                                              ).withOpacity(0.82),
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12.2,
+                                        height: 1.15,
+                                        letterSpacing: -0.2,
+                                        color: MuxisColors.textPrimary(isDark),
                                         shadows: [textShadow],
                                       ),
                                     ),
-                                    if (!isRadio)
-                                      Text(
-                                        _formatClock(playback.duration),
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w600,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                          color: MuxisColors.textSecondary(
-                                            isDark,
-                                          ).withOpacity(0.82),
-                                          shadows: [textShadow],
-                                        ),
-                                      ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 1.5),
+                              Text(
+                                isRadio
+                                    ? '${track?.artist ?? "Live Stream"} • LIVE'
+                                    : '${track?.artist ?? "Play any track"} • ${_formatClock(playback.position)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 10.0,
+                                  height: 1.1,
+                                  fontWeight: FontWeight.w500,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
                                   ],
+                                  color: MuxisColors.textSecondary(
+                                    isDark,
+                                  ).withOpacity(0.9),
+                                  shadows: [textShadow],
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 12),
-                          _MiniTransportCluster(
-                            track: track,
-                            playback: playback,
-                            audioService: audioService,
-                            primaryAccent: primaryAccent,
-                            secondaryAccent: secondaryAccent,
-                            isDark: isDark,
+                        ),
+                        const SizedBox(width: 4),
+                        _MiniTransportCluster(
+                          track: track,
+                          playback: playback,
+                          audioService: audioService,
+                          primaryAccent: primaryAccent,
+                          secondaryAccent: secondaryAccent,
+                          isDark: isDark,
+                        ),
+                        const SizedBox(width: 3),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.white.withOpacity(
+                                    _isHovered ? 0.10 : 0.04,
+                                  )
+                                : Colors.black.withOpacity(
+                                    _isHovered ? 0.08 : 0.03,
+                                  ),
+                            borderRadius: BorderRadius.circular(10),
                           ),
-                        ],
-                      ),
-                    ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _MiniWindowBtn(
+                                icon: _glassTier == 0
+                                    ? Icons.visibility_outlined
+                                    : Icons.blur_on_rounded,
+                                tooltip: _glassLabel,
+                                isDark: isDark,
+                                accentColor: _glassTier <= 1
+                                    ? secondaryAccent
+                                    : (_glassTier == 2
+                                          ? primaryAccent.withOpacity(0.9)
+                                          : null),
+                                onPressed: _cycleGlassTier,
+                              ),
+                              if (_isDesktopOS)
+                                _MiniWindowBtn(
+                                  icon: _alwaysOnTop
+                                      ? Icons.push_pin_rounded
+                                      : Icons.push_pin_outlined,
+                                  tooltip: _alwaysOnTop
+                                      ? 'Pinned On Top'
+                                      : 'Unpinned',
+                                  isDark: isDark,
+                                  accentColor: _alwaysOnTop
+                                      ? primaryAccent
+                                      : null,
+                                  onPressed: _togglePinOnTop,
+                                ),
+                              if (widget.onMinimizeToTaskbar != null)
+                                _MiniWindowBtn(
+                                  icon: Icons.remove_rounded,
+                                  tooltip: 'Minimize to Taskbar',
+                                  isDark: isDark,
+                                  onPressed: widget.onMinimizeToTaskbar!,
+                                ),
+                              if (widget.onExpandFull != null)
+                                _MiniWindowBtn(
+                                  icon: Icons.open_in_full_rounded,
+                                  tooltip: 'Restore Full Window',
+                                  isDark: isDark,
+                                  accentColor: primaryAccent,
+                                  onPressed: widget.onExpandFull!,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                // Hairline Interactive Progress Bar docked flush along bottom capsule edge
+                Positioned(
+                  left: 10,
+                  right: 10,
+                  bottom: 0,
+                  height: 7,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: _MiniScrubber(
+                      fraction: isRadio ? 1.0 : playback.progressFraction,
+                      isRadio: isRadio,
+                      isHovered: _isHovered,
+                      primaryAccent: primaryAccent,
+                      secondaryAccent: secondaryAccent,
+                      isDark: isDark,
+                      onSeekFraction:
+                          (!isRadio && playback.duration.inMilliseconds > 0)
+                          ? (frac) {
+                              final ms = (frac * playback.duration.inMilliseconds)
+                                  .round();
+                              audioService.seek(Duration(milliseconds: ms));
+                            }
+                          : null,
+                    ),
                   ),
                 ),
               ],
@@ -689,10 +565,10 @@ class _MiniArtworkOrb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 56,
-      height: 56,
+      width: 34,
+      height: 34,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(10),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -703,47 +579,27 @@ class _MiniArtworkOrb extends StatelessWidget {
         ),
         border: Border.all(
           color: accent.withOpacity(isPlaying ? 0.70 : 0.32),
-          width: 1.1,
+          width: 0.9,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: accent.withOpacity(isPlaying ? 0.38 : 0.16),
-            blurRadius: 14,
-            offset: const Offset(0, 3),
-          ),
-        ],
       ),
       child: Stack(
         fit: StackFit.expand,
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(15),
+            borderRadius: BorderRadius.circular(9),
             child: track?.artworkUrl != null && track!.artworkUrl!.isNotEmpty
                 ? Image.network(
                     track!.artworkUrl!,
-                    width: 56,
-                    height: 56,
-                    cacheWidth: 168,
-                    cacheHeight: 168,
+                    width: 34,
+                    height: 34,
+                    cacheWidth: 102,
+                    cacheHeight: 102,
                     gaplessPlayback: true,
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => _fallbackArt(),
                   )
                 : _fallbackArt(),
           ),
-          if (isPlaying)
-            Positioned(
-              right: 4,
-              bottom: 4,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-                decoration: BoxDecoration(
-                  color: Colors.black.withOpacity(0.68),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: _MiniEqualizerBars(color: accent),
-              ),
-            ),
         ],
       ),
     );
@@ -752,78 +608,12 @@ class _MiniArtworkOrb extends StatelessWidget {
   Widget _fallbackArt() {
     if (isRadio) {
       return Center(
-        child: Icon(Icons.radio_rounded, color: accent, size: 26),
+        child: Icon(Icons.radio_rounded, color: accent, size: 18),
       );
     }
     return Image.asset(
       'assets/brand/muxis_mark_square.png',
       fit: BoxFit.cover,
-    );
-  }
-}
-
-class _MiniEqualizerBars extends StatefulWidget {
-  final Color color;
-
-  const _MiniEqualizerBars({required this.color});
-
-  @override
-  State<_MiniEqualizerBars> createState() => _MiniEqualizerBarsState();
-}
-
-class _MiniEqualizerBarsState extends State<_MiniEqualizerBars>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 680),
-    )..repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, __) {
-        final t = _ctrl.value;
-        final h1 = 4.0 + 7.0 * t;
-        final h2 = 4.0 + 7.0 * (1.0 - (t - 0.5).abs() * 2);
-        final h3 = 4.0 + 7.0 * (1.0 - t);
-        return SizedBox(
-          width: 11,
-          height: 11,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              _bar(h1),
-              _bar(h2),
-              _bar(h3),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _bar(double height) {
-    return Container(
-      width: 2.3,
-      height: height,
-      decoration: BoxDecoration(
-        color: widget.color,
-        borderRadius: BorderRadius.circular(2),
-      ),
     );
   }
 }
@@ -867,14 +657,14 @@ class _MiniScrubber extends StatelessWidget {
               ? null
               : (d) => emit(d.localPosition),
           child: SizedBox(
-            height: 14,
+            height: 7,
             child: Center(
               child: Stack(
                 clipBehavior: Clip.none,
                 alignment: Alignment.centerLeft,
                 children: [
                   Container(
-                    height: isHovered ? 5 : 4,
+                    height: isHovered ? 3.5 : 2.5,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(4),
                       color: isDark
@@ -885,7 +675,7 @@ class _MiniScrubber extends StatelessWidget {
                   FractionallySizedBox(
                     widthFactor: clamped,
                     child: Container(
-                      height: isHovered ? 5 : 4,
+                      height: isHovered ? 3.5 : 2.5,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(4),
                         gradient: LinearGradient(
@@ -908,10 +698,10 @@ class _MiniScrubber extends StatelessWidget {
                   ),
                   if (!isRadio && isHovered && onSeekFraction != null)
                     Positioned(
-                      left: (maxW * clamped - 5).clamp(0.0, maxW - 10),
+                      left: (maxW * clamped - 3.5).clamp(0.0, maxW - 7),
                       child: Container(
-                        width: 10,
-                        height: 10,
+                        width: 7,
+                        height: 7,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: Colors.white,
@@ -961,36 +751,19 @@ class _MiniTransportCluster extends StatelessWidget {
         IconButton(
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-          icon: Icon(
-            (track?.isFavorite ?? false)
-                ? Icons.favorite_rounded
-                : Icons.favorite_border_rounded,
-            size: 16,
-            color: (track?.isFavorite ?? false)
-                ? MuxisColors.coralPulse
-                : MuxisColors.textMuted(isDark),
-          ),
-          tooltip: 'Favorite',
-          onPressed:
-              track == null ? null : audioService.toggleFavoriteCurrentTrack,
-        ),
-        IconButton(
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+          constraints: const BoxConstraints.tightFor(width: 24, height: 24),
           icon: Icon(
             Icons.skip_previous_rounded,
-            size: 20,
+            size: 17,
             color: MuxisColors.textPrimary(isDark),
           ),
           tooltip: 'Previous',
           onPressed: audioService.playPrevious,
         ),
-        const SizedBox(width: 3),
+        const SizedBox(width: 2),
         Container(
-          width: 35,
-          height: 35,
+          width: 30,
+          height: 30,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: LinearGradient(
@@ -1000,9 +773,8 @@ class _MiniTransportCluster extends StatelessWidget {
             ),
             boxShadow: [
               BoxShadow(
-                color: primaryAccent.withOpacity(0.52),
-                blurRadius: 12,
-                offset: const Offset(0, 2),
+                color: primaryAccent.withOpacity(0.46),
+                blurRadius: 9,
               ),
             ],
           ),
@@ -1010,10 +782,10 @@ class _MiniTransportCluster extends StatelessWidget {
             padding: EdgeInsets.zero,
             icon: playback.isLoading
                 ? SizedBox(
-                    width: 14,
-                    height: 14,
+                    width: 12,
+                    height: 12,
                     child: CircularProgressIndicator(
-                      strokeWidth: 2,
+                      strokeWidth: 1.8,
                       color: onBtnColor,
                     ),
                   )
@@ -1021,21 +793,21 @@ class _MiniTransportCluster extends StatelessWidget {
                     playback.isPlaying
                         ? Icons.pause_rounded
                         : Icons.play_arrow_rounded,
-                    size: 20,
+                    size: 18,
                     color: onBtnColor,
                   ),
             tooltip: playback.isPlaying ? 'Pause' : 'Play',
             onPressed: audioService.togglePlay,
           ),
         ),
-        const SizedBox(width: 3),
+        const SizedBox(width: 2),
         IconButton(
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+          constraints: const BoxConstraints.tightFor(width: 24, height: 24),
           icon: Icon(
             Icons.skip_next_rounded,
-            size: 20,
+            size: 17,
             color: MuxisColors.textPrimary(isDark),
           ),
           tooltip: 'Next',
@@ -1066,12 +838,12 @@ class _MiniWindowBtn extends StatelessWidget {
     return IconButton(
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 26, height: 26),
+      constraints: const BoxConstraints.tightFor(width: 22, height: 24),
       tooltip: tooltip,
       onPressed: onPressed,
       icon: Icon(
         icon,
-        size: 14.5,
+        size: 13.5,
         color: accentColor ?? MuxisColors.textSecondary(isDark),
       ),
     );

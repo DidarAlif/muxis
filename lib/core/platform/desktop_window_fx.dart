@@ -52,8 +52,8 @@ class DesktopWindowFx {
     // processes WM_SIZE with extended transparent client margins cleanly.
     await Future<void>.delayed(const Duration(milliseconds: 24));
     try {
-      await windowManager.setMinimumSize(const Size(392, 146));
-      await windowManager.setSize(const Size(446, 168));
+      await windowManager.setMinimumSize(const Size(380, 56));
+      await windowManager.setSize(const Size(468, 58));
       await windowManager.setResizable(false);
       await windowManager.setAlwaysOnTop(true);
       await windowManager.setAlignment(Alignment.bottomRight);

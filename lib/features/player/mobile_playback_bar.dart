@@ -53,8 +53,8 @@ class MobilePlaybackBar extends ConsumerWidget {
           blurSigma: 0,
           accentColor: accent,
           colorOverride: isDark
-              ? MuxisColors.deepSpace.withOpacity(0.94)
-              : Colors.white.withOpacity(0.95),
+              ? MuxisColors.deepSpace.withOpacity(0.82)
+              : Colors.white.withOpacity(0.84),
           borderOverride: Border.all(
             color: isDark
                 ? Colors.white.withOpacity(0.14)
@@ -68,7 +68,7 @@ class MobilePlaybackBar extends ConsumerWidget {
             ),
           ],
           child: SizedBox(
-            height: 62,
+            height: 54,
             child: Column(
               children: [
                 // Top hairline progress bar
@@ -124,8 +124,8 @@ class MobilePlaybackBar extends ConsumerWidget {
                       children: [
                         // Artwork or wise logo badge
                         Container(
-                          width: 40,
-                          height: 40,
+                          width: 34,
+                          height: 34,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(10),
                             color: isDark

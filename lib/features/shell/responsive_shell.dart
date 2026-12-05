@@ -314,7 +314,7 @@ class _ResponsiveShellState extends ConsumerState<ResponsiveShell>
       return Scaffold(
         backgroundColor: Colors.transparent,
         body: Padding(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           child: MuxisMiniPlayer(
             onExpandFull: _exitMiniPlayerMode,
             onMinimizeToTaskbar: _minimizeMiniPlayerToTaskbar,

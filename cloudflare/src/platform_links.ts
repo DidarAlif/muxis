@@ -941,6 +941,7 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
       throw new Error('Google sign-in token expired or invalid. Please sign in with Google again.');
     }
 
+    let ytApiDisabled = false;
     if (!chRes?.ok && !plRes?.ok && !likeRes?.ok && !lmRes?.ok) {
       const errText = plRes ? await plRes.text().catch(() => '') : '';
       if (errText.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') || errText.includes('insufficientPermissions')) {
@@ -948,12 +949,11 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
           'Google Sign-In completed without YouTube read access (youtube.readonly). Tap Reconnect Google and check "View your YouTube account" on the consent screen — or link a YouTube Playlist URL / Cookie.'
         );
       }
-      if (errText.includes('accessNotConfigured') || errText.includes('API has not been used')) {
-        throw new Error(
-          'YouTube Data API v3 is not enabled on the Google Cloud project yet. Enable youtube.googleapis.com in GCP Console or paste a YouTube Playlist URL / Cookie.'
-        );
+      if (errText.includes('accessNotConfigured') || errText.includes('API has not been used') || errText.includes('SERVICE_DISABLED')) {
+        ytApiDisabled = true;
+      } else {
+        throw new Error('Could not read your YouTube Music library from Google. Please grant YouTube permission or try Cookie / Playlist Link.');
       }
-      throw new Error('Could not read your YouTube Music library from Google. Please grant YouTube permission or try Cookie / Playlist Link.');
     }
 
     const chJson = chRes?.ok
@@ -1095,13 +1095,15 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
       30
     );
 
-    const finalLiked = likedTracks.length ? likedTracks : recommendedTracks.slice(0, 20);
+    const finalLiked = likedTracks.length ? likedTracks : (ytApiDisabled ? [] : recommendedTracks.slice(0, 20));
     const hasPersonalYtApi = Boolean(chRes?.ok || plRes?.ok || likeRes?.ok || lmRes?.ok);
 
     return {
       displayName: chItem?.title || userInfo?.name || userInfo?.email || 'YouTube Music Account',
       avatarUrl: chItem?.thumbnails?.high?.url || chItem?.thumbnails?.default?.url || userInfo?.picture || null,
-      planBadge: hasPersonalYtApi ? 'Google YouTube Linked' : 'Google Account · YT Hub',
+      planBadge: hasPersonalYtApi
+        ? 'Google YouTube Linked'
+        : (ytApiDisabled ? 'YouTube · Enable API v3' : 'Google Account · YT Hub'),
       playlists,
       likedTracks: finalLiked,
       recommendedTracks,

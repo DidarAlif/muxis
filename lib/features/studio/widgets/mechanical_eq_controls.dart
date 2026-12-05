@@ -282,41 +282,13 @@ class StudioWaveformMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(size: Size.square(size), painter: _WaveformMarkPainter());
+    return Image.asset(
+      'assets/brand/muxis_mark.png',
+      height: size,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+    );
   }
-}
-
-class _WaveformMarkPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    const heights = [0.34, 0.62, 0.94, 0.72, 0.44];
-    final barW = size.width / 8.5;
-    final gap = (size.width - heights.length * barW) / (heights.length - 1);
-    final paint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Color(0xFFFFE19D),
-          StudioConsoleColors.amberBright,
-          Color(0xFFB85E14),
-        ],
-      ).createShader(Offset.zero & size);
-    for (int i = 0; i < heights.length; i++) {
-      final bh = size.height * heights[i];
-      final x = i * (barW + gap);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, (size.height - bh) / 2, barW, bh),
-          Radius.circular(barW / 2),
-        ),
-        paint,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _WaveformMarkPainter oldDelegate) => false;
 }
 
 class MechanicalChassisCard extends StatelessWidget {

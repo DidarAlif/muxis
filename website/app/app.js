@@ -1370,6 +1370,28 @@
     document.getElementById('np-prev-btn').addEventListener('click', playPrev);
     document.getElementById('pb-fav-btn').addEventListener('click', () => { if (currentTrack) toggleFavorite(currentTrack); });
     document.getElementById('pb-dl-btn').addEventListener('click', () => { if (currentTrack) downloadTrackToDevice(currentTrack); });
+    const pbBar = document.getElementById('mobile-playback-bar');
+    const pbGlassBtn = document.getElementById('pb-glass-btn');
+    if (pbBar && pbGlassBtn) {
+      const glassModes = ['frost', 'clear', 'solid'];
+      const glassLabels = { frost: 'Miniplayer: Frost Glass', clear: 'Miniplayer: Ultra Transparent', solid: 'Miniplayer: Solid Dark' };
+      const applyPbGlass = (mode) => {
+        pbBar.classList.remove('glass-clear', 'glass-solid');
+        if (mode === 'clear') pbBar.classList.add('glass-clear');
+        if (mode === 'solid') pbBar.classList.add('glass-solid');
+        pbGlassBtn.classList.toggle('active', mode !== 'solid');
+        pbGlassBtn.title = glassLabels[mode] || glassLabels.frost;
+      };
+      let glassMode = localStorage.getItem('muxis_pb_glass_mode') || 'frost';
+      if (!glassModes.includes(glassMode)) glassMode = 'frost';
+      applyPbGlass(glassMode);
+      pbGlassBtn.addEventListener('click', () => {
+        glassMode = glassModes[(glassModes.indexOf(glassMode) + 1) % glassModes.length];
+        localStorage.setItem('muxis_pb_glass_mode', glassMode);
+        applyPbGlass(glassMode);
+        showToast(glassLabels[glassMode]);
+      });
+    }
     document.getElementById('np-dl-btn').addEventListener('click', () => { if (currentTrack) downloadTrackToDevice(currentTrack); });
     document.getElementById('np-add-pl-btn').addEventListener('click', () => { if (currentTrack) openPlaylistPicker(currentTrack); });
 
@@ -3459,6 +3481,22 @@
     wrap.innerHTML = html;
   }
 
+  function createYtAdvisoryBanner(planBadge, onSync) {
+    if (planBadge !== 'Google Account · YT Hub' && planBadge !== 'YouTube · Enable API v3') return null;
+    const isApiOff = planBadge === 'YouTube · Enable API v3';
+    const warn = document.createElement('div');
+    warn.className = 'yt-scope-banner';
+    warn.innerHTML = isApiOff
+      ? `<p>Google signed in &amp; YouTube Music Featured Albums/Mixes are live. To pull your personal playlists &amp; Liked Songs, enable <code>youtube.googleapis.com</code> once in GCP Console, then tap Sync.</p><div style="display:flex;gap:6px;flex-wrap:wrap;"><a class="prism-btn-sm" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com?project=muxis-cloud" target="_blank" rel="noopener">Enable API v3 &#8599;</a><button type="button" class="ghost-btn-sm">Sync Now</button></div>`
+      : `<p>YouTube library permission wasn&rsquo;t granted yet — reconnect Google and keep &ldquo;View your YouTube account&rdquo; checked to sync personal playlists &amp; Liked Songs.</p><button type="button" class="prism-btn-sm">Reconnect Google</button>`;
+    if (isApiOff) {
+      warn.querySelector('button').addEventListener('click', onSync);
+    } else {
+      warn.querySelector('button').addEventListener('click', () => openPlatformConnectModal('youtube'));
+    }
+    return warn;
+  }
+
   function renderHomePlatformSections() {
     const section = document.getElementById('home-connect-section');
     const heading = document.getElementById('home-connect-heading');
@@ -3498,13 +3536,8 @@
       block.querySelector('.sec-sub').textContent = `${data.displayName || 'Connected'} • ${pls.length} Playlists • ${liked.length} Liked`;
       block.querySelector('.link-action').addEventListener('click', () => openPlatformHub(k));
 
-      if (k === 'youtube' && data.planBadge === 'Google Account · YT Hub') {
-        const warn = document.createElement('div');
-        warn.className = 'yt-scope-banner';
-        warn.innerHTML = `<p>YouTube Music library permission isn&rsquo;t granted yet — reconnect Google and keep &ldquo;View your YouTube account&rdquo; checked to sync playlists &amp; Liked Songs.</p><button type="button" class="prism-btn-sm">Reconnect Google</button>`;
-        warn.querySelector('button').addEventListener('click', () => openPlatformConnectModal('youtube'));
-        block.appendChild(warn);
-      }
+      const banner = createYtAdvisoryBanner(data.planBadge, () => syncPlatformHub(k));
+      if (banner) block.appendChild(banner);
 
       if (pls.length) {
         const sh = document.createElement('div'); sh.className = 'hub-subhead';
@@ -3631,12 +3664,9 @@
     });
 
     const content = body.querySelector('#hub-tab-content');
-    if (activePlatformKey === 'youtube' && data.planBadge === 'Google Account · YT Hub') {
-      const warn = document.createElement('div');
-      warn.className = 'yt-scope-banner';
-      warn.innerHTML = `<p>Connected with Google Sign-In only — YouTube library permission wasn&rsquo;t granted yet, so personal playlists and Liked Songs are hidden. Reconnect Google and keep &ldquo;View your YouTube account&rdquo; checked.</p><button type="button" class="prism-btn-sm">Reconnect Google</button>`;
-      warn.querySelector('button').addEventListener('click', () => openPlatformConnectModal('youtube'));
-      content.appendChild(warn);
+    if (activePlatformKey === 'youtube') {
+      const warn = createYtAdvisoryBanner(data.planBadge, () => syncPlatformHub('youtube'));
+      if (warn) content.appendChild(warn);
     }
 
     if (Array.isArray(platformSearchResults)) {
@@ -3728,9 +3758,14 @@
       const emp = document.createElement('div');
       emp.className = 'settings-card liquid-card';
       emp.style.cssText = 'text-align:center;padding:22px 16px;';
-      const needYtPerm = activePlatformKey === 'youtube' && data.planBadge === 'Google Account · YT Hub' && activePlatformSubTab === 'liked';
-      emp.innerHTML = `<strong style="display:block;font-size:14px;margin-bottom:6px;">${activePlatformSubTab === 'liked' ? 'No Liked Tracks Synced Yet' : 'No Featured Picks Cached Yet'}</strong><p class="sec-sub" style="margin-bottom:14px;">${needYtPerm ? 'Grant YouTube library permission when signing in with Google to import your personal Liked Songs.' : `Tap Sync Now to pull fresh tracks from ${m.name}, or search above to stream anything live.`}</p><button type="button" class="prism-btn-sm">${needYtPerm ? 'Reconnect Google' : `&#8635; Sync ${m.name} Picks`}</button>`;
-      emp.querySelector('button').addEventListener('click', () => needYtPerm ? openPlatformConnectModal('youtube') : syncPlatformHub(activePlatformKey));
+      const needYtPerm = activePlatformKey === 'youtube' && (data.planBadge === 'Google Account · YT Hub' || data.planBadge === 'YouTube · Enable API v3') && activePlatformSubTab === 'liked';
+      const isApiOff = data.planBadge === 'YouTube · Enable API v3';
+      emp.innerHTML = `<strong style="display:block;font-size:14px;margin-bottom:6px;">${activePlatformSubTab === 'liked' ? 'No Liked Tracks Synced Yet' : 'No Featured Picks Cached Yet'}</strong><p class="sec-sub" style="margin-bottom:14px;">${needYtPerm ? (isApiOff ? 'Enable YouTube Data API v3 once in GCP Console (or link a Cookie / Playlist URL), then tap Sync.' : 'Grant YouTube library permission when signing in with Google to import your personal Liked Songs.') : `Tap Sync Now to pull fresh tracks from ${m.name}, or search above to stream anything live.`}</p><button type="button" class="prism-btn-sm">${needYtPerm ? (isApiOff ? 'Enable API v3 &#8599;' : 'Reconnect Google') : `&#8635; Sync ${m.name} Picks`}</button>`;
+      emp.querySelector('button').addEventListener('click', () => {
+        if (needYtPerm && isApiOff) { window.open('https://console.cloud.google.com/apis/library/youtube.googleapis.com?project=muxis-cloud', '_blank', 'noopener'); return; }
+        if (needYtPerm) openPlatformConnectModal('youtube');
+        else syncPlatformHub(activePlatformKey);
+      });
       content.appendChild(emp);
     }
   }
@@ -3894,20 +3929,26 @@
       const redirUri = `${WORKER_URL}/api/auth/spotify/callback`;
       const hasDefaultCid = Boolean(oauthConfig.spotifyClientId);
       helper.textContent = hasDefaultCid
-        ? 'Tap Continue with Spotify below to open Spotify’s login popup/tab and load your playlists, Liked Songs & top mixes inside MUXIS PWA.'
-        : 'Opens Spotify’s login popup/tab and returns straight into MUXIS PWA with your playlists & Liked Songs. Admin: save your Spotify Client ID once in /admin/ (or paste it below).';
+        ? 'Tap Continue with Spotify below to open Spotify’s login popup/tab (supports Google or Spotify email login) and load your playlists & Liked Songs.'
+        : 'Spotify OAuth login requires a Spotify Developer Client ID configured once in /admin/ (or pasted below), OR tap Instant Spotify Bridge below with zero keys required.';
       fields.innerHTML = hasDefaultCid
         ? `<details style="margin-bottom:8px;"><summary class="link-action" style="font-size:12px;cursor:pointer;margin-bottom:6px;">Advanced: Custom Client ID / Access Token</summary><input id="pc-cid-input" class="auth-input" type="text" placeholder="Spotify Client ID" value="${oauthConfig.spotifyClientId || ''}"><input id="pc-csec-input" class="auth-input" type="password" placeholder="Spotify Client Secret (optional)"><input id="pc-token-input" class="auth-input" type="password" placeholder="Or paste Spotify Access Token (optional)"></details>`
-        : `<input id="pc-cid-input" class="auth-input" type="text" placeholder="Spotify Client ID (save once in Admin /admin/ for all users)" value=""><details style="margin-bottom:8px;"><summary class="link-action" style="font-size:11.5px;cursor:pointer;margin-bottom:6px;">Optional: Client Secret / Manual Access Token &middot; Callback Setup</summary><input id="pc-csec-input" class="auth-input" type="password" placeholder="Spotify Client Secret (optional)"><input id="pc-token-input" class="auth-input" type="password" placeholder="Or paste Spotify Access Token"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;"><button id="pc-copy-redir-btn" type="button" class="link-action" style="font-size:11px;">Copy Callback URI</button><a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" class="link-action" style="font-size:11px;">Spotify Developer Dashboard &#8599;</a></div></details>`;
+        : `<button id="pc-sp-instant-btn" type="button" class="prism-cta-btn" style="margin-bottom:10px;">Activate Instant Spotify Hub (No API Key)</button><input id="pc-cid-input" class="auth-input" type="text" placeholder="Spotify Client ID (save once in Admin /admin/ for OAuth)" value=""><details style="margin-bottom:8px;"><summary class="link-action" style="font-size:11.5px;cursor:pointer;margin-bottom:6px;">OAuth Setup &bull; Callback URI &bull; Manual Token</summary><input id="pc-csec-input" class="auth-input" type="password" placeholder="Spotify Client Secret (optional)"><input id="pc-token-input" class="auth-input" type="password" placeholder="Or paste Spotify Access Token"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;flex-wrap:wrap;"><button id="pc-copy-redir-btn" type="button" class="link-action" style="font-size:11px;">Copy Callback URI</button><a href="../admin/" target="_blank" rel="noopener" class="link-action" style="font-size:11px;">Open Admin Settings &#8599;</a><a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" class="link-action" style="font-size:11px;">Spotify Dashboard &#8599;</a></div></details>`;
+      fields.querySelector('#pc-sp-instant-btn')?.addEventListener('click', () => {
+        activeConnectMode = 'bridge';
+        renderPlatformConnectModeForm();
+        submitPlatformConnect();
+      });
       fields.querySelector('#pc-copy-redir-btn')?.addEventListener('click', () => {
         navigator.clipboard?.writeText(redirUri).catch(() => {});
         showToast(`Copied Callback URI: ${redirUri}`);
       });
-      oauthBtn.textContent = 'Continue with Spotify';
+      oauthBtn.textContent = hasDefaultCid ? 'Continue with Spotify' : 'Continue with Spotify OAuth';
       oauthBtn.style.display = 'inline-flex';
+      if (!hasDefaultCid) oauthBtn.className = 'ghost-btn-sm';
       submitBtn.className = 'ghost-btn-sm';
       submitBtn.style.justifyContent = 'center';
-      submitBtn.textContent = 'Connect Using Entered Secret / Token';
+      submitBtn.textContent = 'Connect Using Secret / Token';
     }
   }
 
@@ -4094,7 +4135,7 @@
     errEl.style.display = 'none';
     const cid = (document.getElementById('pc-cid-input')?.value || oauthConfig.spotifyClientId || '').trim();
     if (!cid) {
-      errEl.textContent = 'Enter a Spotify Client ID (or configure it once in /admin/ so every PWA user gets 1-tap login), or switch to Instant Bridge / Playlist Link.';
+      errEl.innerHTML = `Spotify hasn&rsquo;t been linked with an App Client ID yet (admin can save one once in <a href="../admin/" target="_blank" rel="noopener" style="color:#fff;text-decoration:underline;">/admin/</a> for all users, which opens Spotify&rsquo;s Google/Email login). Meanwhile, click <strong>Activate Instant Spotify Hub</strong> above to load Spotify curated mixes immediately.`;
       errEl.style.display = 'block';
       return;
     }
