@@ -207,7 +207,10 @@
     const wantYoutubeScope = (urlYt || sessionStorage.getItem('muxis_oauth_yt') || '') === '1';
     if (wantYoutubeScope) {
       provider.addScope('https://www.googleapis.com/auth/youtube.readonly');
-      provider.setCustomParameters({ prompt: 'consent select_account', include_granted_scopes: 'true' });
+      provider.setCustomParameters({ prompt: 'select_account consent', include_granted_scopes: 'true' });
+      heading.textContent = 'Connect YouTube Music';
+      subtitle.textContent = 'Sign in with Google and make sure "View your YouTube account" stays checked so MUXIS can load your playlists, featured mixes, and Liked Songs.';
+      btnLabel.textContent = 'Continue with Google (YouTube Music)';
     } else {
       provider.setCustomParameters({ prompt: 'select_account' });
     }
@@ -240,12 +243,36 @@
         return;
       }
 
-      btnLabel.textContent = wantYoutubeScope ? 'Linking YouTube Music...' : 'Syncing with Cloudflare D1...';
+      btnLabel.textContent = wantYoutubeScope ? 'Verifying YouTube Permissions...' : 'Syncing with Cloudflare D1...';
       googleBtn.disabled = true;
 
       const idToken = await user.getIdToken(true);
       const oauthCred = credResult ? GoogleAuthProvider.credentialFromResult(credResult) : null;
       const ytAccessToken = oauthCred?.accessToken || '';
+
+      if (wantYoutubeScope) {
+        if (!ytAccessToken) {
+          googleBtn.disabled = false;
+          btnLabel.textContent = 'Retry Google YouTube Sign-In';
+          setStatus('err', 'Google Sign-In did not return a YouTube OAuth access token. Tap Retry and approve "View your YouTube account" permission.');
+          return;
+        }
+        try {
+          const tiRes = await fetch(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(ytAccessToken)}`);
+          if (tiRes.ok) {
+            const ti = await tiRes.json();
+            const scopes = String(ti.scope || '');
+            if (!scopes.includes('youtube')) {
+              googleBtn.disabled = false;
+              btnLabel.textContent = 'Grant YouTube Permission';
+              setStatus('err', 'Google signed in without "View your YouTube account" (youtube.readonly) checked. Tap Grant YouTube Permission above and tick that permission box on the consent screen.');
+              return;
+            }
+          }
+        } catch (_) {}
+        btnLabel.textContent = 'Linking YouTube Music...';
+      }
+
       const res = await fetch(`${workerUrl}/api/auth/firebase/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -258,10 +285,18 @@
 
       sessionStorage.removeItem('muxis_oauth_state');
       sessionStorage.removeItem('muxis_oauth_yt');
-      heading.textContent = wantYoutubeScope ? 'YouTube / Google Authorized!' : 'Signed In with Google!';
+      heading.textContent = wantYoutubeScope ? 'YouTube Music Authorized!' : 'Signed In with Google!';
       subtitle.textContent = `Connected ${data.email || user.email} to MUXIS Cloud on Cloudflare D1.`;
       googleBtn.style.display = 'none';
-      setStatus('ok', 'Your profile & sync session are saved in Cloudflare. You can close this browser tab and return to MUXIS.');
+      setStatus('ok', 'Your profile & sync session are saved in Cloudflare. Returning to MUXIS...');
+
+      if (wantYoutubeScope && window.opener && !window.opener.closed) {
+        try {
+          window.opener.postMessage({ type: 'muxis_yt_oauth', status: 'complete', state: oauthState }, '*');
+        } catch (_) {}
+        setTimeout(() => { try { window.close(); } catch (_) {} }, 450);
+        return;
+      }
 
       if (data.redirect_url && (data.redirect_url.startsWith('muxis://') || data.redirect_url.startsWith('http://localhost:') || data.redirect_url.startsWith('https://muxis.pages.dev') || data.redirect_url.startsWith('https://didaralif.github.io/muxis'))) {
         returnLink.href = data.redirect_url;

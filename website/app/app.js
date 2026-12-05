@@ -2773,25 +2773,48 @@
     return { id: t.id, track_uri: uri, title: t.title, artist: t.artist || 'MUXIS', album: t.album || '', artwork: t.artwork || t.artworkUrl || '', url: t.url || t.streamUrl || '', badge: t.badge || t.audioFormat || 'TRACK' };
   }
 
+  function buildArtworkTile(artUrl, fallbackChar = '&#9835;') {
+    const artDiv = document.createElement('div'); artDiv.className = 'sq-art';
+    if (artUrl) {
+      const img = document.createElement('img');
+      img.src = artUrl; img.alt = '';
+      img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+      img.onerror = () => { artDiv.innerHTML = `<span>${fallbackChar}</span>`; };
+      artDiv.appendChild(img);
+    } else {
+      artDiv.innerHTML = `<span>${fallbackChar}</span>`;
+    }
+    return artDiv;
+  }
+
   function renderCarousel(elId, list) {
     const wrap = document.getElementById(elId); wrap.innerHTML = '';
     list.forEach((tr) => {
       const c = document.createElement('div'); c.className = 'muxis-sq-card liquid-card';
-      const artDiv = document.createElement('div'); artDiv.className = 'sq-art';
-      const artUrl = tr.artwork || tr.artworkUrl;
-      if (artUrl) {
-        const img = document.createElement('img');
-        img.src = artUrl; img.alt = '';
-        img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
-        img.onerror = () => { artDiv.innerHTML = '<span>&#9835;</span>'; };
-        artDiv.appendChild(img);
-      } else {
-        artDiv.innerHTML = '<span>&#9835;</span>';
-      }
       const st = document.createElement('strong'); st.textContent = tr.title;
       const sm = document.createElement('small'); sm.textContent = tr.artist || '';
-      c.append(artDiv, st, sm);
+      c.append(buildArtworkTile(tr.artwork || tr.artworkUrl), st, sm);
       c.addEventListener('click', () => playTrack(tr, list));
+      wrap.appendChild(c);
+    });
+  }
+
+  function renderPlaylistCardCarousel(wrap, playlists, platformKey, fallbackBadge) {
+    wrap.innerHTML = '';
+    playlists.forEach((pl) => {
+      const c = document.createElement('div'); c.className = 'muxis-sq-card liquid-card';
+      const artUrl = pl.artworkUrl || pl.tracks?.[0]?.artworkUrl || pl.tracks?.[0]?.artwork || '';
+      const st = document.createElement('strong'); st.textContent = pl.title || 'Playlist';
+      const cnt = pl.trackCount || (pl.tracks || []).length;
+      const sm = document.createElement('small'); sm.textContent = cnt ? `${cnt} tracks` : (pl.description || fallbackBadge || 'Playlist');
+      c.append(buildArtworkTile(artUrl, fallbackBadge || '&#9835;'), st, sm);
+      c.addEventListener('click', () => {
+        activePlatformKey = platformKey;
+        activePlatformSubTab = 'playlists';
+        platformSearchResults = null;
+        switchTab('platform');
+        openAndHydrateHubPlaylist(pl);
+      });
       wrap.appendChild(c);
     });
   }
@@ -3275,6 +3298,34 @@
   }
 
   async function completePendingOAuth() {
+    const ytState = localStorage.getItem('muxis_yt_pending_state');
+    const ytSecret = localStorage.getItem('muxis_yt_pending_secret');
+    const ytTs = Number(localStorage.getItem('muxis_yt_pending_ts') || '0');
+    if (ytState && ytSecret && authToken) {
+      if (ytTs && Date.now() - ytTs > 5 * 60 * 1000) {
+        localStorage.removeItem('muxis_yt_pending_state');
+        localStorage.removeItem('muxis_yt_pending_secret');
+        localStorage.removeItem('muxis_yt_pending_ts');
+      } else {
+        try {
+          const poll = await fetch(`${WORKER_URL}/api/auth/google/poll`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ state: ytState, poll_secret: ytSecret })
+          });
+          const pData = await poll.json().catch(() => ({}));
+          if (pData.status === 'complete' || pData.status === 'error' || pData.status === 'expired') {
+            localStorage.removeItem('muxis_yt_pending_state');
+            localStorage.removeItem('muxis_yt_pending_secret');
+            localStorage.removeItem('muxis_yt_pending_ts');
+            if (pData.status === 'complete') {
+              await finishGoogleYouTubeConnect(pData);
+              return;
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
     const srvState = localStorage.getItem('muxis_sp_srv_state');
     const srvSecret = localStorage.getItem('muxis_sp_srv_poll_secret');
     const srvStatus = localStorage.getItem('muxis_sp_srv_return_status');
@@ -3438,19 +3489,64 @@
       const data = platformLinks[k];
       if (!data?.isConnected) return;
       const m = PLATFORM_META[k];
-      const hubTracks = (
-        data.recommendedTracks?.length
-          ? data.recommendedTracks
-          : (data.likedTracks?.length ? data.likedTracks : data.playlists?.find((p) => p.tracks?.length)?.tracks)
-      ) || [];
+      const pls = data.playlists || [];
+      const liked = data.likedTracks || [];
+      const rec = data.recommendedTracks || [];
       const block = document.createElement('div');
       block.className = 'platform-home-block';
-      const cid = `home-hub-carousel-${k}`;
-      block.innerHTML = `<div class="sec-head"><div><h2>${m.name} &mdash; Stream Hub</h2><span class="sec-sub"></span></div><button type="button" class="link-action">Open Hub &rarr;</button></div><div id="${cid}" class="cards-carousel"></div>`;
-      block.querySelector('.sec-sub').textContent = `${data.displayName || 'Connected'} • ${(data.playlists || []).length} Playlists • ${(data.likedTracks || []).length} Tracks`;
+      block.innerHTML = `<div class="sec-head"><div><h2>${m.name} &mdash; Stream Hub</h2><span class="sec-sub"></span></div><button type="button" class="link-action">Open Hub &rarr;</button></div>`;
+      block.querySelector('.sec-sub').textContent = `${data.displayName || 'Connected'} • ${pls.length} Playlists • ${liked.length} Liked`;
       block.querySelector('.link-action').addEventListener('click', () => openPlatformHub(k));
-      hubsWrap.appendChild(block);
-      renderCarousel(cid, hubTracks.slice(0, 12));
+
+      if (k === 'youtube' && data.planBadge === 'Google Account · YT Hub') {
+        const warn = document.createElement('div');
+        warn.className = 'yt-scope-banner';
+        warn.innerHTML = `<p>YouTube Music library permission isn&rsquo;t granted yet — reconnect Google and keep &ldquo;View your YouTube account&rdquo; checked to sync playlists &amp; Liked Songs.</p><button type="button" class="prism-btn-sm">Reconnect Google</button>`;
+        warn.querySelector('button').addEventListener('click', () => openPlatformConnectModal('youtube'));
+        block.appendChild(warn);
+      }
+
+      if (pls.length) {
+        const sh = document.createElement('div'); sh.className = 'hub-subhead';
+        sh.innerHTML = `<h3>Playlists &amp; Featured Albums</h3><span>${pls.length}</span>`;
+        const plCar = document.createElement('div'); plCar.className = 'cards-carousel';
+        block.append(sh, plCar);
+        renderPlaylistCardCarousel(plCar, pls.slice(0, 12), k, m.badge);
+      }
+
+      if (rec.length) {
+        const cid = `home-hub-carousel-${k}-rec`;
+        const sh = document.createElement('div'); sh.className = 'hub-subhead';
+        sh.innerHTML = `<h3>Featured Songs &amp; Picks</h3><span>${rec.length}</span>`;
+        const car = document.createElement('div'); car.id = cid; car.className = 'cards-carousel';
+        block.append(sh, car);
+        hubsWrap.appendChild(block);
+        renderCarousel(cid, rec.slice(0, 12));
+      } else {
+        hubsWrap.appendChild(block);
+      }
+
+      if (liked.length) {
+        const cid = `home-hub-carousel-${k}-liked`;
+        const sh = document.createElement('div'); sh.className = 'hub-subhead';
+        sh.innerHTML = `<h3>Liked Songs</h3><button type="button" class="link-action">See All &rarr;</button>`;
+        sh.querySelector('button').addEventListener('click', () => {
+          activePlatformKey = k; activePlatformSubTab = 'liked'; platformSearchResults = null;
+          switchTab('platform'); renderPlatformHub();
+        });
+        const car = document.createElement('div'); car.id = cid; car.className = 'cards-carousel';
+        block.append(sh, car);
+        renderCarousel(cid, liked.slice(0, 12));
+      }
+
+      if (!pls.length && !rec.length && !liked.length) {
+        const syncRow = document.createElement('div');
+        syncRow.className = 'settings-card liquid-card';
+        syncRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;';
+        syncRow.innerHTML = `<span class="sec-sub">No ${m.name} library items synced yet.</span><button type="button" class="prism-btn-sm">&#8635; Sync Now</button>`;
+        syncRow.querySelector('button').addEventListener('click', () => syncPlatformHub(k));
+        block.appendChild(syncRow);
+      }
     });
   }
 
@@ -3535,6 +3631,14 @@
     });
 
     const content = body.querySelector('#hub-tab-content');
+    if (activePlatformKey === 'youtube' && data.planBadge === 'Google Account · YT Hub') {
+      const warn = document.createElement('div');
+      warn.className = 'yt-scope-banner';
+      warn.innerHTML = `<p>Connected with Google Sign-In only — YouTube library permission wasn&rsquo;t granted yet, so personal playlists and Liked Songs are hidden. Reconnect Google and keep &ldquo;View your YouTube account&rdquo; checked.</p><button type="button" class="prism-btn-sm">Reconnect Google</button>`;
+      warn.querySelector('button').addEventListener('click', () => openPlatformConnectModal('youtube'));
+      content.appendChild(warn);
+    }
+
     if (Array.isArray(platformSearchResults)) {
       const clr = document.createElement('button'); clr.type = 'button'; clr.className = 'ghost-btn-sm'; clr.style.alignSelf = 'flex-start'; clr.textContent = 'Clear Search';
       clr.addEventListener('click', () => { platformSearchResults = null; renderPlatformHub(); });
@@ -3596,11 +3700,23 @@
       return;
     }
 
+    const pls = data.playlists || [];
+    if (activePlatformSubTab === 'picks' && pls.length) {
+      const sh = document.createElement('div'); sh.className = 'hub-subhead';
+      sh.innerHTML = `<h3>Playlists &amp; Featured Albums</h3><button type="button" class="link-action">All ${pls.length} &rarr;</button>`;
+      sh.querySelector('button').addEventListener('click', () => {
+        activePlatformSubTab = 'playlists'; openHubPlaylistId = null; renderPlatformHub();
+      });
+      const car = document.createElement('div'); car.className = 'cards-carousel';
+      content.append(sh, car);
+      renderPlaylistCardCarousel(car, pls.slice(0, 12), activePlatformKey, m.badge);
+    }
+
     const trackList = activePlatformSubTab === 'liked' ? (data.likedTracks || []) : ((data.recommendedTracks?.length ? data.recommendedTracks : data.likedTracks) || []);
     if (trackList.length) {
       const topActionRow = document.createElement('div');
-      topActionRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;';
-      topActionRow.innerHTML = `<span class="sec-sub">${trackList.length} playable tracks</span><div style="display:flex;gap:6px;"><button type="button" class="ghost-btn-sm">&#11015; Download All</button><button type="button" class="prism-btn-sm">&#9654; Play All</button></div>`;
+      topActionRow.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 4px;';
+      topActionRow.innerHTML = `<span class="sec-sub">${activePlatformSubTab === 'picks' ? 'Featured Songs &middot; ' : ''}${trackList.length} playable tracks</span><div style="display:flex;gap:6px;"><button type="button" class="ghost-btn-sm">&#11015; Download All</button><button type="button" class="prism-btn-sm">&#9654; Play All</button></div>`;
       const topBtns = topActionRow.querySelectorAll('button');
       topBtns[0].addEventListener('click', () => downloadPlaylistToDevice(trackList, m.name));
       topBtns[1].addEventListener('click', () => playTrack(trackList[0], trackList));
@@ -3608,12 +3724,13 @@
       const stackEl = document.createElement('div'); stackEl.className = 'track-stack';
       renderTrackRows(stackEl, trackList);
       content.appendChild(stackEl);
-    } else {
+    } else if (activePlatformSubTab === 'liked' || !pls.length) {
       const emp = document.createElement('div');
       emp.className = 'settings-card liquid-card';
       emp.style.cssText = 'text-align:center;padding:22px 16px;';
-      emp.innerHTML = `<strong style="display:block;font-size:14px;margin-bottom:6px;">${activePlatformSubTab === 'liked' ? `No Liked Tracks Synced Yet` : `No Featured Picks Cached Yet`}</strong><p class="sec-sub" style="margin-bottom:14px;">Tap Sync Now to pull fresh tracks from ${m.name}, or search above to stream anything live.</p><button type="button" class="prism-btn-sm">&#8635; Sync ${m.name} Picks</button>`;
-      emp.querySelector('button').addEventListener('click', () => syncPlatformHub(activePlatformKey));
+      const needYtPerm = activePlatformKey === 'youtube' && data.planBadge === 'Google Account · YT Hub' && activePlatformSubTab === 'liked';
+      emp.innerHTML = `<strong style="display:block;font-size:14px;margin-bottom:6px;">${activePlatformSubTab === 'liked' ? 'No Liked Tracks Synced Yet' : 'No Featured Picks Cached Yet'}</strong><p class="sec-sub" style="margin-bottom:14px;">${needYtPerm ? 'Grant YouTube library permission when signing in with Google to import your personal Liked Songs.' : `Tap Sync Now to pull fresh tracks from ${m.name}, or search above to stream anything live.`}</p><button type="button" class="prism-btn-sm">${needYtPerm ? 'Reconnect Google' : `&#8635; Sync ${m.name} Picks`}</button>`;
+      emp.querySelector('button').addEventListener('click', () => needYtPerm ? openPlatformConnectModal('youtube') : syncPlatformHub(activePlatformKey));
       content.appendChild(emp);
     }
   }
@@ -3846,6 +3963,32 @@
     await startSpotifyPkceFlow();
   }
 
+  async function finishGoogleYouTubeConnect(pData, errEl = null) {
+    if (!pData?.youtube_access_token) {
+      const msg = 'Google sign-in did not include YouTube library permission. Please try again and keep "View your YouTube account" checked.';
+      if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { showToast(msg); }
+      return false;
+    }
+    const cRes = await fetch(`${WORKER_URL}/api/stream/links/connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' },
+      body: JSON.stringify({ platform: 'youtube', mode: 'oauth_token', accessToken: pData.youtube_access_token })
+    });
+    const cData = await cRes.json().catch(() => ({}));
+    if (!cRes.ok || !cData.connection) {
+      const msg = cData.error || 'Could not sync YouTube library after sign-in.';
+      if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { showToast(msg); }
+      return false;
+    }
+    platformLinks.youtube = cData.connection;
+    saveJson('muxis_pwa_platform_links', platformLinks);
+    document.getElementById('platform-connect-backdrop')?.classList.remove('open');
+    renderStreamingPlatformUI();
+    openPlatformHub('youtube');
+    showToast('YouTube Music library synced!');
+    return true;
+  }
+
   async function startGoogleYouTubeOAuth() {
     const errEl = document.getElementById('pc-error-box');
     const oauthBtn = document.getElementById('pc-oauth-btn');
@@ -3862,14 +4005,28 @@
         oauthBtn.disabled = false; oauthBtn.textContent = 'Continue with Google (YouTube Music)';
         return;
       }
+      localStorage.setItem('muxis_yt_pending_state', start.state);
+      localStorage.setItem('muxis_yt_pending_secret', pollSecret);
+      localStorage.setItem('muxis_yt_pending_ts', String(Date.now()));
       const popup = window.open(start.auth_url, '_blank', 'width=480,height=660');
       const deadline = Date.now() + 3 * 60 * 1000;
-      const timer = setInterval(async () => {
-        if (Date.now() > deadline) {
-          clearInterval(timer);
-          oauthBtn.disabled = false; oauthBtn.textContent = 'Continue with Google (YouTube Music)';
-          return;
-        }
+      let finished = false;
+      let closedChecks = 0;
+
+      const cleanup = () => {
+        if (finished) return;
+        finished = true;
+        clearInterval(timer);
+        window.removeEventListener('message', onMsg);
+        localStorage.removeItem('muxis_yt_pending_state');
+        localStorage.removeItem('muxis_yt_pending_secret');
+        localStorage.removeItem('muxis_yt_pending_ts');
+        oauthBtn.disabled = false; oauthBtn.textContent = 'Continue with Google (YouTube Music)';
+      };
+
+      const pollOnce = async () => {
+        if (finished) return;
+        if (Date.now() > deadline) { cleanup(); return; }
         try {
           const poll = await fetch(`${WORKER_URL}/api/auth/google/poll`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -3878,42 +4035,27 @@
           if (!poll.ok) return;
           const pData = await poll.json();
           if (pData.status === 'complete') {
-            clearInterval(timer);
+            cleanup();
             try { if (popup && !popup.closed) popup.close(); } catch (_) {}
-            oauthBtn.disabled = false; oauthBtn.textContent = 'Continue with Google (YouTube Music)';
-            const ytPayload = pData.youtube_access_token
-              ? { platform: 'youtube', mode: 'oauth_token', accessToken: pData.youtube_access_token }
-              : {
-                  platform: 'youtube',
-                  mode: 'google_hub',
-                  profileUrl: pData.user?.display_name || pData.user?.email || 'YouTube Music Listener',
-                  sapisid: pData.user?.avatar_url || ''
-                };
-            const cRes = await fetch(`${WORKER_URL}/api/stream/links/connect`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' },
-              body: JSON.stringify(ytPayload)
-            });
-            const cData = await cRes.json();
-            if (!cRes.ok || !cData.connection) {
-              errEl.textContent = cData.error || 'Could not sync YouTube library after sign-in.';
-              errEl.style.display = 'block';
-              return;
-            }
-            platformLinks.youtube = cData.connection;
-            saveJson('muxis_pwa_platform_links', platformLinks);
-            document.getElementById('platform-connect-backdrop').classList.remove('open');
-            renderStreamingPlatformUI();
-            openPlatformHub('youtube');
-            showToast('YouTube Music signed in via Google!');
+            await finishGoogleYouTubeConnect(pData, errEl);
           } else if (pData.status === 'error' || pData.status === 'expired') {
-            clearInterval(timer);
-            oauthBtn.disabled = false; oauthBtn.textContent = 'Continue with Google (YouTube Music)';
+            cleanup();
             errEl.textContent = pData.error || 'Google sign-in expired or cancelled.';
             errEl.style.display = 'block';
+          } else if (popup && popup.closed) {
+            closedChecks += 1;
+            if (closedChecks >= 3) cleanup();
           }
         } catch (_) {}
-      }, 1300);
+      };
+
+      const onMsg = (ev) => {
+        if (ev?.data?.type === 'muxis_yt_oauth' && ev.data.state === start.state) {
+          pollOnce();
+        }
+      };
+      window.addEventListener('message', onMsg);
+      const timer = setInterval(pollOnce, 1300);
     } catch (_) {
       oauthBtn.disabled = false; oauthBtn.textContent = 'Continue with Google (YouTube Music)';
       errEl.textContent = 'Could not reach MUXIS Cloud.';

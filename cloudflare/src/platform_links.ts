@@ -720,17 +720,24 @@ function extractYtPlaylistsFromBrowse(data: unknown): PlatformPlaylistDTO[] {
           ?.browseId as string) || '';
       const runs = (((twoRow.title as Record<string, unknown>)?.runs as Array<{ text?: string }>) ?? []);
       const title = runs[0]?.text?.trim() || '';
-      if (browseId && title && (browseId.startsWith('VL') || browseId.startsWith('PL') || browseId.startsWith('RD')) && !seen.has(browseId)) {
+      const isCollection =
+        browseId.startsWith('VL') ||
+        browseId.startsWith('PL') ||
+        browseId.startsWith('RD') ||
+        browseId.startsWith('MPREb_') ||
+        browseId.startsWith('OLAK5uy_');
+      if (browseId && title && isCollection && !seen.has(browseId)) {
         seen.add(browseId);
         const subRuns = (((twoRow.subtitle as Record<string, unknown>)?.runs as Array<{ text?: string }>) ?? []);
-        const sub = subRuns.map((r) => r.text ?? '').join('');
+        const sub = subRuns.map((r) => r.text ?? '').join('').trim();
         const thumbs =
           (((twoRow.thumbnailRenderer as Record<string, unknown>)?.musicThumbnailRenderer as Record<string, unknown>)
             ?.thumbnail as Record<string, unknown>)?.thumbnails as Array<{ url?: string }> | undefined;
+        const isAlbum = browseId.startsWith('MPREb_') || browseId.startsWith('OLAK5uy_');
         out.push({
           id: browseId,
           title,
-          description: sub || 'YouTube Music Playlist',
+          description: sub || (isAlbum ? 'YouTube Music Album' : 'YouTube Music Playlist'),
           artworkUrl: thumbs?.length ? thumbs[thumbs.length - 1].url ?? null : null,
           trackCount: 0,
           tracks: [],
@@ -742,6 +749,85 @@ function extractYtPlaylistsFromBrowse(data: unknown): PlatformPlaylistDTO[] {
     }
   }
   walk(data);
+  return out;
+}
+
+function extractYtTwoRowTracks(data: unknown): StreamTrackDTO[] {
+  const out: StreamTrackDTO[] = [];
+  const seen = new Set<string>();
+  function walk(node: unknown) {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    if (!node || typeof node !== 'object') return;
+    const obj = node as Record<string, unknown>;
+    const twoRow = obj.musicTwoRowItemRenderer as Record<string, unknown> | undefined;
+    if (twoRow) {
+      const nav = twoRow.navigationEndpoint as Record<string, unknown> | undefined;
+      const vid =
+        ((nav?.watchEndpoint as Record<string, unknown>)?.videoId as string) ||
+        ((((((twoRow.thumbnailOverlay as Record<string, unknown>)?.musicItemThumbnailOverlayRenderer as Record<string, unknown>)
+          ?.content as Record<string, unknown>)?.musicPlayButtonRenderer as Record<string, unknown>)
+          ?.playNavigationEndpoint as Record<string, unknown>)?.watchEndpoint as Record<string, unknown>)?.videoId as string;
+      const runs = (((twoRow.title as Record<string, unknown>)?.runs as Array<{ text?: string }>) ?? []);
+      const title = runs[0]?.text?.trim() || '';
+      if (vid && title && !seen.has(vid)) {
+        seen.add(vid);
+        const subRuns = (((twoRow.subtitle as Record<string, unknown>)?.runs as Array<{ text?: string }>) ?? []);
+        const subTokens = subRuns
+          .map((r) => (r.text ?? '').trim())
+          .filter((t) => t && !['•', '·', 'song', 'video', 'single', 'ep', 'album'].includes(t.toLowerCase()));
+        const artist = subTokens[0] || 'YouTube Music';
+        const thumbs =
+          (((twoRow.thumbnailRenderer as Record<string, unknown>)?.musicThumbnailRenderer as Record<string, unknown>)
+            ?.thumbnail as Record<string, unknown>)?.thumbnails as Array<{ url?: string }> | undefined;
+        out.push({
+          id: `yt-${vid}`,
+          title,
+          artist,
+          album: 'YouTube Music Featured',
+          durationSec: 210,
+          artworkUrl: thumbs?.length ? thumbs[thumbs.length - 1].url ?? null : null,
+          source: 'youtube',
+          audioFormat: 'AAC Audio',
+        });
+      }
+    }
+    for (const v of Object.values(obj)) {
+      if (v && typeof v === 'object') walk(v);
+    }
+  }
+  walk(data);
+  return out;
+}
+
+function mergeYtPlaylists(primary: PlatformPlaylistDTO[], secondary: PlatformPlaylistDTO[], maxTotal = 45): PlatformPlaylistDTO[] {
+  const out: PlatformPlaylistDTO[] = [];
+  const seen = new Set<string>();
+  for (const list of [primary, secondary]) {
+    for (const p of list) {
+      const normKey = p.id.replace(/^VL/, '');
+      if (!p.id || seen.has(p.id) || seen.has(normKey)) continue;
+      seen.add(p.id);
+      seen.add(normKey);
+      out.push(p);
+      if (out.length >= maxTotal) return out;
+    }
+  }
+  return out;
+}
+
+function mergeYtTracks(groups: StreamTrackDTO[][], maxTotal = 50): StreamTrackDTO[] {
+  const out: StreamTrackDTO[] = [];
+  const seen = new Set<string>();
+  for (const g of groups) {
+    for (const t of g) {
+      if (!t.id || !seen.add(t.id)) continue;
+      out.push(t);
+      if (out.length >= maxTotal) return out;
+    }
+  }
   return out;
 }
 
@@ -809,7 +895,7 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
   if (cred.mode === 'oauth_token' && cred.accessToken) {
     const ytBearer = cred.accessToken.trim().replace(/^Bearer\s+/i, '');
     const gHeaders = { Authorization: `Bearer ${ytBearer}`, Accept: 'application/json' };
-    const [uiRes, chRes, plRes, likeRes, chartsRes, homeRes] = await Promise.all([
+    const [uiRes, chRes, plRes, lmRes, likeRes, homeFeedRes, exploreRes, chartsRes] = await Promise.all([
       fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
         headers: gHeaders,
         signal: AbortSignal.timeout(6000),
@@ -818,23 +904,32 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
         headers: gHeaders,
         signal: AbortSignal.timeout(7000),
       }).catch(() => null),
-      fetch('https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=25', {
+      fetch('https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=35', {
         headers: gHeaders,
         signal: AbortSignal.timeout(7000),
       }).catch(() => null),
-      fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=25', {
+      fetch('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=LM&maxResults=35', {
+        headers: gHeaders,
+        signal: AbortSignal.timeout(7000),
+      }).catch(() => null),
+      fetch('https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&myRating=like&maxResults=35', {
         headers: gHeaders,
         signal: AbortSignal.timeout(7000),
       }).catch(() => null),
       fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
         method: 'POST',
         headers: baseHeaders,
-        body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_charts' }),
+        body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_home' }),
       }).catch(() => null),
       fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
         method: 'POST',
         headers: baseHeaders,
         body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_explore' }),
+      }).catch(() => null),
+      fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_charts' }),
       }).catch(() => null),
     ]);
 
@@ -842,8 +937,23 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
       ? ((await uiRes.json()) as { name?: string; email?: string; picture?: string })
       : null;
 
-    if (!userInfo && !chRes?.ok && !plRes?.ok && !likeRes?.ok) {
+    if (!userInfo && !chRes?.ok && !plRes?.ok && !likeRes?.ok && !lmRes?.ok) {
       throw new Error('Google sign-in token expired or invalid. Please sign in with Google again.');
+    }
+
+    if (!chRes?.ok && !plRes?.ok && !likeRes?.ok && !lmRes?.ok) {
+      const errText = plRes ? await plRes.text().catch(() => '') : '';
+      if (errText.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') || errText.includes('insufficientPermissions')) {
+        throw new Error(
+          'Google Sign-In completed without YouTube read access (youtube.readonly). Tap Reconnect Google and check "View your YouTube account" on the consent screen — or link a YouTube Playlist URL / Cookie.'
+        );
+      }
+      if (errText.includes('accessNotConfigured') || errText.includes('API has not been used')) {
+        throw new Error(
+          'YouTube Data API v3 is not enabled on the Google Cloud project yet. Enable youtube.googleapis.com in GCP Console or paste a YouTube Playlist URL / Cookie.'
+        );
+      }
+      throw new Error('Could not read your YouTube Music library from Google. Please grant YouTube permission or try Cookie / Playlist Link.');
     }
 
     const chJson = chRes?.ok
@@ -860,24 +970,58 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
           }>;
         })
       : null;
-    const playlists: PlatformPlaylistDTO[] = (plJson?.items ?? [])
+    const personalPlaylists: PlatformPlaylistDTO[] = (plJson?.items ?? [])
       .filter((p) => p.id && p.snippet?.title)
       .map((p) => ({
         id: p.id!,
         title: p.snippet!.title!,
-        description: p.snippet?.description || 'YouTube Music Library',
+        description: p.snippet?.description || 'Your YouTube Music Playlist',
         artworkUrl: p.snippet?.thumbnails?.high?.url || p.snippet?.thumbnails?.medium?.url || null,
         trackCount: p.contentDetails?.itemCount ?? 0,
         tracks: [],
       }));
 
-    if (playlists.length) {
-      const firstPlRes = await fetch(
-        `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(playlists[0].id)}&maxResults=25`,
-        { headers: gHeaders }
-      ).catch(() => null);
-      if (firstPlRes?.ok) {
-        const fp = (await firstPlRes.json()) as {
+    if (personalPlaylists.length) {
+      await Promise.all(
+        personalPlaylists.slice(0, 6).map(async (pl) => {
+          const itemRes = await fetch(
+            `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(pl.id)}&maxResults=30`,
+            { headers: gHeaders, signal: AbortSignal.timeout(7000) }
+          ).catch(() => null);
+          if (!itemRes?.ok) return;
+          const fp = (await itemRes.json()) as {
+            items?: Array<{
+              snippet?: {
+                title?: string;
+                videoOwnerChannelTitle?: string;
+                channelTitle?: string;
+                resourceId?: { videoId?: string };
+                thumbnails?: { high?: { url?: string }; medium?: { url?: string } };
+              };
+            }>;
+          };
+          pl.tracks = (fp.items ?? [])
+            .filter((it) => it.snippet?.resourceId?.videoId && it.snippet?.title && it.snippet.title !== 'Private video')
+            .map((it) => ({
+              id: `yt-${it.snippet!.resourceId!.videoId}`,
+              title: it.snippet!.title!,
+              artist: (it.snippet!.videoOwnerChannelTitle || it.snippet!.channelTitle || 'YouTube Music').replace(/\s*-\s*Topic$/i, ''),
+              album: pl.title,
+              durationSec: 210,
+              artworkUrl: it.snippet!.thumbnails?.high?.url || it.snippet!.thumbnails?.medium?.url || null,
+              source: 'youtube',
+              audioFormat: 'YouTube Google OAuth',
+            }));
+          if (pl.tracks.length && !pl.artworkUrl) {
+            pl.artworkUrl = pl.tracks[0].artworkUrl ?? null;
+          }
+          pl.trackCount = Math.max(pl.trackCount, pl.tracks.length);
+        })
+      );
+    }
+
+    const lmJson = lmRes?.ok
+      ? ((await lmRes.json()) as {
           items?: Array<{
             snippet?: {
               title?: string;
@@ -887,21 +1031,20 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
               thumbnails?: { high?: { url?: string }; medium?: { url?: string } };
             };
           }>;
-        };
-        playlists[0].tracks = (fp.items ?? [])
-          .filter((it) => it.snippet?.resourceId?.videoId && it.snippet?.title && it.snippet.title !== 'Private video')
-          .map((it) => ({
-            id: `yt-${it.snippet!.resourceId!.videoId}`,
-            title: it.snippet!.title!,
-            artist: it.snippet!.videoOwnerChannelTitle || it.snippet!.channelTitle || 'YouTube Music',
-            album: playlists[0].title,
-            durationSec: 210,
-            artworkUrl: it.snippet!.thumbnails?.high?.url || it.snippet!.thumbnails?.medium?.url || null,
-            source: 'youtube',
-            audioFormat: 'YouTube Google OAuth',
-          }));
-      }
-    }
+        })
+      : null;
+    const lmLikedTracks: StreamTrackDTO[] = (lmJson?.items ?? [])
+      .filter((it) => it.snippet?.resourceId?.videoId && it.snippet?.title && it.snippet.title !== 'Private video')
+      .map((it) => ({
+        id: `yt-${it.snippet!.resourceId!.videoId}`,
+        title: it.snippet!.title!,
+        artist: (it.snippet!.videoOwnerChannelTitle || it.snippet!.channelTitle || 'YouTube Music').replace(/\s*-\s*Topic$/i, ''),
+        album: 'YouTube Liked Music',
+        durationSec: 210,
+        artworkUrl: it.snippet!.thumbnails?.high?.url || it.snippet!.thumbnails?.medium?.url || null,
+        source: 'youtube',
+        audioFormat: 'YouTube Liked Music',
+      }));
 
     const likeJson = likeRes?.ok
       ? ((await likeRes.json()) as {
@@ -911,7 +1054,7 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
           }>;
         })
       : null;
-    const likedTracks: StreamTrackDTO[] = (likeJson?.items ?? [])
+    const ratedLikedTracks: StreamTrackDTO[] = (likeJson?.items ?? [])
       .filter((v) => v.id && v.snippet?.title)
       .map((v) => ({
         id: `yt-${v.id}`,
@@ -924,31 +1067,36 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
         audioFormat: 'YouTube Google OAuth',
       }));
 
-    const chartTracks = chartsRes?.ok ? extractResponsiveItems(await chartsRes.json()).slice(0, 20) : [];
-    const exploreRaw = homeRes?.ok ? await homeRes.json() : null;
-    const explorePlaylists = exploreRaw ? extractYtPlaylistsFromBrowse(exploreRaw).slice(0, 12) : [];
-    const exploreTracks = exploreRaw ? extractResponsiveItems(exploreRaw).slice(0, 16) : [];
-    const edgeMix = !playlists.length || !chartTracks.length ? await fetchYtEdgeMixes(baseHeaders) : { playlists: [], tracks: [] };
+    const likedTracks = mergeYtTracks([lmLikedTracks, ratedLikedTracks], 50);
 
-    if (!playlists.length) {
-      if (chartTracks.length) {
-        playlists.push({
-          id: 'FEmusic_charts',
-          title: 'YouTube Music Top Charts',
-          description: 'Live YouTube Music global charts',
-          artworkUrl: chartTracks[0]?.artworkUrl ?? null,
-          trackCount: chartTracks.length,
-          tracks: chartTracks,
-        });
-      }
-      playlists.push(...edgeMix.playlists, ...explorePlaylists);
-    }
+    const homeFeedRaw = homeFeedRes?.ok ? await homeFeedRes.json() : null;
+    const exploreRaw = exploreRes?.ok ? await exploreRes.json() : null;
+    const chartsRaw = chartsRes?.ok ? await chartsRes.json() : null;
 
-    const finalLiked = likedTracks.length
-      ? likedTracks
-      : (exploreTracks.length ? exploreTracks : (chartTracks.length ? chartTracks : edgeMix.tracks));
-    const finalRecommended = chartTracks.length ? chartTracks : (edgeMix.tracks.length ? edgeMix.tracks : finalLiked);
-    const hasPersonalYtApi = Boolean(chRes?.ok || plRes?.ok || likeRes?.ok);
+    const homeFeaturedPlaylists = homeFeedRaw ? extractYtPlaylistsFromBrowse(homeFeedRaw).slice(0, 14) : [];
+    const exploreFeaturedPlaylists = exploreRaw ? extractYtPlaylistsFromBrowse(exploreRaw).slice(0, 10) : [];
+    const exploreTwoRowTracks = exploreRaw ? extractYtTwoRowTracks(exploreRaw).slice(0, 20) : [];
+    const exploreRespTracks = exploreRaw ? extractResponsiveItems(exploreRaw).slice(0, 16) : [];
+    const chartTracks = chartsRaw ? extractResponsiveItems(chartsRaw).slice(0, 20) : [];
+
+    const edgeMix =
+      !personalPlaylists.length && !homeFeaturedPlaylists.length
+        ? await fetchYtEdgeMixes(baseHeaders)
+        : { playlists: [], tracks: [] };
+
+    const playlists = mergeYtPlaylists(
+      personalPlaylists,
+      [...homeFeaturedPlaylists, ...exploreFeaturedPlaylists, ...edgeMix.playlists],
+      45
+    );
+
+    const recommendedTracks = mergeYtTracks(
+      [exploreTwoRowTracks, exploreRespTracks, chartTracks, edgeMix.tracks, personalPlaylists[0]?.tracks ?? [], likedTracks],
+      30
+    );
+
+    const finalLiked = likedTracks.length ? likedTracks : recommendedTracks.slice(0, 20);
+    const hasPersonalYtApi = Boolean(chRes?.ok || plRes?.ok || likeRes?.ok || lmRes?.ok);
 
     return {
       displayName: chItem?.title || userInfo?.name || userInfo?.email || 'YouTube Music Account',
@@ -956,19 +1104,45 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
       planBadge: hasPersonalYtApi ? 'Google YouTube Linked' : 'Google Account · YT Hub',
       playlists,
       likedTracks: finalLiked,
-      recommendedTracks: finalRecommended,
+      recommendedTracks,
     };
   }
 
   if (cred.mode === 'google_hub') {
-    const edgeMix = await fetchYtEdgeMixes(baseHeaders);
+    const [homeRes, exploreRes, chartsRes, edgeMix] = await Promise.all([
+      fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_home' }),
+      }).catch(() => null),
+      fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_explore' }),
+      }).catch(() => null),
+      fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_charts' }),
+      }).catch(() => null),
+      fetchYtEdgeMixes(baseHeaders),
+    ]);
+    const homeRaw = homeRes?.ok ? await homeRes.json() : null;
+    const exploreRaw = exploreRes?.ok ? await exploreRes.json() : null;
+    const chartsRaw = chartsRes?.ok ? await chartsRes.json() : null;
+    const homePls = homeRaw ? extractYtPlaylistsFromBrowse(homeRaw).slice(0, 12) : [];
+    const explorePls = exploreRaw ? extractYtPlaylistsFromBrowse(exploreRaw).slice(0, 8) : [];
+    const exploreTracks = exploreRaw ? extractYtTwoRowTracks(exploreRaw).slice(0, 18) : [];
+    const chartTracks = chartsRaw ? extractResponsiveItems(chartsRaw).slice(0, 20) : [];
+    const playlists = mergeYtPlaylists(homePls, [...explorePls, ...edgeMix.playlists], 30);
+    const tracks = mergeYtTracks([exploreTracks, chartTracks, edgeMix.tracks], 30);
     return {
       displayName: cred.profileUrl?.trim() || 'YouTube Music Listener',
-      avatarUrl: cred.sapisid?.startsWith('http') ? cred.sapisid : (edgeMix.tracks[0]?.artworkUrl ?? null),
+      avatarUrl: cred.sapisid?.startsWith('http') ? cred.sapisid : (tracks[0]?.artworkUrl ?? null),
       planBadge: 'Google Account · YT Hub',
-      playlists: edgeMix.playlists,
-      likedTracks: edgeMix.tracks,
-      recommendedTracks: edgeMix.tracks,
+      playlists,
+      likedTracks: tracks,
+      recommendedTracks: tracks,
     };
   }
 
@@ -978,7 +1152,7 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
     if (!auth) throw new Error('Missing SAPISID / __Secure-3PAPISID value in pasted YouTube cookie.');
     const headers = { ...baseHeaders, Cookie: cookieHeader, Authorization: auth };
 
-    const [acctRes, plRes, likedRes, chartsRes] = await Promise.all([
+    const [acctRes, plRes, likedRes, lmRes, homeFeedRes, exploreRes, chartsRes] = await Promise.all([
       fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/account/account_menu`, {
         method: 'POST',
         headers,
@@ -996,6 +1170,21 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
       }).catch(() => null),
       fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
         method: 'POST',
+        headers,
+        body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'VLLM' }),
+      }).catch(() => null),
+      fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_home' }),
+      }).catch(() => null),
+      fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
+        method: 'POST',
+        headers: baseHeaders,
+        body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_explore' }),
+      }).catch(() => null),
+      fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
+        method: 'POST',
         headers: baseHeaders,
         body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: 'FEmusic_charts' }),
       }).catch(() => null),
@@ -1010,10 +1199,40 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
       if (nameMatch) displayName = nameMatch[1];
       if (imgMatch) avatarUrl = imgMatch[1];
     }
-    const playlists = plRes?.ok ? extractYtPlaylistsFromBrowse(await plRes.json()) : [];
-    const likedTracks = likedRes?.ok ? extractResponsiveItems(await likedRes.json()).slice(0, 30) : [];
-    const recommendedTracks = chartsRes?.ok ? extractResponsiveItems(await chartsRes.json()).slice(0, 20) : [];
-    if (!displayName && !playlists.length && !likedTracks.length) {
+    const personalPls = plRes?.ok ? extractYtPlaylistsFromBrowse(await plRes.json()) : [];
+    if (personalPls.length) {
+      await Promise.all(
+        personalPls.slice(0, 4).map(async (pl) => {
+          const r = await fetch(`${YT_MUSIC_ORIGIN}/youtubei/v1/browse`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ context: WEB_REMIX_CTX, browseId: pl.id }),
+            signal: AbortSignal.timeout(6000),
+          }).catch(() => null);
+          if (r?.ok) {
+            pl.tracks = extractResponsiveItems(await r.json()).slice(0, 35);
+            pl.trackCount = Math.max(pl.trackCount, pl.tracks.length);
+            if (!pl.artworkUrl && pl.tracks[0]?.artworkUrl) pl.artworkUrl = pl.tracks[0].artworkUrl;
+          }
+        })
+      );
+    }
+    const homeRaw = homeFeedRes?.ok ? await homeFeedRes.json() : null;
+    const exploreRaw = exploreRes?.ok ? await exploreRes.json() : null;
+    const chartsRaw = chartsRes?.ok ? await chartsRes.json() : null;
+    const homePls = homeRaw ? extractYtPlaylistsFromBrowse(homeRaw).slice(0, 12) : [];
+    const homeTwoRow = homeRaw ? extractYtTwoRowTracks(homeRaw).slice(0, 18) : [];
+    const exploreTwoRow = exploreRaw ? extractYtTwoRowTracks(exploreRaw).slice(0, 18) : [];
+    const playlists = mergeYtPlaylists(personalPls, homePls, 40);
+
+    const likedFromBrowse = likedRes?.ok ? extractResponsiveItems(await likedRes.json()).slice(0, 35) : [];
+    const likedFromLm = lmRes?.ok ? extractResponsiveItems(await lmRes.json()).slice(0, 35) : [];
+    const likedTracks = mergeYtTracks([likedFromLm, likedFromBrowse], 45);
+    const recommendedTracks = mergeYtTracks(
+      [homeTwoRow, exploreTwoRow, chartsRaw ? extractResponsiveItems(chartsRaw).slice(0, 20) : [], likedTracks],
+      30
+    );
+    if (!displayName && !personalPls.length && !likedTracks.length) {
       throw new Error('Could not verify YouTube session cookies (cookies may be expired or logged out).');
     }
     return {
@@ -1021,7 +1240,7 @@ async function connectYouTubeMusic(cred: StoredCredential): Promise<{
       avatarUrl,
       planBadge: 'Session Linked',
       playlists,
-      likedTracks,
+      likedTracks: likedTracks.length ? likedTracks : recommendedTracks.slice(0, 20),
       recommendedTracks,
     };
   }
@@ -2425,7 +2644,12 @@ export async function handlePlatformLinksRoute(
           }
         }
         if (!hydrated.length) {
-          const browseId = playlistId.startsWith('VL') || playlistId.startsWith('UC') ? playlistId : `VL${playlistId}`;
+          const noPrefix =
+            playlistId.startsWith('VL') ||
+            playlistId.startsWith('UC') ||
+            playlistId.startsWith('MPREb_') ||
+            playlistId.startsWith('FEmusic_');
+          const browseId = noPrefix ? playlistId : `VL${playlistId}`;
           const headers: Record<string, string> = {
             'Content-Type': 'application/json',
             Origin: YT_MUSIC_ORIGIN,
@@ -2446,7 +2670,14 @@ export async function handlePlatformLinksRoute(
             signal: AbortSignal.timeout(8000),
           }).catch(() => null);
           if (bRes?.ok) {
-            hydrated = extractResponsiveItems(await bRes.json()).slice(0, 40);
+            const parsed = await bRes.json();
+            const rawTracks = extractResponsiveItems(parsed);
+            const fallbackTracks = rawTracks.length ? rawTracks : extractYtTwoRowTracks(parsed);
+            hydrated = fallbackTracks.slice(0, 40).map((t) => ({
+              ...t,
+              album: t.album === 'Single' && existingPl?.title ? existingPl.title : t.album,
+              artworkUrl: t.artworkUrl || existingPl?.artworkUrl || null,
+            }));
           }
         }
       }
