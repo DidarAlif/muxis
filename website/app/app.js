@@ -307,7 +307,17 @@
   });
 
   function registerServiceWorker() {
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+    if (!('serviceWorker' in navigator)) return;
+    const hadCtrl = Boolean(navigator.serviceWorker.controller);
+    let refreshed = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtrl || refreshed) return;
+      refreshed = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      reg.update().catch(() => {});
+    }).catch(() => {});
   }
 
   function initInstallBanner() {
@@ -568,12 +578,29 @@
       }
     };
     const openNp = () => {
+      if (!currentTrack && queue.length) {
+        syncTrackPreviewUi(queue[0]);
+        updateFavButtonState();
+        updateDownloadButtonState();
+        updateClipAndStatusBadges();
+      }
       npShowQueue = false;
       window._syncNpLayoutMode();
       npOverlay.classList.add('open');
       renderNpQueue();
     };
-    document.getElementById('pb-expand-area').addEventListener('click', openNp);
+    const pbBarEl = document.getElementById('mobile-playback-bar');
+    if (pbBarEl) {
+      pbBarEl.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        openNp();
+      });
+    } else {
+      document.getElementById('pb-expand-area')?.addEventListener('click', openNp);
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && npOverlay.classList.contains('open')) npOverlay.classList.remove('open');
+    });
     document.getElementById('top-queue-btn').addEventListener('click', () => {
       npShowQueue = true;
       window._syncNpLayoutMode();
@@ -639,6 +666,73 @@
     document.getElementById('pc-oauth-btn').addEventListener('click', handlePlatformOAuthAction);
   }
 
+  function syncTrackPreviewUi(track) {
+    if (!track) return;
+    const artSrc = track.artwork || track.artworkUrl || '../assets/muxis_app_icon.png';
+    const pbTitle = document.getElementById('pb-title');
+    const pbArtist = document.getElementById('pb-artist');
+    const pbImg = document.getElementById('pb-art');
+    const bigTitle = document.getElementById('np-big-title');
+    const bigArtist = document.getElementById('np-big-artist');
+    const srcTagEl = document.getElementById('np-source-tag');
+    const bigImg = document.getElementById('np-big-art');
+    const ambImg = document.getElementById('np-ambient-art');
+    if (pbTitle) pbTitle.textContent = track.title || 'MUXIS';
+    if (pbArtist) pbArtist.textContent = track.artist || 'MUXIS';
+    if (pbImg) { pbImg.onerror = () => { pbImg.src = '../assets/muxis_app_icon.png'; }; pbImg.src = artSrc; }
+    if (bigTitle) bigTitle.textContent = track.title || 'MUXIS';
+    if (bigArtist) {
+      const subParts = [track.artist || 'MUXIS'];
+      if (track.album) subParts.push(track.album);
+      bigArtist.textContent = subParts.join(' • ');
+    }
+    if (srcTagEl) {
+      const srcStr = String(track.source || (isRadioTrack(track) ? 'radio' : (String(track.id || '').startsWith('yt-') ? 'youtube' : (String(track.id || '').startsWith('sc-') ? 'soundcloud' : (String(track.id || '').startsWith('sp-') ? 'spotify' : 'local'))))).toLowerCase();
+      srcTagEl.textContent = srcStr === 'youtube' ? 'YOUTUBE MUSIC' : (srcStr === 'spotify' ? 'SPOTIFY BRIDGE' : (srcStr === 'soundcloud' ? 'SOUNDCLOUD' : (srcStr === 'radio' ? 'LIVE RADIO' : (track.audioFormat ? String(track.audioFormat).toUpperCase() : 'LOCAL HI-RES'))));
+      const npEl = document.getElementById('aurora-now-playing');
+      if (npEl) {
+        npEl.style.setProperty('--np-accent', srcStr === 'youtube' ? '#ff2d55' : (srcStr === 'spotify' ? '#1db954' : (srcStr === 'soundcloud' ? '#ff5500' : (srcStr === 'radio' ? '#00e5ff' : 'var(--accent)'))));
+      }
+    }
+    if (bigImg) { bigImg.onerror = () => { bigImg.src = '../assets/muxis_app_icon.png'; }; bigImg.src = artSrc; }
+    if (ambImg) { ambImg.onerror = () => { ambImg.src = '../assets/muxis_app_icon.png'; }; ambImg.src = artSrc; }
+  }
+
+  function renderHomeSpotlightCarousel() {
+    const demoIds = new Set(FEATURED_TRACKS.map((t) => t.id));
+    const seen = new Set();
+    const real = [];
+    const personal = [];
+    const pushTrack = (t, isPersonal = false) => {
+      if (!t || !t.title || demoIds.has(t.id)) return;
+      const key = t.id || `${String(t.title).toLowerCase()}::${String(t.artist || '').toLowerCase()}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      real.push(t);
+      if (isPersonal) personal.push(t);
+    };
+
+    ['youtube', 'spotify', 'soundcloud'].forEach((k) => {
+      const conn = platformLinks[k];
+      if (!conn?.isConnected) return;
+      (conn.likedTracks || []).forEach((t) => pushTrack(t, true));
+      (conn.recommendedTracks || []).forEach((t) => pushTrack(t, true));
+      (conn.playlists || []).forEach((pl) => (pl.tracks || []).forEach((t) => pushTrack(t, true)));
+    });
+    (localTracks || []).forEach((t) => pushTrack(t, true));
+    (favorites || []).forEach((t) => pushTrack(t, true));
+    (trendingTracks || []).forEach((t) => pushTrack(t, false));
+
+    const list = real.length ? real.slice(0, 14) : FEATURED_TRACKS;
+    const headEl = document.getElementById('home-featured-heading');
+    if (headEl) headEl.textContent = personal.length ? 'Your Synced & Liked Picks' : 'Live Music Picks';
+    renderCarousel('home-featured-carousel', list);
+    if (!currentTrack && list.length) {
+      queue = [...list];
+      if (!activeAudio.currentSrc) syncTrackPreviewUi(queue[0]);
+    }
+  }
+
   async function hydrateAppData() {
     document.getElementById('top-cloud-name').textContent = (authUser?.display_name || authUser?.email || 'Cloud').split(' ')[0];
     document.getElementById('settings-user-meta').textContent = `${authUser?.email || ''} • Cloudflare D1 Sync`;
@@ -646,12 +740,15 @@
     document.getElementById('top-admin-pill').style.display = isAdm ? 'inline-flex' : 'none';
     document.getElementById('settings-admin-link').style.display = isAdm ? 'inline-flex' : 'none';
 
-    renderCarousel('home-featured-carousel', FEATURED_TRACKS);
+    if (favorites.length || ['youtube', 'spotify', 'soundcloud'].some((k) => platformLinks[k]?.isConnected)) {
+      renderHomeSpotlightCarousel();
+    }
     await completePendingOAuth();
     await loadLocalTracksFromDb();
     await pullCloudSync();
     await loadPlatformLinks();
     await loadTrendingStreams();
+    renderHomeSpotlightCarousel();
     renderHomeRecent();
     renderHomeSmartSpotlight();
     renderLibraryArea();
@@ -1436,8 +1533,11 @@
   }
 
   function initAudioControls() {
+    let isSeekingNp = false;
     const toggle = () => {
-      if (!currentTrack && queue.length) { playTrack(queue[0]); return; }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      if (!currentTrack && queue.length) { playTrack(queue[0], queue); return; }
+      if (currentTrack && !activeAudio.currentSrc) { playTrack(currentTrack, queue); return; }
       if (activeAudio.paused) activeAudio.play().catch(() => {}); else activeAudio.pause();
     };
     document.getElementById('pb-play-btn').addEventListener('click', toggle);
@@ -1518,18 +1618,37 @@
         if (el !== activeAudio) return;
         const pct = el.duration && Number.isFinite(el.duration) ? (el.currentTime / el.duration) * 100 : 0;
         document.getElementById('mini-progress-fill').style.width = `${pct.toFixed(1)}%`;
-        document.getElementById('np-seek-range').value = String(Math.round(pct));
+        const seekEl = document.getElementById('np-seek-range');
+        if (seekEl && !isSeekingNp) seekEl.value = String(Math.round(pct * 10));
         document.getElementById('np-cur-time').textContent = fmtTime(el.currentTime);
         document.getElementById('np-tot-time').textContent = fmtTime(el.duration);
         syncActiveLyricLine(el.currentTime);
       });
     });
 
-    document.getElementById('np-seek-range').addEventListener('input', (e) => {
-      if (activeAudio.duration && Number.isFinite(activeAudio.duration)) {
-        activeAudio.currentTime = (Number(e.target.value) / 100) * activeAudio.duration;
-      }
-    });
+    const npSeekEl = document.getElementById('np-seek-range');
+    if (npSeekEl) {
+      const startSeek = () => { isSeekingNp = true; };
+      const finishSeek = () => { isSeekingNp = false; };
+      npSeekEl.addEventListener('pointerdown', startSeek);
+      npSeekEl.addEventListener('touchstart', startSeek, { passive: true });
+      npSeekEl.addEventListener('input', (e) => {
+        isSeekingNp = true;
+        if (activeAudio.duration && Number.isFinite(activeAudio.duration)) {
+          const nextTime = (Number(e.target.value) / 1000) * activeAudio.duration;
+          activeAudio.currentTime = nextTime;
+          document.getElementById('np-cur-time').textContent = fmtTime(nextTime);
+        }
+      });
+      npSeekEl.addEventListener('change', (e) => {
+        if (activeAudio.duration && Number.isFinite(activeAudio.duration)) {
+          activeAudio.currentTime = (Number(e.target.value) / 1000) * activeAudio.duration;
+        }
+        isSeekingNp = false;
+      });
+      npSeekEl.addEventListener('pointerup', finishSeek);
+      npSeekEl.addEventListener('pointercancel', finishSeek);
+    }
 
     document.getElementById('home-spotlight-play').addEventListener('click', () => {
       const source = getSpotlightPool();
@@ -3348,11 +3467,13 @@
           }
         }
       }
-      trendingTracks = merged.length ? merged : [...FEATURED_TRACKS];
-      renderCarousel('home-trending-carousel', trendingTracks.slice(0, 14));
+      trendingTracks = merged.length ? merged : [];
+      renderCarousel('home-trending-carousel', (trendingTracks.length ? trendingTracks : FEATURED_TRACKS).slice(0, 14));
+      renderHomeSpotlightCarousel();
       renderHomeSmartSpotlight();
     } catch {
       if (!trendingTracks.length) renderCarousel('home-trending-carousel', FEATURED_TRACKS);
+      renderHomeSpotlightCarousel();
       renderHomeSmartSpotlight();
     }
   }
@@ -3714,6 +3835,7 @@
     renderTopPlatformPills();
     renderHeroPlatformChips();
     renderHomeSmartSpotlight();
+    renderHomeSpotlightCarousel();
     renderHomePlatformSections();
     renderSettingsStreamingList();
     if (document.getElementById('tab-platform').classList.contains('active')) renderPlatformHub();
@@ -3969,6 +4091,23 @@
         }
       }
 
+      if (activePlatformKey === 'youtube' && !['Google YouTube Linked', 'YT Music Synced', 'YOUTUBE SYNCED', 'YT Account Cookie'].includes(data.planBadge)) {
+        const ytNote = document.createElement('div');
+        ytNote.className = 'settings-card liquid-card';
+        ytNote.style.cssText = 'padding:12px 14px;margin-bottom:10px;border:1px solid rgba(255,45,85,0.28);display:flex;flex-direction:column;gap:8px;';
+        ytNote.innerHTML = `<div style="font-size:12.5px;line-height:1.45;color:var(--text-secondary);">Showing public YouTube Music mixes (<strong style="color:var(--text-primary);">${data.planBadge || 'YT Music Live'}</strong>). To pull your personal account playlists, authorize Google YouTube API below, sync from MUXIS Desktop/Android under the same Cloud email, or import a Cookie / Playlist URL.</div><div style="display:flex;gap:8px;flex-wrap:wrap;"><button id="hub-yt-api-btn" type="button" class="prism-btn-sm">Authorize Google YouTube API</button><button id="hub-yt-cookie-btn" type="button" class="ghost-btn-sm">Paste Cookie</button><button id="hub-yt-url-btn" type="button" class="ghost-btn-sm">Playlist URL</button></div>`;
+        ytNote.querySelector('#hub-yt-api-btn')?.addEventListener('click', () => {
+          openPlatformConnectModal('youtube', 'oauth_google');
+          startGoogleYouTubeOAuth(true);
+        });
+        ytNote.querySelector('#hub-yt-cookie-btn')?.addEventListener('click', () => openPlatformConnectModal('youtube', 'cookie'));
+        ytNote.querySelector('#hub-yt-url-btn')?.addEventListener('click', () => {
+          const inpEl = document.getElementById('hub-import-pl-input');
+          inpEl?.focus();
+        });
+        content.appendChild(ytNote);
+      }
+
       const importRow = document.createElement('div');
       importRow.className = 'search-box';
       importRow.style.marginBottom = '10px';
@@ -4115,9 +4254,9 @@
     } catch (_) { showToast('Platform search failed.'); }
   }
 
-  function openPlatformConnectModal(key) {
+  function openPlatformConnectModal(key, initialMode = '') {
     activeConnectPlatform = key;
-    activeConnectMode = key === 'youtube' ? 'oauth_google' : (key === 'spotify' ? (oauthConfig.spotifyClientId ? 'credentials' : 'bridge') : 'profile_url');
+    activeConnectMode = initialMode || (key === 'youtube' ? 'oauth_google' : (key === 'spotify' ? (oauthConfig.spotifyClientId ? 'credentials' : 'bridge') : 'profile_url'));
     const sheet = document.getElementById('platform-connect-backdrop');
     const m = PLATFORM_META[key];
     const icon = document.getElementById('pc-badge-icon');
@@ -4165,9 +4304,10 @@
     submitBtn.textContent = 'Connect & Sync Hub';
 
     if (key === 'youtube' && activeConnectMode === 'oauth_google') {
-      helper.textContent = 'Sign in with Google or activate Instant YT Music Hub in 1 tap — zero API keys or popups required.';
-      fields.innerHTML = `<button id="pc-yt-instant-btn" type="button" class="prism-cta-btn" style="margin-bottom:8px;">Connect YouTube Music (Instant Hub)</button><p class="sec-sub" style="font-size:11.5px;margin-bottom:6px;text-align:center;">Or sign in with Google below to link your Google profile &amp; synced playlists.</p>`;
+      helper.textContent = 'Connect YT Music Hub or authorize your Google YouTube playlists (also auto-syncs any library linked on MUXIS Desktop / Android).';
+      fields.innerHTML = `<button id="pc-yt-instant-btn" type="button" class="prism-cta-btn" style="margin-bottom:8px;">Connect YouTube Music (Instant Hub)</button><button id="pc-yt-api-scope-btn" type="button" class="ghost-btn-sm" style="width:100%;justify-content:center;margin-bottom:8px;">Authorize YouTube Account Playlists (API)</button><p class="sec-sub" style="font-size:11.5px;margin-bottom:6px;text-align:center;">Or sign in with Google below (preserves Desktop/Android synced playlists):</p>`;
       fields.querySelector('#pc-yt-instant-btn')?.addEventListener('click', () => connectInstantYoutubeHub(errEl, fields.querySelector('#pc-yt-instant-btn')));
+      fields.querySelector('#pc-yt-api-scope-btn')?.addEventListener('click', () => startGoogleYouTubeOAuth(true));
       submitBtn.style.display = 'none';
       oauthBtn.className = 'ghost-btn-sm';
       oauthBtn.style.justifyContent = 'center';
@@ -4367,13 +4507,14 @@
     return true;
   }
 
-  async function startGoogleYouTubeOAuth() {
+  async function startGoogleYouTubeOAuth(includeYtScope = false) {
+    const wantScope = includeYtScope === true;
     const errEl = document.getElementById('pc-error-box');
     const oauthBtn = document.getElementById('pc-oauth-btn');
     errEl.style.display = 'none';
     const rand = new Uint8Array(24); crypto.getRandomValues(rand);
     const pollSecret = Array.from(rand, (b) => b.toString(16).padStart(2, '0')).join('');
-    oauthBtn.disabled = true; oauthBtn.textContent = 'Waiting for Google YouTube Auth...';
+    oauthBtn.disabled = true; oauthBtn.textContent = wantScope ? 'Waiting for YouTube API Consent...' : 'Waiting for Google YouTube Auth...';
     try {
       const res = await fetch(`${WORKER_URL}/api/auth/google/start?scope=youtube&poll_secret=${encodeURIComponent(pollSecret)}&app_redirect=${encodeURIComponent(window.location.href.split('#')[0])}`);
       const start = await res.json();
@@ -4383,10 +4524,14 @@
         oauthBtn.disabled = false; oauthBtn.textContent = 'Continue with Google (YouTube Music)';
         return;
       }
+      let targetUrl = start.auth_url;
+      if (wantScope && start.mode !== 'google_direct' && !/[?&]yt_scope=1/.test(targetUrl)) {
+        targetUrl += (targetUrl.includes('?') ? '&' : '?') + 'yt_scope=1';
+      }
       localStorage.setItem('muxis_yt_pending_state', start.state);
       localStorage.setItem('muxis_yt_pending_secret', pollSecret);
       localStorage.setItem('muxis_yt_pending_ts', String(Date.now()));
-      const popup = window.open(start.auth_url, '_blank', 'width=480,height=660');
+      const popup = window.open(targetUrl, '_blank', 'width=480,height=660');
       if (!popup) {
         localStorage.removeItem('muxis_yt_pending_state');
         localStorage.removeItem('muxis_yt_pending_secret');
