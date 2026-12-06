@@ -534,18 +534,64 @@
     });
 
     const npOverlay = document.getElementById('aurora-now-playing');
-    const openNp = () => { npOverlay.classList.add('open'); renderNpQueue(); };
+    let npShowLyrics = true;
+    let npShowQueue = false;
+    window._syncNpLayoutMode = () => {
+      const body = document.getElementById('np-stage-body');
+      const stagePane = document.getElementById('np-pane-stage');
+      const lyricsPane = document.getElementById('np-pane-lyrics');
+      const queuePane = document.getElementById('np-pane-queue');
+      const lyrBtn = document.getElementById('np-lyrics-toggle-btn');
+      const qBtn = document.getElementById('np-queue-toggle-btn');
+      const modeLbl = document.getElementById('np-stage-mode-label');
+      const eqChip = document.getElementById('np-eq-status-pill');
+      const specLbl = document.getElementById('np-spectrum-status-text');
+      if (eqChip) eqChip.textContent = eqEnabled ? String(activePresetName || 'CUSTOM').toUpperCase() : 'DIRECT';
+      if (specLbl) specLbl.textContent = (!activeAudio.paused && !!activeAudio.src) ? 'STUDIO SPECTRUM ACTIVE' : 'STUDIO SPECTRUM STANDBY';
+      if (npShowQueue) {
+        body?.classList.remove('lyrics-split');
+        stagePane?.classList.remove('active');
+        lyricsPane?.classList.remove('active');
+        queuePane?.classList.add('active');
+        qBtn?.classList.add('toggle-on');
+        lyrBtn?.classList.remove('toggle-on');
+        if (modeLbl) modeLbl.textContent = 'UP NEXT QUEUE';
+        renderNpQueue();
+      } else {
+        queuePane?.classList.remove('active');
+        stagePane?.classList.add('active');
+        body?.classList.toggle('lyrics-split', npShowLyrics);
+        lyricsPane?.classList.toggle('active', npShowLyrics);
+        lyrBtn?.classList.toggle('toggle-on', npShowLyrics);
+        qBtn?.classList.remove('toggle-on');
+        if (modeLbl) modeLbl.textContent = npShowLyrics ? 'AURORA NOW PLAYING' : 'STUDIO SPECTRUM';
+      }
+    };
+    const openNp = () => {
+      npShowQueue = false;
+      window._syncNpLayoutMode();
+      npOverlay.classList.add('open');
+      renderNpQueue();
+    };
     document.getElementById('pb-expand-area').addEventListener('click', openNp);
-    document.getElementById('top-queue-btn').addEventListener('click', openNp);
+    document.getElementById('top-queue-btn').addEventListener('click', () => {
+      npShowQueue = true;
+      window._syncNpLayoutMode();
+      npOverlay.classList.add('open');
+    });
     document.getElementById('np-close-btn').addEventListener('click', () => npOverlay.classList.remove('open'));
-
-    document.querySelectorAll('[data-np-pane]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const p = btn.dataset.npPane;
-        document.querySelectorAll('[data-np-pane]').forEach((b) => b.classList.toggle('active', b === btn));
-        document.querySelectorAll('.np-pane').forEach((pane) => pane.classList.toggle('active', pane.id === `np-pane-${p}`));
-        if (p === 'queue') renderNpQueue();
-      });
+    document.getElementById('np-lyrics-toggle-btn')?.addEventListener('click', () => {
+      npShowQueue = false;
+      npShowLyrics = !npShowLyrics;
+      window._syncNpLayoutMode();
+    });
+    document.getElementById('np-queue-toggle-btn')?.addEventListener('click', () => {
+      npShowQueue = !npShowQueue;
+      window._syncNpLayoutMode();
+    });
+    document.getElementById('np-queue-back-btn')?.addEventListener('click', () => {
+      npShowQueue = false;
+      window._syncNpLayoutMode();
     });
 
     document.querySelectorAll('#lib-filter-chips .filter-chip').forEach((chip) => {
@@ -1264,13 +1310,31 @@
     pbImg.onerror = () => { pbImg.src = '../assets/muxis_app_icon.png'; };
     pbImg.src = track.artwork || track.artworkUrl || '../assets/muxis_app_icon.png';
     document.getElementById('np-big-title').textContent = track.title;
-    document.getElementById('np-big-artist').textContent = track.artist || 'MUXIS';
+    const subParts = [track.artist || 'MUXIS'];
+    if (track.album) subParts.push(track.album);
+    document.getElementById('np-big-artist').textContent = subParts.join(' • ');
+    const srcTagEl = document.getElementById('np-source-tag');
+    if (srcTagEl) {
+      const srcStr = String(track.source || (isRadioTrack(track) ? 'radio' : (String(track.id || '').startsWith('yt-') ? 'youtube' : (String(track.id || '').startsWith('sc-') ? 'soundcloud' : (String(track.id || '').startsWith('sp-') ? 'spotify' : 'local'))))).toLowerCase();
+      srcTagEl.textContent = srcStr === 'youtube' ? 'YOUTUBE MUSIC' : (srcStr === 'spotify' ? 'SPOTIFY BRIDGE' : (srcStr === 'soundcloud' ? 'SOUNDCLOUD' : (srcStr === 'radio' ? 'LIVE RADIO' : (track.audioFormat ? String(track.audioFormat).toUpperCase() : 'LOCAL HI-RES'))));
+      const npEl = document.getElementById('aurora-now-playing');
+      if (npEl) {
+        npEl.style.setProperty('--np-accent', srcStr === 'youtube' ? '#ff2d55' : (srcStr === 'spotify' ? '#1db954' : (srcStr === 'soundcloud' ? '#ff5500' : (srcStr === 'radio' ? '#00e5ff' : 'var(--accent)'))));
+      }
+    }
     const bigImg = document.getElementById('np-big-art');
+    const ambImg = document.getElementById('np-ambient-art');
+    const artSrc = track.artwork || track.artworkUrl || '../assets/muxis_app_icon.png';
     bigImg.onerror = () => { bigImg.src = '../assets/muxis_app_icon.png'; };
-    bigImg.src = track.artwork || track.artworkUrl || '../assets/muxis_app_icon.png';
+    bigImg.src = artSrc;
+    if (ambImg) {
+      ambImg.onerror = () => { ambImg.src = '../assets/muxis_app_icon.png'; };
+      ambImg.src = artSrc;
+    }
     updateFavButtonState();
     updateDownloadButtonState();
     updateClipAndStatusBadges();
+    if (typeof window._syncNpLayoutMode === 'function') window._syncNpLayoutMode();
 
     const finishStarted = () => {
       updatePlayButtons(true);
@@ -1329,6 +1393,8 @@
     const sym = isPlaying ? '&#10074;&#10074;' : '&#9654;';
     document.getElementById('pb-play-btn').innerHTML = sym;
     document.getElementById('np-play-btn').innerHTML = sym;
+    const specLbl = document.getElementById('np-spectrum-status-text');
+    if (specLbl) specLbl.textContent = isPlaying ? 'STUDIO SPECTRUM ACTIVE' : 'STUDIO SPECTRUM STANDBY';
   }
 
   function updateMediaSession(track) {
@@ -1380,21 +1446,22 @@
     document.getElementById('np-next-btn').addEventListener('click', playNext);
     document.getElementById('np-prev-btn').addEventListener('click', playPrev);
     document.getElementById('pb-fav-btn').addEventListener('click', () => { if (currentTrack) toggleFavorite(currentTrack); });
+    document.getElementById('np-fav-btn')?.addEventListener('click', () => { if (currentTrack) toggleFavorite(currentTrack); });
     document.getElementById('pb-dl-btn').addEventListener('click', () => { if (currentTrack) downloadTrackToDevice(currentTrack); });
     const pbBar = document.getElementById('mobile-playback-bar');
     const pbGlassBtn = document.getElementById('pb-glass-btn');
     if (pbBar && pbGlassBtn) {
-      const glassModes = ['frost', 'clear', 'solid'];
-      const glassLabels = { frost: 'Miniplayer: Frost Glass', clear: 'Miniplayer: Ultra Transparent', solid: 'Miniplayer: Solid Dark' };
+      const glassModes = ['transparent', 'black', 'theme'];
+      const glassLabels = { transparent: 'Miniplayer: Transparent', black: 'Miniplayer: Pitch Black', theme: 'Miniplayer: Theme Background' };
       const applyPbGlass = (mode) => {
-        pbBar.classList.remove('glass-clear', 'glass-solid');
-        if (mode === 'clear') pbBar.classList.add('glass-clear');
-        if (mode === 'solid') pbBar.classList.add('glass-solid');
-        pbGlassBtn.classList.toggle('active', mode !== 'solid');
-        pbGlassBtn.title = glassLabels[mode] || glassLabels.frost;
+        pbBar.classList.remove('glass-transparent', 'glass-black', 'glass-theme', 'glass-clear', 'glass-solid');
+        pbBar.classList.add(`glass-${mode}`);
+        pbGlassBtn.classList.toggle('active', mode !== 'black');
+        pbGlassBtn.title = glassLabels[mode] || glassLabels.transparent;
       };
-      let glassMode = localStorage.getItem('muxis_pb_glass_mode') || 'frost';
-      if (!glassModes.includes(glassMode)) glassMode = 'frost';
+      const rawGlass = localStorage.getItem('muxis_pb_glass_mode') || 'transparent';
+      let glassMode = rawGlass === 'clear' ? 'transparent' : (rawGlass === 'solid' ? 'black' : (rawGlass === 'frost' ? 'theme' : rawGlass));
+      if (!glassModes.includes(glassMode)) glassMode = 'transparent';
       applyPbGlass(glassMode);
       pbGlassBtn.addEventListener('click', () => {
         glassMode = glassModes[(glassModes.indexOf(glassMode) + 1) % glassModes.length];
@@ -1403,6 +1470,31 @@
         showToast(glassLabels[glassMode]);
       });
     }
+    const npVolRange = document.getElementById('np-vol-range');
+    const npMuteBtn = document.getElementById('np-mute-btn');
+    const npVolPct = document.getElementById('np-vol-pct');
+    let savedVol = Math.max(0, Math.min(1, Number(localStorage.getItem('muxis_pwa_vol') ?? '1') || 1));
+    let isMutedVol = false;
+    const syncVolumeUi = () => {
+      const eff = isMutedVol ? 0 : savedVol;
+      localAudio.volume = eff;
+      streamAudio.volume = eff;
+      if (npVolRange) npVolRange.value = String(Math.round(eff * 100));
+      if (npVolPct) npVolPct.textContent = `${Math.round(eff * 100)}%`;
+      if (npMuteBtn) npMuteBtn.classList.toggle('toggle-on', isMutedVol || eff === 0);
+    };
+    syncVolumeUi();
+    npVolRange?.addEventListener('input', (e) => {
+      savedVol = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+      isMutedVol = savedVol === 0;
+      localStorage.setItem('muxis_pwa_vol', String(savedVol));
+      syncVolumeUi();
+    });
+    npMuteBtn?.addEventListener('click', () => {
+      isMutedVol = !isMutedVol;
+      if (!isMutedVol && savedVol === 0) savedVol = 0.7;
+      syncVolumeUi();
+    });
     document.getElementById('np-dl-btn').addEventListener('click', () => { if (currentTrack) downloadTrackToDevice(currentTrack); });
     document.getElementById('np-add-pl-btn').addEventListener('click', () => { if (currentTrack) openPlaylistPicker(currentTrack); });
 
@@ -1599,6 +1691,11 @@
       fftBadge.textContent = isLiveDsp
         ? 'LIVE FFT'
         : (playing ? 'CORS STREAM IDLE' : 'EQ CURVE');
+    }
+
+    const eqChip = document.getElementById('np-eq-status-pill');
+    if (eqChip) {
+      eqChip.textContent = eqEnabled ? String(activePresetName || 'CUSTOM').toUpperCase() : 'DIRECT';
     }
   }
 
@@ -3058,6 +3155,8 @@
   }
 
   function renderNpQueue() {
+    const cntEl = document.getElementById('np-queue-count-label');
+    if (cntEl) cntEl.textContent = `${queue.length} ${queue.length === 1 ? 'track' : 'tracks'}`;
     renderTrackRows(document.getElementById('np-queue-list'), queue);
   }
 
@@ -3069,36 +3168,32 @@
   function updateLibrarySummary() { document.getElementById('lib-summary-line').textContent = `${localTracks.length} Local Tracks · ${playlists.length} Playlists · ${favorites.length} Favs`; }
   function isFavorite(id) { return favorites.some((f) => f.id === id || f.track_uri === id); }
   function updateFavButtonState() {
-    const btn = document.getElementById('pb-fav-btn'); const fav = currentTrack && isFavorite(currentTrack.id);
-    btn.classList.toggle('fav', Boolean(fav)); btn.innerHTML = fav ? '&#9829;' : '&#9825;';
+    const fav = currentTrack && isFavorite(currentTrack.id);
+    ['pb-fav-btn', 'np-fav-btn'].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.classList.toggle('fav', Boolean(fav));
+      btn.innerHTML = fav ? '&#9829;' : '&#9825;';
+    });
   }
 
   function updateDownloadButtonState() {
     const pbBtn = document.getElementById('pb-dl-btn');
     const npBtn = document.getElementById('np-dl-btn');
     const radio = isRadioTrack(currentTrack);
-    if (pbBtn) {
+    [pbBtn, npBtn].forEach((btn) => {
+      if (!btn) return;
       if (!currentTrack || radio) {
-        pbBtn.style.display = 'none';
+        btn.style.display = 'none';
       } else {
-        pbBtn.style.display = 'grid';
+        btn.style.display = 'grid';
         const busy = activeDownloads.has(currentTrack.id);
         const saved = Boolean(findOfflineBlobTrack(currentTrack));
-        pbBtn.classList.toggle('downloaded', saved && !busy);
-        pbBtn.innerHTML = dlIconSvg(busy ? 'downloading' : (saved ? 'done' : 'idle'));
-        pbBtn.title = busy ? 'Downloading to device...' : (saved ? 'Saved on device (tap to save copy)' : 'Download to Device');
+        btn.classList.toggle('downloaded', saved && !busy);
+        btn.innerHTML = dlIconSvg(busy ? 'downloading' : (saved ? 'done' : 'idle'));
+        btn.title = busy ? 'Downloading to device...' : (saved ? 'Saved on device (tap to save copy)' : 'Download to Device');
       }
-    }
-    if (npBtn) {
-      if (!currentTrack || radio) {
-        npBtn.style.display = 'none';
-      } else {
-        npBtn.style.display = '';
-        const busy = activeDownloads.has(currentTrack.id);
-        const saved = Boolean(findOfflineBlobTrack(currentTrack));
-        npBtn.textContent = busy ? 'Downloading...' : (saved ? 'Saved Locally' : 'Download');
-      }
-    }
+    });
   }
 
   function toggleFavorite(track) {
@@ -4070,9 +4165,12 @@
     submitBtn.textContent = 'Connect & Sync Hub';
 
     if (key === 'youtube' && activeConnectMode === 'oauth_google') {
-      helper.textContent = 'Sign in with your Google / YouTube account to unlock your YouTube Music Hub, charts, and synced playlists.';
-      fields.innerHTML = `<p class="sec-sub" style="font-size:12px;margin-bottom:6px;">After connecting, you can also import any personal playlist link inside the Hub.</p>`;
+      helper.textContent = 'Sign in with Google or activate Instant YT Music Hub in 1 tap — zero API keys or popups required.';
+      fields.innerHTML = `<button id="pc-yt-instant-btn" type="button" class="prism-cta-btn" style="margin-bottom:8px;">Connect YouTube Music (Instant Hub)</button><p class="sec-sub" style="font-size:11.5px;margin-bottom:6px;text-align:center;">Or sign in with Google below to link your Google profile &amp; synced playlists.</p>`;
+      fields.querySelector('#pc-yt-instant-btn')?.addEventListener('click', () => connectInstantYoutubeHub(errEl, fields.querySelector('#pc-yt-instant-btn')));
       submitBtn.style.display = 'none';
+      oauthBtn.className = 'ghost-btn-sm';
+      oauthBtn.style.justifyContent = 'center';
       oauthBtn.textContent = 'Continue with Google (YouTube Music)';
       oauthBtn.style.display = 'inline-flex';
     } else if (key === 'youtube' && activeConnectMode === 'profile_url') {
@@ -4188,16 +4286,65 @@
     await startSpotifyPkceFlow();
   }
 
-  async function finishGoogleYouTubeConnect(pData, errEl = null) {
-    if (!pData?.youtube_access_token) {
-      const msg = 'Google sign-in did not include YouTube library permission. Please try again and keep "View your YouTube account" checked.';
-      if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { showToast(msg); }
+  async function connectInstantYoutubeHub(errEl = null, btn = null) {
+    if (!authToken) {
+      showToast('Please sign in to MUXIS Cloud first.');
       return false;
     }
+    if (btn) { btn.disabled = true; btn.textContent = 'Connecting YouTube Music...'; }
+    try {
+      const res = await fetch(`${WORKER_URL}/api/stream/links/connect`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' },
+        body: JSON.stringify({
+          platform: 'youtube',
+          mode: 'google_hub',
+          profileUrl: authUser?.display_name || authUser?.email || 'YouTube Music Listener',
+          sapisid: authUser?.avatar_url || ''
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 || (res.status === 404 && /user account/i.test(data.error || ''))) {
+        document.getElementById('platform-connect-backdrop')?.classList.remove('open');
+        signOutAll();
+        showToast('MUXIS Cloud session expired — please sign in again.');
+        return false;
+      }
+      if (!res.ok || !data.connection) {
+        const msg = data.error || 'Could not connect YouTube Music right now.';
+        if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { showToast(msg); }
+        return false;
+      }
+      platformLinks.youtube = data.connection;
+      saveJson('muxis_pwa_platform_links', platformLinks);
+      document.getElementById('platform-connect-backdrop')?.classList.remove('open');
+      renderStreamingPlatformUI();
+      openPlatformHub('youtube');
+      showToast('YouTube Music connected!');
+      return true;
+    } catch (_) {
+      const msg = 'Network timeout contacting MUXIS Cloud Worker.';
+      if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; } else { showToast(msg); }
+      return false;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Connect YouTube Music (Instant Hub)'; }
+    }
+  }
+
+  async function finishGoogleYouTubeConnect(pData, errEl = null) {
+    const ytToken = pData?.youtube_access_token || '';
+    const profileName = pData?.user?.display_name || authUser?.display_name || authUser?.email || 'YouTube Music Listener';
+    const avatarUrl = pData?.user?.avatar_url || authUser?.avatar_url || '';
     const cRes = await fetch(`${WORKER_URL}/api/stream/links/connect`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' },
-      body: JSON.stringify({ platform: 'youtube', mode: 'oauth_token', accessToken: pData.youtube_access_token })
+      body: JSON.stringify({
+        platform: 'youtube',
+        mode: ytToken ? 'oauth_token' : 'google_hub',
+        accessToken: ytToken || undefined,
+        profileUrl: profileName,
+        sapisid: avatarUrl
+      })
     });
     const cData = await cRes.json().catch(() => ({}));
     if (cRes.status === 401 || (cRes.status === 404 && /user account/i.test(cData.error || ''))) {
@@ -4240,6 +4387,14 @@
       localStorage.setItem('muxis_yt_pending_secret', pollSecret);
       localStorage.setItem('muxis_yt_pending_ts', String(Date.now()));
       const popup = window.open(start.auth_url, '_blank', 'width=480,height=660');
+      if (!popup) {
+        localStorage.removeItem('muxis_yt_pending_state');
+        localStorage.removeItem('muxis_yt_pending_secret');
+        localStorage.removeItem('muxis_yt_pending_ts');
+        oauthBtn.disabled = false; oauthBtn.textContent = 'Continue with Google (YouTube Music)';
+        await connectInstantYoutubeHub(errEl);
+        return;
+      }
       const deadline = Date.now() + 3 * 60 * 1000;
       let finished = false;
       let closedChecks = 0;

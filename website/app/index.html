@@ -333,7 +333,7 @@
           <strong id="pb-title">Ready to Stream</strong>
           <span id="pb-artist">Tap any song or live stream</span>
         </div>
-        <button id="pb-glass-btn" type="button" class="pb-icon-btn pb-glass-btn" aria-label="Miniplayer Transparency" title="Transparency: Frost / Clear / Solid">
+        <button id="pb-glass-btn" type="button" class="pb-icon-btn pb-glass-btn" aria-label="Miniplayer Style" title="Miniplayer: Transparent / Black / Theme">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
         </button>
         <button id="pb-fav-btn" type="button" class="pb-icon-btn" aria-label="Favorite">&#9825;</button>
@@ -545,63 +545,105 @@
   </div>
 
   <!-- =======================================================================
-       AURORA NOW PLAYING (Stage + Synced LRCLIB Lyrics + Queue)
+       AURORA NOW PLAYING (Exact Android AuroraNowPlaying Mirror)
        ======================================================================= -->
   <div id="aurora-now-playing" class="aurora-np-overlay">
+    <img id="np-ambient-art" class="np-ambient-art" src="../assets/muxis_app_icon.png" alt="" aria-hidden="true">
+    <div class="np-ambient-vignette" aria-hidden="true"></div>
+
+    <!-- Android Top Command Bar -->
     <div class="np-topbar">
-      <button id="np-close-btn" type="button" class="pb-icon-btn" aria-label="Close">&#9662;</button>
-      <div class="segmented-tabs np-seg-tabs">
-        <button type="button" class="seg-btn active" data-np-pane="stage">Stage</button>
-        <button type="button" class="seg-btn" data-np-pane="lyrics">Lyrics</button>
-        <button type="button" class="seg-btn" data-np-pane="queue">Queue</button>
-      </div>
-      <button id="np-open-dsp" type="button" class="pb-icon-btn" aria-label="DSP">&#127899;</button>
-    </div>
+      <button id="np-close-btn" type="button" class="np-circle-btn" aria-label="Collapse Fullscreen Player" title="Collapse Player">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
 
-    <!-- PANE 1: STAGE -->
-    <div id="np-pane-stage" class="np-pane active">
-      <div class="np-center-stage">
-        <div class="np-orbital-stage">
-          <canvas id="np-spectrum-canvas"></canvas>
-          <div class="np-art-frame"><img id="np-big-art" src="../assets/muxis_app_icon.png" alt="Album Art"></div>
-        </div>
+      <div class="np-status-pill">
+        <span id="np-stage-icon" aria-hidden="true">&#10024;</span>
+        <span id="np-stage-mode-label">AURORA NOW PLAYING</span>
+        <span class="np-status-dot" aria-hidden="true"></span>
+        <span id="np-eq-status-pill" class="np-eq-preset-chip">DIRECT</span>
       </div>
-    </div>
 
-    <!-- PANE 2: SYNCED LYRICS -->
-    <div id="np-pane-lyrics" class="np-pane">
-      <div id="np-lyrics-scroll" class="lyrics-container">
-        <p class="lyrics-empty">Select a track to fetch synchronized lyrics from LRCLIB.</p>
+      <div class="np-top-actions">
+        <button id="np-open-dsp" type="button" class="pb-icon-btn" aria-label="Audio Studio DSP" title="Audio Studio (DSP &amp; EQ)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        </button>
+        <button id="np-queue-toggle-btn" type="button" class="pb-icon-btn" aria-label="Up Next Queue" title="Up Next Queue">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="15" y2="18"/><polygon points="3 6 6 8 3 10 3 6" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button id="np-lyrics-toggle-btn" type="button" class="pb-icon-btn toggle-on" aria-label="Toggle Lyrics / Studio Spectrum" title="Toggle Synced Lyrics / Studio Spectrum">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        </button>
       </div>
     </div>
 
-    <!-- PANE 3: UP NEXT QUEUE -->
-    <div id="np-pane-queue" class="np-pane">
-      <div id="np-queue-list" class="track-stack" style="width: 100%; max-width: 520px; margin: 0 auto; overflow-y: auto; max-height: 52vh;"></div>
-    </div>
-
-    <!-- Shared Transport Controls Footer -->
-    <div class="np-footer-controls">
-      <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 6px;">
-        <div style="min-width: 0;">
-          <h2 id="np-big-title" style="font-size: 18px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Ready to Stream</h2>
-          <p id="np-big-artist" style="font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Select a track or station</p>
-        </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-          <button id="np-dl-btn" type="button" class="ghost-btn-sm">Download</button>
-          <button id="np-add-pl-btn" type="button" class="ghost-btn-sm">+ Playlist</button>
+    <!-- Android Adaptive Center Stage: Orbital Disc + Synced Lyrics (or Queue Sheet) -->
+    <div id="np-stage-body" class="np-stage-body lyrics-split">
+      <div id="np-pane-stage" class="np-pane active">
+        <div class="np-center-stage">
+          <div class="np-orbital-stage">
+            <canvas id="np-spectrum-canvas"></canvas>
+            <div class="np-art-frame"><img id="np-big-art" src="../assets/muxis_app_icon.png" alt="Album Art"></div>
+          </div>
+          <div id="np-spectrum-status-pill" class="np-spectrum-status-pill">
+            <span class="np-pulse-dot" aria-hidden="true"></span>
+            <span id="np-spectrum-status-text">STUDIO SPECTRUM ACTIVE</span>
+          </div>
         </div>
       </div>
 
-      <input id="np-seek-range" type="range" min="0" max="100" value="0" class="np-seek-slider">
+      <div id="np-pane-lyrics" class="np-pane np-lyrics-card active">
+        <div id="np-lyrics-scroll" class="lyrics-container">
+          <p class="lyrics-empty">Select a track to fetch synchronized lyrics from LRCLIB.</p>
+        </div>
+      </div>
+
+      <div id="np-pane-queue" class="np-pane np-queue-panel">
+        <div class="np-queue-head">
+          <div>
+            <strong>Up Next Queue</strong>
+            <span id="np-queue-count-label" class="sec-sub">0 tracks</span>
+          </div>
+          <button id="np-queue-back-btn" type="button" class="ghost-btn-sm">Back to Stage</button>
+        </div>
+        <div id="np-queue-list" class="track-stack np-queue-scroll"></div>
+      </div>
+    </div>
+
+    <!-- Android Frosted Glass Control Dock -->
+    <div class="np-control-dock">
+      <div class="np-meta-header-row">
+        <div class="np-meta-titles">
+          <div class="np-title-badge-row">
+            <h2 id="np-big-title">Ready to Stream</h2>
+            <span id="np-source-tag" class="np-source-tag">MUXIS AUDIO</span>
+          </div>
+          <p id="np-big-artist">Select a track or station</p>
+        </div>
+        <div class="np-quick-actions">
+          <button id="np-fav-btn" type="button" class="pb-icon-btn" aria-label="Favorite" title="Favorite">&#9825;</button>
+          <button id="np-dl-btn" type="button" class="pb-icon-btn" aria-label="Download Track" title="Download to Device"></button>
+          <button id="np-add-pl-btn" type="button" class="pb-icon-btn" aria-label="Add to Playlist" title="Add to Playlist">+</button>
+        </div>
+      </div>
+
+      <input id="np-seek-range" type="range" min="0" max="100" value="0" class="np-seek-slider" aria-label="Playback Position">
       <div class="np-time-row"><span id="np-cur-time">0:00</span><span id="np-tot-time">0:00</span></div>
 
       <div class="np-controls-row">
         <button id="np-shuffle-btn" type="button" class="pb-icon-btn" title="Shuffle">&#128256;</button>
-        <button id="np-prev-btn" type="button" class="pb-icon-btn" style="font-size: 20px;">&#9198;</button>
-        <button id="np-play-btn" type="button" class="pb-circle-play" style="width: 56px; height: 56px; font-size: 21px;">&#9654;</button>
-        <button id="np-next-btn" type="button" class="pb-icon-btn" style="font-size: 20px;">&#9197;</button>
+        <button id="np-prev-btn" type="button" class="pb-icon-btn np-skip-btn" title="Previous">&#9198;</button>
+        <button id="np-play-btn" type="button" class="pb-circle-play np-main-play" title="Play / Pause">&#9654;</button>
+        <button id="np-next-btn" type="button" class="pb-icon-btn np-skip-btn" title="Next">&#9197;</button>
         <button id="np-repeat-btn" type="button" class="pb-icon-btn" title="Repeat">&#128257;</button>
+      </div>
+
+      <div class="np-volume-row">
+        <button id="np-mute-btn" type="button" class="pb-icon-btn" aria-label="Mute or Unmute" title="Mute / Unmute">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+        <input id="np-vol-range" type="range" min="0" max="100" value="100" class="np-vol-slider" aria-label="Master Volume">
+        <span id="np-vol-pct" class="np-vol-pct">100%</span>
       </div>
     </div>
   </div>
