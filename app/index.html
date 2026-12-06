@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>MUXIS — Liquid Audio Player | A Leaf ORG</title>
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="googlebot" content="noindex, nofollow, noarchive">
+  <meta name="description" content="MUXIS Installable Mobile & iPhone PWA with full Android feature parity: 10-Band DSP, Vocal Remover, Reverb, Playlists, Synced Lyrics & Cloudflare D1 Sync.">
+  <meta name="theme-color" content="#060910">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MUXIS">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- iOS Safari Add-to-Home-Screen Guided Banner -->
+  <div id="ios-install-banner" class="install-banner liquid-card">
+    <div style="flex: 1; min-width: 210px;">
+      <h4>Add MUXIS to Your iPhone Home Screen</h4>
+      <p id="install-instructions">
+        Tap Safari's <span class="ios-share-chip">Share ⎋</span> button &rarr; <strong>Add to Home Screen</strong>. Launches full-screen with the MUXIS icon.
+      </p>
+    </div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <button id="install-pwa-btn" type="button" class="pill-btn accent" style="display: none;">Install App</button>
+      <button id="dismiss-install-btn" type="button" class="pill-btn">Hide</button>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       GATE LAYER: Signed-Out Auth Studio OR Pending/Rejected Owner Approval
+       ======================================================================= -->
+  <main id="gate-shell" class="gate-shell">
+    <section id="gate-auth-card" class="auth-studio-card liquid-card">
+      <div class="auth-header">
+        <div class="auth-app-tile"><img src="../assets/muxis_app_icon.png" alt="MUXIS"></div>
+        <div>
+          <h1>Welcome to MUXIS</h1>
+          <p>Sign in or request approval to unlock playlists, DSP &amp; streams.</p>
+        </div>
+      </div>
+
+      <div class="segmented-tabs">
+        <button id="tab-signin" type="button" class="seg-btn active">Sign In</button>
+        <button id="tab-signup" type="button" class="seg-btn">Create Account</button>
+      </div>
+
+      <div id="gate-error-box" class="error-banner" style="display: none;"></div>
+
+      <button id="gate-google-btn" type="button" class="google-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.8-.4-2.8s.2-2 .4-2.8L1.6 6.4C.6 8.3 0 10.6 0 12s.6 3.7 1.6 5.6l3.7-2.8z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5L1.6 16.1C3.5 19.9 7.4 23 12 23z"/></svg>
+        Continue with Google
+      </button>
+      <p class="auth-subnote">1-Click Google via Firebase &middot; Approved &amp; synced in Cloudflare D1</p>
+
+      <div class="auth-divider"><span>or continue with Gmail / Email</span></div>
+
+      <input id="gate-email" class="auth-input" type="email" placeholder="Gmail or Email Address">
+      <input id="gate-pass" class="auth-input" type="password" placeholder="Password (min 6 chars)">
+      <input id="gate-name" class="auth-input" type="text" placeholder="Display Name" style="display: none;">
+
+      <button id="gate-submit-btn" type="button" class="prism-cta-btn">Sign In to MUXIS Cloud</button>
+
+      <div class="gate-footer-brand">
+        <img src="../assets/a_leaf_org_logo.svg" alt="A Leaf ORG">
+      </div>
+    </section>
+
+    <section id="gate-approval-card" class="auth-studio-card liquid-card" style="display: none; text-align: center;">
+      <div class="approval-icon-wrap">
+        <img src="../assets/muxis_app_icon.png" alt="MUXIS" style="width: 58px; height: 58px; border-radius: 15px;">
+      </div>
+      <span id="approval-badge" class="status-badge pending">PENDING OWNER APPROVAL</span>
+      <h2 id="approval-title" style="font-size: 22px; font-weight: 800; margin: 10px 0 8px;">Waiting for Admin Approval</h2>
+      <p id="approval-email-line" style="font-family: var(--font-mono); font-size: 12.5px; color: var(--secondary); margin-bottom: 10px;"></p>
+      <p id="approval-desc" style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6; margin-bottom: 20px;">
+        Your MUXIS Cloud request is registered in Cloudflare D1. Once approved by the administrator (A Leaf ORG), this app will unlock automatically.
+      </p>
+      <div style="display: flex; flex-direction: column; gap: 10px;">
+        <button id="check-approval-btn" type="button" class="prism-cta-btn">Refresh Approval Status</button>
+        <button id="gate-signout-btn" type="button" class="pill-btn" style="justify-content: center; padding: 11px;">Sign Out / Switch Account</button>
+      </div>
+      <div class="gate-footer-brand" style="margin-top: 20px;">
+        <img src="../assets/a_leaf_org_logo.svg" alt="A Leaf ORG">
+      </div>
+    </section>
+  </main>
+
+  <!-- =======================================================================
+       APPROVED APP LAYER: Android ResponsiveShell + MobileTopBar Parity
+       ======================================================================= -->
+  <div id="app-shell" class="mobile-app-shell" style="display: none;">
+    <header class="mobile-top-bar">
+      <button id="brand-home-btn" type="button" class="top-brand-btn" aria-label="MUXIS Home">
+        <div class="top-brand-row">
+          <img src="../assets/muxis_mark.png" alt="MUXIS" class="top-mark">
+          <span class="top-wordmark">MUXIS</span>
+        </div>
+        <span class="top-byline">by A Leaf</span>
+      </button>
+
+      <div class="top-actions-scroll">
+        <div id="top-platform-pills" class="top-platform-pills"></div>
+        <a id="top-admin-pill" href="../admin/" class="admin-pill" style="display: none;">&#128737; Admin</a>
+        <button id="top-cloud-pill" type="button" class="cloud-pill">
+          <span class="cloud-dot"></span>
+          <span id="top-cloud-name">Cloud</span>
+        </button>
+      </div>
+      <div class="top-pinned-actions">
+        <button id="top-radio-btn" type="button" class="icon-action-box" title="Global Radio & Streams" aria-label="Radio">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+        </button>
+        <button id="top-dsp-btn" type="button" class="icon-action-box" title="Audio Studio & 10-Band EQ" aria-label="Audio Studio DSP">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        </button>
+        <button id="top-queue-btn" type="button" class="icon-action-box" title="Now Playing, Lyrics & Queue" aria-label="Now Playing">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="mobile-workspace">
+      <!-- TAB 0: HOME -->
+      <section id="tab-home" class="tab-view active">
+        <div class="aurora-hero-outer">
+          <div class="aurora-hero-inner" id="home-smart-spotlight">
+            <div class="hero-chips" id="hero-platform-chips">
+              <span class="hero-chip">FEATURED SPOTLIGHT</span>
+              <span class="hero-chip cyan">MOST LISTENED &amp; PICKS</span>
+            </div>
+            <div class="spot-lead-row">
+              <div class="spot-art-box"><img id="spot-lead-art" src="../assets/muxis_app_icon.png" alt="Spotlight"></div>
+              <div class="spot-lead-copy">
+                <h1 id="spot-lead-title">Featured Music Spotlight</h1>
+                <p id="spot-lead-meta">Tap Play or choose a quick pick below to stream immediately.</p>
+                <div class="hero-btn-row">
+                  <button id="home-spotlight-play" type="button" class="prism-btn-sm">&#9654; Play Featured</button>
+                  <button id="home-import-btn" type="button" class="ghost-btn-sm">+ Import Files</button>
+                </div>
+              </div>
+            </div>
+            <div id="spot-quick-wrap" style="display:none;">
+              <div id="spot-quick-label" class="spot-quick-label">FEATURED PICKS</div>
+              <div id="spot-quick-grid" class="spot-quick-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connect Streaming Platforms / Linked Stream Hubs (Matches Android HomeScreen) -->
+        <div id="home-connect-section" class="platform-home-block">
+          <div class="sec-head">
+            <h2 id="home-connect-heading">Connect Streaming Platforms</h2>
+            <button type="button" class="link-action" data-go-tab="settings">Manage &rarr;</button>
+          </div>
+          <div id="home-connect-grid" class="platform-connect-grid"></div>
+        </div>
+
+        <div id="home-linked-hubs"></div>
+
+        <div class="sec-head">
+          <h2>Trending Audio Streams</h2>
+          <span class="sec-sub">Live Mixes</span>
+        </div>
+        <div id="home-trending-carousel" class="cards-carousel"></div>
+
+        <div class="sec-head" style="margin-top: 20px;">
+          <h2 id="home-featured-heading">Live Music Picks</h2>
+          <button type="button" class="link-action" data-go-tab="library">Library &rarr;</button>
+        </div>
+        <div id="home-featured-carousel" class="cards-carousel"></div>
+
+        <div class="sec-head" style="margin-top: 20px;">
+          <h2>Recently Played</h2>
+          <span id="sleep-timer-badge" class="sec-sub"></span>
+        </div>
+        <div id="home-recent-list" class="track-stack"></div>
+      </section>
+
+      <!-- TAB 1: EXPLORE (Trending Streams + Global FM Radio) -->
+      <section id="tab-explore" class="tab-view">
+        <div class="sec-head">
+          <h2>Explore Streams &amp; Radio</h2>
+          <span class="sec-sub">Live Global Audio</span>
+        </div>
+        <div class="chips-scroll" id="explore-mode-chips">
+          <button type="button" class="filter-chip active" data-explore-mode="radio-top">Top Radio</button>
+          <button type="button" class="filter-chip" data-explore-mode="audius-trending">Trending Tracks</button>
+          <button type="button" class="filter-chip" data-explore-mode="radio-lofi">Lo-Fi</button>
+          <button type="button" class="filter-chip" data-explore-mode="radio-jazz">Jazz</button>
+          <button type="button" class="filter-chip" data-explore-mode="radio-electronic">Electronic</button>
+          <button type="button" class="filter-chip" data-explore-mode="radio-pop">Pop Hits</button>
+          <button type="button" class="filter-chip" data-explore-mode="radio-classical">Classical</button>
+        </div>
+        <div id="explore-list" class="track-stack"></div>
+      </section>
+
+      <!-- TAB 2: SEARCH (Local + Trending Streams + Radio) -->
+      <section id="tab-search" class="tab-view">
+        <div class="sec-head"><h2>Search All Music</h2></div>
+        <div class="search-box">
+          <input id="global-search-input" type="search" class="search-input" placeholder="Search tracks, artists, FM stations or streams...">
+          <button id="global-search-btn" type="button" class="prism-btn-sm">Find</button>
+        </div>
+        <div id="search-results-list" class="track-stack"></div>
+      </section>
+
+      <!-- TAB 3: LIBRARY (All Tracks, Playlists, Albums, Artists, Favorites, History) -->
+      <section id="tab-library" class="tab-view">
+        <div class="lib-header">
+          <div>
+            <h2>Your Library</h2>
+            <p id="lib-summary-line">0 Saved Tracks &middot; Offline IndexedDB</p>
+          </div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button id="lib-import-btn" type="button" class="prism-btn-sm">+ Files</button>
+            <button id="lib-folder-btn" type="button" class="ghost-btn-sm">Folder</button>
+          </div>
+        </div>
+        <input id="local-file-input" type="file" accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus" multiple hidden>
+        <input id="local-folder-input" type="file" webkitdirectory directory multiple hidden>
+
+        <div class="search-box" style="margin-bottom: 10px;">
+          <input id="lib-filter-input" type="search" class="search-input" placeholder="Filter library...">
+          <select id="lib-sort-select" class="sort-select" aria-label="Sort library">
+            <option value="recent">Recent</option>
+            <option value="title">Title A-Z</option>
+            <option value="artist">Artist A-Z</option>
+          </select>
+        </div>
+
+        <div class="chips-scroll" id="lib-filter-chips">
+          <button type="button" class="filter-chip active" data-lib-filter="all">All Tracks</button>
+          <button type="button" class="filter-chip" data-lib-filter="playlists">Playlists</button>
+          <button type="button" class="filter-chip" data-lib-filter="albums">Albums</button>
+          <button type="button" class="filter-chip" data-lib-filter="artists">Artists</button>
+          <button type="button" class="filter-chip" data-lib-filter="favorites">Favorites</button>
+          <button type="button" class="filter-chip" data-lib-filter="history">History</button>
+        </div>
+
+        <div id="library-sub-actions" style="display: none; margin-bottom: 10px;"></div>
+        <div id="library-content-area" class="track-stack"></div>
+      </section>
+
+      <!-- DEDICATED STREAMING PLATFORM HUB (Matches Android PlatformStreamScreen) -->
+      <section id="tab-platform" class="tab-view">
+        <div id="platform-hub-hero" class="platform-hub-hero liquid-card"></div>
+        <div id="platform-hub-body"></div>
+      </section>
+
+      <!-- TAB 4: SETTINGS -->
+      <section id="tab-settings" class="tab-view">
+        <div class="sec-head"><h2>Settings &amp; Studio</h2></div>
+
+        <div class="settings-card liquid-card">
+          <h3>Streaming Platforms</h3>
+          <p class="sec-sub">Link YouTube Music, Spotify, or SoundCloud hubs synced to your MUXIS Cloud account.</p>
+          <div id="settings-streaming-list" class="track-stack" style="margin-top: 10px;"></div>
+        </div>
+
+        <div class="settings-card liquid-card">
+          <h3>Theme Studio</h3>
+          <p class="sec-sub">Cloud-synced across Windows, macOS, Linux, Android &amp; iOS.</p>
+          <div class="theme-swatches-row">
+            <button type="button" class="theme-dot active" data-theme="obsidian_aurora" style="background: linear-gradient(135deg,#00ff88,#00e5ff);" title="Prismatic Obsidian"></button>
+            <button type="button" class="theme-dot" data-theme="midnight_sapphire" style="background: linear-gradient(135deg,#38bdf8,#818cf8);" title="Midnight Sapphire"></button>
+            <button type="button" class="theme-dot" data-theme="botanical_jade" style="background: linear-gradient(135deg,#10b981,#2dd4bf);" title="Botanical Leaf"></button>
+            <button type="button" class="theme-dot" data-theme="crimson_velvet" style="background: linear-gradient(135deg,#ff4d8d,#c084fc);" title="Crimson Velvet"></button>
+            <button type="button" class="theme-dot" data-theme="ultraviolet_synth" style="background: linear-gradient(135deg,#c084fc,#22d3ee);" title="Ultraviolet Synth"></button>
+          </div>
+        </div>
+
+        <div class="settings-card liquid-card">
+          <h3>Audio Studio &amp; Sleep Timer</h3>
+          <p class="sec-sub">10-band EQ, Karaoke Vocal Cut, Spatial Reverb, Speed &amp; Sleep countdown.</p>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px;">
+            <button id="settings-open-dsp" type="button" class="prism-btn-sm">Open Audio Studio</button>
+            <select id="sleep-timer-select" class="sort-select" aria-label="Sleep Timer">
+              <option value="0">Sleep Timer: Off</option>
+              <option value="15">Sleep in 15 min</option>
+              <option value="30">Sleep in 30 min</option>
+              <option value="60">Sleep in 60 min</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="settings-card liquid-card">
+          <h3>MUXIS Cloud &amp; Account</h3>
+          <p id="settings-user-meta" class="sec-sub">Connected to Cloudflare D1</p>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
+            <button id="settings-sync-btn" type="button" class="prism-btn-sm">Sync Cloud Now</button>
+            <button id="settings-regen-key-btn" type="button" class="ghost-btn-sm">New Recovery Key</button>
+            <a id="settings-admin-link" href="../admin/" class="ghost-btn-sm" style="display: none;">Admin Panel</a>
+            <button id="settings-signout-btn" type="button" class="ghost-btn-sm">Sign Out</button>
+            <button id="settings-delete-btn" type="button" class="ghost-btn-sm" style="border-color: rgba(239,68,68,0.45); color: #fca5a5;">Delete Account</button>
+          </div>
+          <p id="recovery-key-display" style="display: none; margin-top: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--accent);"></p>
+        </div>
+
+        <div class="settings-card liquid-card">
+          <h3>iPhone Local Music Note</h3>
+          <p class="sec-sub" style="margin-bottom: 0;">Due to iOS Safari security sandboxing, web apps use the <strong>+ Files</strong> picker instead of background whole-disk scan. Imported tracks save permanently in offline IndexedDB storage.</p>
+        </div>
+
+        <div class="settings-card liquid-card" style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+          <div>
+            <strong style="font-size: 14px;">MUXIS Installable Edition</strong>
+            <p class="sec-sub" style="margin-bottom: 0;">Crafted by A Leaf ORG &middot; All Rights Reserved</p>
+          </div>
+          <img src="../assets/a_leaf_org_logo.svg" alt="A Leaf ORG" style="height: 22px; width: auto;">
+        </div>
+      </section>
+    </div>
+
+    <!-- Floating Android MobilePlaybackBar -->
+    <div id="mobile-playback-bar" class="mobile-playback-bar liquid-card">
+      <div class="playback-hairline-track"><div id="mini-progress-fill" class="playback-hairline-fill"></div></div>
+      <div class="playback-bar-row">
+        <div class="pb-art-box"><img id="pb-art" src="../assets/muxis_mark_square.png" alt="Track"></div>
+        <div class="pb-info" id="pb-expand-area">
+          <strong id="pb-title">Ready to Stream</strong>
+          <span id="pb-artist">Tap any song or live stream</span>
+        </div>
+        <button id="pb-glass-btn" type="button" class="pb-icon-btn pb-glass-btn" aria-label="Miniplayer Style" title="Miniplayer: Transparent / Black / Theme">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+        </button>
+        <button id="pb-fav-btn" type="button" class="pb-icon-btn" aria-label="Favorite">&#9825;</button>
+        <button id="pb-dl-btn" type="button" class="pb-icon-btn" aria-label="Download Track" title="Download to Device"></button>
+        <button id="pb-play-btn" type="button" class="pb-circle-play" aria-label="Play or Pause">&#9654;</button>
+        <button id="pb-next-btn" type="button" class="pb-icon-btn" aria-label="Next Track">&#9197;</button>
+      </div>
+    </div>
+
+    <!-- Exact Android 5-Destination Bottom NavigationBar -->
+    <nav class="android-bottom-nav" aria-label="Main Tabs">
+      <button type="button" class="bnav-btn active" data-tab="home"><span class="bnav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg></span><span>Home</span></button>
+      <button type="button" class="bnav-btn" data-tab="explore"><span class="bnav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg></span><span>Explore</span></button>
+      <button type="button" class="bnav-btn" data-tab="search"><span class="bnav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span><span>Search</span></button>
+      <button type="button" class="bnav-btn" data-tab="library"><span class="bnav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span><span>Library</span></button>
+      <button type="button" class="bnav-btn" data-tab="settings"><span class="bnav-pill"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><span>Settings</span></button>
+    </nav>
+  </div>
+
+  <!-- =======================================================================
+       ANALOG STUDIO MASTERING CONSOLE (10-Band EQ + Knobs + Dual VU + FFT)
+       ======================================================================= -->
+  <div id="studio-sheet-backdrop" class="sheet-backdrop">
+    <div class="bottom-sheet mech-console-sheet studio-vintage-cabinet" role="dialog" aria-label="Muxis DSP Mastering Console">
+      <div class="sheet-handle studio-handle"></div>
+      <div class="sheet-head mech-console-head">
+        <div class="studio-brand-block">
+          <img src="../assets/muxis_mark.png" alt="MUXIS" class="studio-wave-logo">
+          <div class="studio-title-stack">
+            <div class="studio-title-row">
+              <strong class="studio-wordmark">Muxis</strong>
+              <span class="studio-console-tag">DSP MASTERING CONSOLE</span>
+            </div>
+            <span class="studio-subtitle">10-Band Parametric EQ &bull; Analog Drive &bull; Real-Time DSP</span>
+          </div>
+        </div>
+        <div class="studio-head-actions">
+          <span id="studio-status-pill" class="studio-status-pill" title="Real-time audio engine processing status"><span class="status-dot"></span><span id="studio-status-label">DSP READY</span></span>
+          <button id="clip-warning-badge" type="button" class="clip-warning-badge" hidden title="Signal clip or headroom warning detected — click to reset clip latch">CLIP</button>
+          <button id="eq-bypass-btn" type="button" class="studio-power-pill active" aria-pressed="true" title="Master DSP Hard Bypass"><span class="power-dot"></span><span id="eq-power-label">DSP ON</span></button>
+          <button id="minimize-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Minimize Studio Console" title="Minimize / Expand Console">&minus;</button>
+          <button id="close-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Close Studio Console" title="Close Console">&times;</button>
+        </div>
+      </div>
+
+      <div id="studio-console-body" class="studio-console-body">
+        <!-- Dual Stereo Analog VU Meter Bridge (Real L & R Channel Telemetry) -->
+        <div class="studio-vu-bridge stereo-two">
+          <div class="vu-channel-card">
+            <div class="vu-channel-meta">
+              <span class="vu-ch-name">LEFT CH</span>
+              <div class="vu-meta-right">
+                <span id="vu-readout-left" class="vu-db-badge">IDLE</span>
+                <span id="vu-clip-left" class="vu-peak-led" title="Left channel peak overload indicator">PEAK</span>
+              </div>
+            </div>
+            <div class="vu-bezel"><canvas id="vu-meter-left"></canvas></div>
+          </div>
+          <div class="vu-channel-card">
+            <div class="vu-channel-meta">
+              <span class="vu-ch-name">RIGHT CH</span>
+              <div class="vu-meta-right">
+                <span id="vu-readout-right" class="vu-db-badge">IDLE</span>
+                <span id="vu-clip-right" class="vu-peak-led" title="Right channel peak overload indicator">PEAK</span>
+              </div>
+            </div>
+            <div class="vu-bezel"><canvas id="vu-meter-right"></canvas></div>
+          </div>
+        </div>
+
+        <!-- Real-Time DSP Response Analyzer (32 Hz - 16 kHz / +-12 dB + Live FFT) -->
+        <div class="studio-analyzer-bezel">
+          <div class="analyzer-top-strip">
+            <span class="analyzer-title">DSP FREQUENCY RESPONSE &amp; LIVE SPECTRUM</span>
+            <div class="analyzer-legend">
+              <span class="leg-eq">EQ Curve</span>
+              <span id="analyzer-fft-badge" class="leg-fft">FFT READY</span>
+            </div>
+          </div>
+          <canvas id="eq-curve-canvas"></canvas>
+        </div>
+
+        <!-- Console Action Toolbar: Presets, A/B Compare, Undo/Redo, Save, Zero, Advanced, Input dB -->
+        <div class="studio-action-bar">
+          <div class="preset-dropdown-wrap">
+            <button id="fx-presets-btn" type="button" class="mech-mini-btn active" title="Open Sound Bank Presets &amp; Custom Preset Manager"><span id="fx-presets-label">Prismatic Neon</span> <span class="caret">&#9662;</span></button>
+            <div id="studio-preset-menu" class="studio-preset-menu" hidden></div>
+          </div>
+          <div class="ab-group" role="group" aria-label="A/B Configuration Comparison">
+            <button id="ab-slot-a" type="button" class="mech-mini-btn active" title="Select Configuration A">A</button>
+            <button id="ab-slot-b" type="button" class="mech-mini-btn" title="Select Configuration B">B</button>
+            <button id="ab-copy-btn" type="button" class="mech-mini-btn" title="Copy active configuration into inactive A/B slot">A&rarr;B</button>
+          </div>
+          <div class="ab-group" role="group" aria-label="EQ Undo and Redo">
+            <button id="eq-undo-btn" type="button" class="mech-mini-btn" title="Undo last EQ / analog drive change" disabled>&#8630; Undo</button>
+            <button id="eq-redo-btn" type="button" class="mech-mini-btn" title="Redo undone change" disabled>&#8631; Redo</button>
+          </div>
+          <button id="eq-save-custom-btn" type="button" class="mech-mini-btn" title="Save current settings as a named Custom Preset">+ Save</button>
+          <button id="eq-zero-btn" type="button" class="mech-mini-btn" title="Reset all 10 EQ fader bands to 0.0 dB">Zero EQ</button>
+          <button id="eq-advanced-btn" type="button" class="mech-mini-btn" aria-expanded="false" title="Master Output, Reverb Room/Decay, Slowed/Vocal depth &amp; Engine Diagnostics">&#9881; Advanced</button>
+          <span id="input-gain-readout" class="input-gain-pill" title="Measured RMS input signal level before DSP stage">IN &mdash;</span>
+        </div>
+
+        <!-- Middle Recessed 6-Knob Brushed Metal Console Strip -->
+        <div class="dsp-panel-box mech-chassis studio-knob-strip">
+          <div id="mech-knob-deck" class="mech-knob-grid"></div>
+        </div>
+
+        <!-- Bottom Rack: 10 Amber Channel Faders + Tactile Command Stack -->
+        <div class="studio-bottom-rack">
+          <div id="eq-sliders-container" class="eq-rack-scroll studio-fader-bank"></div>
+          <div class="studio-btn-stack">
+            <button id="fx-slowed-btn" type="button" class="mech-switch-btn" title="Slowed + Reverb: time-stretched tempo + spatial hall tail">Slowed + Reverb</button>
+            <button id="fx-reverb-btn" type="button" class="mech-switch-btn" title="Convolution Spatial Reverb (tune Mix, Room Size &amp; Decay in Advanced)">Spatial Reverb</button>
+            <button id="fx-karaoke-btn" type="button" class="mech-switch-btn" title="Karaoke Vocal Cut: Mid-Side phase center cancellation">Vocal Cut</button>
+            <button id="fx-reset-all-btn" type="button" class="mech-switch-btn" title="Reset 10 bands, knobs, speed, pitch, FX &amp; master gain">&#8635; Reset All DSP</button>
+          </div>
+        </div>
+
+        <!-- Expandable Mastering Parameters, Custom Preset Save & Engine Diagnostics -->
+        <div id="studio-advanced-drawer" class="studio-advanced-drawer" hidden>
+          <div class="adv-header-row">
+            <span class="adv-title">MASTERING PARAMETERS &amp; ENGINE DIAGNOSTICS</span>
+            <span id="adv-engine-label" class="adv-engine-tag">Web Audio API PCM Graph</span>
+          </div>
+          <div class="adv-sliders-grid">
+            <label class="adv-slider-row" title="Final mastering output gain trim after EQ &amp; reverb (-12 to +6 dB)">
+              <span>Master Output</span>
+              <input id="adv-master-gain" type="range" min="-12" max="6" step="0.5" value="0">
+              <strong id="adv-master-gain-val">+0.0 dB</strong>
+            </label>
+            <label class="adv-slider-row" title="Wet/dry spatial reverb blend (0% to 100%)">
+              <span>Reverb Mix</span>
+              <input id="adv-reverb-mix" type="range" min="0" max="1" step="0.02" value="0.35">
+              <strong id="adv-reverb-mix-val">35%</strong>
+            </label>
+            <label class="adv-slider-row" title="Simulated acoustic room size &amp; early reflections (20% to 100%)">
+              <span>Room Size</span>
+              <input id="adv-room-size" type="range" min="0.2" max="1" step="0.02" value="0.62">
+              <strong id="adv-room-size-val">62%</strong>
+            </label>
+            <label class="adv-slider-row" title="Convolution hall reverb tail decay duration (0.5s to 8.0s)">
+              <span>Reverb Decay</span>
+              <input id="adv-reverb-decay" type="range" min="0.5" max="8" step="0.1" value="2.5">
+              <strong id="adv-reverb-decay-val">2.5s</strong>
+            </label>
+            <label class="adv-slider-row" title="Slowed + Reverb tempo drop depth (0% to 100%)">
+              <span>Slowed Depth</span>
+              <input id="adv-slowed-depth" type="range" min="0" max="1" step="0.02" value="0.65">
+              <strong id="adv-slowed-depth-val">65%</strong>
+            </label>
+            <label class="adv-slider-row" title="Center-channel vocal cancellation depth when Vocal Cut is active">
+              <span>Vocal Cut Depth</span>
+              <input id="adv-vocal-depth" type="range" min="0" max="1" step="0.02" value="0.85">
+              <strong id="adv-vocal-depth-val">85%</strong>
+            </label>
+          </div>
+          <div id="adv-capabilities-list" class="adv-cap-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       PLAYLIST ADD PICKER SHEET
+       ======================================================================= -->
+  <div id="playlist-picker-backdrop" class="sheet-backdrop">
+    <div class="bottom-sheet" role="dialog" aria-label="Add to Playlist">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <strong style="font-size: 16px;">Add Track to Playlist</strong>
+        <button id="close-picker-btn" type="button" class="pb-icon-btn">&times;</button>
+      </div>
+      <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+        <input id="new-playlist-name-input" type="text" class="search-input" placeholder="New playlist name...">
+        <button id="picker-create-playlist-btn" type="button" class="prism-btn-sm">Create &amp; Add</button>
+      </div>
+      <div id="picker-playlists-list" class="track-stack"></div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       STREAMING PLATFORM CONNECT MODAL SHEET (YouTube Music / Spotify / SoundCloud)
+       ======================================================================= -->
+  <div id="platform-connect-backdrop" class="sheet-backdrop">
+    <div class="bottom-sheet" role="dialog" aria-label="Connect Streaming Platform">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div id="pc-badge-icon" class="platform-badge-circle">M</div>
+          <div>
+            <strong id="pc-modal-title" style="font-size: 16px;">Connect Platform</strong>
+            <span id="pc-modal-subtitle" style="display: block; font-size: 11px; color: var(--text-muted);">Synced to MUXIS Cloud D1</span>
+          </div>
+        </div>
+        <button id="close-pc-btn" type="button" class="pb-icon-btn">&times;</button>
+      </div>
+
+      <div id="pc-mode-tabs" class="segmented-tabs" style="margin-bottom: 12px;"></div>
+      <p id="pc-helper-text" class="sec-sub" style="margin-bottom: 10px; line-height: 1.45;"></p>
+      <div id="pc-error-box" class="error-banner" style="display: none;"></div>
+      <div id="pc-form-fields"></div>
+
+      <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
+        <button id="pc-oauth-btn" type="button" class="prism-cta-btn" style="display: none; justify-content: center; padding: 11px;">Continue with Spotify</button>
+        <button id="pc-submit-btn" type="button" class="prism-cta-btn">Connect &amp; Sync Hub</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       AURORA NOW PLAYING (Exact Android AuroraNowPlaying Mirror)
+       ======================================================================= -->
+  <div id="aurora-now-playing" class="aurora-np-overlay">
+    <img id="np-ambient-art" class="np-ambient-art" src="../assets/muxis_app_icon.png" alt="" aria-hidden="true">
+    <div class="np-ambient-vignette" aria-hidden="true"></div>
+
+    <!-- Android Top Command Bar -->
+    <div class="np-topbar">
+      <button id="np-close-btn" type="button" class="np-circle-btn" aria-label="Collapse Fullscreen Player" title="Collapse Player">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <div class="np-status-pill">
+        <span id="np-stage-icon" aria-hidden="true">&#10024;</span>
+        <span id="np-stage-mode-label">AURORA NOW PLAYING</span>
+        <span class="np-status-dot" aria-hidden="true"></span>
+        <span id="np-eq-status-pill" class="np-eq-preset-chip">DIRECT</span>
+      </div>
+
+      <div class="np-top-actions">
+        <button id="np-open-dsp" type="button" class="pb-icon-btn" aria-label="Audio Studio DSP" title="Audio Studio (DSP &amp; EQ)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        </button>
+        <button id="np-queue-toggle-btn" type="button" class="pb-icon-btn" aria-label="Up Next Queue" title="Up Next Queue">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="15" y2="18"/><polygon points="3 6 6 8 3 10 3 6" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button id="np-lyrics-toggle-btn" type="button" class="pb-icon-btn toggle-on" aria-label="Toggle Lyrics / Studio Spectrum" title="Toggle Synced Lyrics / Studio Spectrum">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Android Adaptive Center Stage: Orbital Disc + Synced Lyrics (or Queue Sheet) -->
+    <div id="np-stage-body" class="np-stage-body lyrics-split">
+      <div id="np-pane-stage" class="np-pane active">
+        <div class="np-center-stage">
+          <div class="np-orbital-stage">
+            <canvas id="np-spectrum-canvas"></canvas>
+            <div class="np-art-frame"><img id="np-big-art" src="../assets/muxis_app_icon.png" alt="Album Art"></div>
+          </div>
+          <div id="np-spectrum-status-pill" class="np-spectrum-status-pill">
+            <span class="np-pulse-dot" aria-hidden="true"></span>
+            <span id="np-spectrum-status-text">STUDIO SPECTRUM ACTIVE</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="np-pane-lyrics" class="np-pane np-lyrics-card active">
+        <div id="np-lyrics-scroll" class="lyrics-container">
+          <p class="lyrics-empty">Select a track to fetch synchronized lyrics from LRCLIB.</p>
+        </div>
+      </div>
+
+      <div id="np-pane-queue" class="np-pane np-queue-panel">
+        <div class="np-queue-head">
+          <div>
+            <strong>Up Next Queue</strong>
+            <span id="np-queue-count-label" class="sec-sub">0 tracks</span>
+          </div>
+          <button id="np-queue-back-btn" type="button" class="ghost-btn-sm">Back to Stage</button>
+        </div>
+        <div id="np-queue-list" class="track-stack np-queue-scroll"></div>
+      </div>
+    </div>
+
+    <!-- Android Frosted Glass Control Dock -->
+    <div class="np-control-dock">
+      <div class="np-meta-header-row">
+        <div class="np-meta-titles">
+          <div class="np-title-badge-row">
+            <h2 id="np-big-title">Ready to Stream</h2>
+            <span id="np-source-tag" class="np-source-tag">MUXIS AUDIO</span>
+          </div>
+          <p id="np-big-artist">Select a track or station</p>
+        </div>
+        <div class="np-quick-actions">
+          <button id="np-fav-btn" type="button" class="pb-icon-btn" aria-label="Favorite" title="Favorite">&#9825;</button>
+          <button id="np-dl-btn" type="button" class="pb-icon-btn" aria-label="Download Track" title="Download to Device"></button>
+          <button id="np-add-pl-btn" type="button" class="pb-icon-btn" aria-label="Add to Playlist" title="Add to Playlist">+</button>
+        </div>
+      </div>
+
+      <input id="np-seek-range" type="range" min="0" max="1000" value="0" class="np-seek-slider" aria-label="Playback Position">
+      <div class="np-time-row"><span id="np-cur-time">0:00</span><span id="np-tot-time">0:00</span></div>
+
+      <div class="np-controls-row">
+        <button id="np-shuffle-btn" type="button" class="pb-icon-btn" title="Shuffle">&#128256;</button>
+        <button id="np-prev-btn" type="button" class="pb-icon-btn np-skip-btn" title="Previous">&#9198;</button>
+        <button id="np-play-btn" type="button" class="pb-circle-play np-main-play" title="Play / Pause">&#9654;</button>
+        <button id="np-next-btn" type="button" class="pb-icon-btn np-skip-btn" title="Next">&#9197;</button>
+        <button id="np-repeat-btn" type="button" class="pb-icon-btn" title="Repeat">&#128257;</button>
+      </div>
+
+      <div class="np-volume-row">
+        <button id="np-mute-btn" type="button" class="pb-icon-btn" aria-label="Mute or Unmute" title="Mute / Unmute">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+        <input id="np-vol-range" type="range" min="0" max="100" value="100" class="np-vol-slider" aria-label="Master Volume">
+        <span id="np-vol-pct" class="np-vol-pct">100%</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
