@@ -1,0 +1,38 @@
+MUXIS Proprietary Software License
+Copyright (c) 2026 DidarAlif / A Leaf ORG. All Rights Reserved.
+
+1. License Grant (Official Binaries & Web Application)
+Permission is hereby granted, free of charge, to any individual user to
+download, install, and run official compiled releases of MUXIS ("the Software")
+distributed via the official GitHub Releases page
+(https://github.com/DidarAlif/muxis/releases) and the official MUXIS website
+and Web PWA (https://muxis.pages.dev/), solely for personal, non-commercial use.
+
+2. Restrictions
+Except as expressly permitted by applicable non-waivable law, you may NOT:
+  a) Copy, clone, publish, compile, host, or distribute derivative versions,
+     clones, or rebranded builds based on MUXIS or its backend services;
+  b) Reverse engineer, decompile, disassemble, or attempt to extract source code,
+     internal APIs, DSP implementations, or authentication flows from official
+     MUXIS binaries or web distributions;
+  c) Sell, rent, lease, sublicense, bundle, or commercially redistribute MUXIS
+     installers, packages, or cloud endpoints without prior written authorization
+     from DidarAlif / A Leaf ORG.
+
+3. Backend Services & Trademarks
+MUXIS Cloud APIs, streaming bridges, and A Leaf ORG / MUXIS branding and logos
+remain the exclusive intellectual property of DidarAlif / A Leaf ORG. Third-party
+names (YouTube Music, Spotify, SoundCloud, Radio Browser) remain the property
+of their respective trademark holders; MUXIS is an independent client.
+
+4. No Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE, OR NON-INFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
+FROM THE USE OF THE SOFTWARE.
+
+5. Third-Party Components
+Certain compiled binary distributions include third-party open-source libraries
+governed by their respective permissive or copyleft notices distributed inside
+the official application bundles.

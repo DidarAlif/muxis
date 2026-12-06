@@ -1,0 +1,94 @@
+{
+  "tag_name": "v1.2.31",
+  "name": "MUXIS v1.2.31 \u2014 Prismatic Aura",
+  "published_at": "2026-12-06T14:43:43Z",
+  "html_url": "https://github.com/DidarAlif/muxis/releases/tag/v1.2.31",
+  "body": "**Full Changelog**: https://github.com/DidarAlif/muxis/commits/v1.2.31",
+  "assets": [
+    {
+      "name": "checksums-sha256.txt",
+      "size": 1464,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/checksums-sha256.txt"
+    },
+    {
+      "name": "Muxis-Android-v1.2.31.aab",
+      "size": 31049571,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Android-v1.2.31.aab"
+    },
+    {
+      "name": "Muxis-Android-v1.2.31.apk",
+      "size": 30258285,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Android-v1.2.31.apk"
+    },
+    {
+      "name": "Muxis-Android.aab",
+      "size": 31049571,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Android.aab"
+    },
+    {
+      "name": "Muxis-Android.apk",
+      "size": 30258285,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Android.apk"
+    },
+    {
+      "name": "Muxis-iOS-Unsigned-v1.2.31.zip",
+      "size": 13170586,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-iOS-Unsigned-v1.2.31.zip"
+    },
+    {
+      "name": "Muxis-iOS-Unsigned.zip",
+      "size": 13170586,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-iOS-Unsigned.zip"
+    },
+    {
+      "name": "Muxis-iOS-v1.2.31.ipa",
+      "size": 13174234,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-iOS-v1.2.31.ipa"
+    },
+    {
+      "name": "Muxis-iOS.ipa",
+      "size": 13174234,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-iOS.ipa"
+    },
+    {
+      "name": "Muxis-Linux-x64-v1.2.31.tar.gz",
+      "size": 12978275,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Linux-x64-v1.2.31.tar.gz"
+    },
+    {
+      "name": "Muxis-Linux-x64.tar.gz",
+      "size": 12978275,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Linux-x64.tar.gz"
+    },
+    {
+      "name": "Muxis-macOS-Universal-v1.2.31.dmg",
+      "size": 25248519,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-macOS-Universal-v1.2.31.dmg"
+    },
+    {
+      "name": "Muxis-macOS-Universal.dmg",
+      "size": 25248519,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-macOS-Universal.dmg"
+    },
+    {
+      "name": "Muxis-Windows-x64-Setup-v1.2.31.exe",
+      "size": 13254855,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Windows-x64-Setup-v1.2.31.exe"
+    },
+    {
+      "name": "Muxis-Windows-x64-Setup.exe",
+      "size": 13254855,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Windows-x64-Setup.exe"
+    },
+    {
+      "name": "Muxis-Windows-x64-v1.2.31.zip",
+      "size": 15702049,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Windows-x64-v1.2.31.zip"
+    },
+    {
+      "name": "Muxis-Windows-x64.zip",
+      "size": 15702049,
+      "browser_download_url": "https://github.com/DidarAlif/muxis/releases/download/v1.2.31/Muxis-Windows-x64.zip"
+    }
+  ]
+}
