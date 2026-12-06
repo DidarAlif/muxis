@@ -7,6 +7,7 @@
   const GITHUB_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
   const WORKER_BASE = 'https://muxis-api-worker.a-leaf-org.workers.dev';
   const WORKER_VERSION_API = `${WORKER_BASE}/api/version`;
+  const WORKER_LATEST_RELEASE_API = `${WORKER_BASE}/api/public/latest-release`;
   const PUBLIC_STATS_API = `${WORKER_BASE}/api/public/stats`;
   const TRACK_DOWNLOAD_API = `${WORKER_BASE}/api/public/track-download`;
   const TRACK_VISIT_API = `${WORKER_BASE}/api/public/visit`;
@@ -694,12 +695,37 @@
     return result;
   }
 
+  function compareSemverStrings(aRaw, bRaw) {
+    const parse = (v) => String(v || '').trim().replace(/^v/i, '').split('+')[0].split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+    const a = parse(aRaw);
+    const b = parse(bRaw);
+    const len = Math.max(a.length, b.length, 3);
+    for (let i = 0; i < len; i += 1) {
+      const d = (a[i] || 0) - (b[i] || 0);
+      if (d !== 0) return d;
+    }
+    return 0;
+  }
+
   async function initLiveReleaseSync() {
     try {
       const localRes = await fetch(LOCAL_FALLBACK_JSON);
       if (localRes.ok) {
         const localData = await localRes.json();
-        if (localData && localData.tag_name) applyGitHubPayload(localData, 'Cached Release Manifest');
+        if (localData && localData.tag_name && compareSemverStrings(localData.tag_name, currentRelease.version) >= 0) {
+          applyGitHubPayload(localData, 'Cached Release Manifest');
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const edgeRes = await fetch(WORKER_LATEST_RELEASE_API);
+      if (edgeRes.ok) {
+        const edgeData = await edgeRes.json();
+        if (edgeData && edgeData.tag_name && compareSemverStrings(edgeData.tag_name, currentRelease.version) >= 0) {
+          applyGitHubPayload(edgeData, 'Live via Cloudflare Edge Release Mirror');
+          return;
+        }
       }
     } catch (_) {}
 
@@ -707,7 +733,7 @@
       const ghRes = await fetch(GITHUB_RELEASE_API);
       if (ghRes.ok) {
         const ghData = await ghRes.json();
-        if (ghData && ghData.tag_name) {
+        if (ghData && ghData.tag_name && compareSemverStrings(ghData.tag_name, currentRelease.version) >= 0) {
           applyGitHubPayload(ghData, 'Live via GitHub Releases');
           return;
         }
@@ -718,7 +744,9 @@
       const wkRes = await fetch(WORKER_VERSION_API);
       if (wkRes.ok) {
         const wkData = await wkRes.json();
-        if (wkData && wkData.latest_version) applyWorkerPayload(wkData);
+        if (wkData && wkData.latest_version && compareSemverStrings(wkData.latest_version, currentRelease.version) >= 0) {
+          applyWorkerPayload(wkData);
+        }
       }
     } catch (_) {}
   }
@@ -745,7 +773,12 @@
     const tag = `v${cleanVer}`;
     const p = wk.platforms || {};
     const assets = Object.assign({}, FALLBACK_ASSETS);
-    if (p.windows && p.windows.download_url) assets['windows-zip'].url = p.windows.download_url;
+    if (p.windows && (p.windows.setup_url || p.windows.download_url)) {
+      const primaryWin = p.windows.setup_url || p.windows.download_url;
+      if (/\.exe$/i.test(primaryWin)) assets['windows-exe'].url = primaryWin;
+      else assets['windows-zip'].url = primaryWin;
+    }
+    if (p.windows && p.windows.portable_url) assets['windows-zip'].url = p.windows.portable_url;
     if (p.macos && p.macos.download_url) assets['macos-dmg'].url = p.macos.download_url;
     if (p.linux && p.linux.download_url) assets['linux-tar'].url = p.linux.download_url;
     if (p.android && p.android.download_url) assets['android-apk'].url = p.android.download_url;
