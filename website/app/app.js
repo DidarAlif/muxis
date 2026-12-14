@@ -522,9 +522,9 @@
   function initShellHandlers() {
     document.querySelectorAll('.bnav-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
     document.querySelectorAll('[data-go-tab]').forEach((el) => el.addEventListener('click', () => switchTab(el.dataset.goTab)));
-    document.getElementById('brand-home-btn').addEventListener('click', () => switchTab('home'));
-    document.getElementById('top-radio-btn').addEventListener('click', () => switchTab('explore'));
-    document.getElementById('top-cloud-pill').addEventListener('click', () => switchTab('settings'));
+    document.getElementById('brand-home-btn')?.addEventListener('click', () => switchTab('home'));
+    document.getElementById('top-radio-btn')?.addEventListener('click', () => switchTab('explore'));
+    document.getElementById('top-cloud-pill')?.addEventListener('click', () => switchTab('settings'));
 
     const studioSheet = document.getElementById('studio-sheet-backdrop');
     const cabinet = studioSheet?.querySelector('.studio-vintage-cabinet');
@@ -541,9 +541,13 @@
         minBtn.innerHTML = minNow ? '&#9633;' : '&minus;';
       });
     }
-    document.getElementById('top-dsp-btn').addEventListener('click', openDsp);
-    document.getElementById('settings-open-dsp').addEventListener('click', openDsp);
-    document.getElementById('np-open-dsp').addEventListener('click', openDsp);
+    document.getElementById('top-dsp-btn')?.addEventListener('click', openDsp);
+    document.getElementById('settings-open-dsp')?.addEventListener('click', openDsp);
+    document.getElementById('np-open-dsp')?.addEventListener('click', openDsp);
+    document.getElementById('di-dsp-btn')?.addEventListener('click', () => {
+      document.getElementById('muxis-dynamic-island')?.classList.remove('expanded');
+      openDsp();
+    });
     document.getElementById('close-studio-btn').addEventListener('click', () => studioSheet.classList.remove('open'));
     studioSheet.addEventListener('click', (e) => { if (e.target === studioSheet) studioSheet.classList.remove('open'); });
 
@@ -617,10 +621,27 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && npOverlay.classList.contains('open')) npOverlay.classList.remove('open');
     });
-    document.getElementById('top-queue-btn').addEventListener('click', () => {
+    document.getElementById('top-queue-btn')?.addEventListener('click', () => {
       npShowQueue = true;
       window._syncNpLayoutMode();
       npOverlay.classList.add('open');
+    });
+    const diRoot = document.getElementById('muxis-dynamic-island');
+    const diTrigger = document.getElementById('di-pill-trigger');
+    const diCollapse = document.getElementById('di-collapse-btn');
+    const setDiExpanded = (open) => {
+      if (!diRoot) return;
+      diRoot.classList.toggle('expanded', open);
+      diTrigger?.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+    diTrigger?.addEventListener('click', () => setDiExpanded(!diRoot?.classList.contains('expanded')));
+    diCollapse?.addEventListener('click', () => setDiExpanded(false));
+    document.getElementById('di-prev-btn')?.addEventListener('click', playPrev);
+    document.getElementById('di-next-btn')?.addEventListener('click', playNext);
+    document.getElementById('di-play-btn')?.addEventListener('click', () => document.getElementById('pb-play-btn')?.click());
+    document.getElementById('di-np-btn')?.addEventListener('click', () => {
+      setDiExpanded(false);
+      openNp();
     });
     document.getElementById('np-close-btn').addEventListener('click', () => npOverlay.classList.remove('open'));
     document.getElementById('np-lyrics-toggle-btn')?.addEventListener('click', () => {
@@ -696,6 +717,17 @@
     if (pbTitle) pbTitle.textContent = track.title || 'MUXIS';
     if (pbArtist) pbArtist.textContent = track.artist || 'MUXIS';
     if (pbImg) { pbImg.onerror = () => { pbImg.src = '../assets/muxis_app_icon.png'; }; pbImg.src = artSrc; }
+    const diTitle = document.getElementById('di-title');
+    const diArt = document.getElementById('di-art');
+    const diExpTitle = document.getElementById('di-exp-title');
+    const diExpArtist = document.getElementById('di-exp-artist');
+    const diExpArt = document.getElementById('di-exp-art');
+    const diExpBadge = document.getElementById('di-exp-badge');
+    if (diTitle) diTitle.textContent = track.title || 'MUXIS';
+    if (diExpTitle) diExpTitle.textContent = track.title || 'MUXIS';
+    if (diExpArtist) diExpArtist.textContent = track.artist || 'MUXIS';
+    if (diArt) { diArt.onerror = () => { diArt.src = '../assets/muxis_app_icon.png'; }; diArt.src = artSrc; }
+    if (diExpArt) { diExpArt.onerror = () => { diExpArt.src = '../assets/muxis_app_icon.png'; }; diExpArt.src = artSrc; }
     if (bigTitle) bigTitle.textContent = track.title || 'MUXIS';
     if (bigArtist) {
       const subParts = [track.artist || 'MUXIS'];
@@ -704,7 +736,9 @@
     }
     if (srcTagEl) {
       const srcStr = String(track.source || (isRadioTrack(track) ? 'radio' : (String(track.id || '').startsWith('yt-') ? 'youtube' : (String(track.id || '').startsWith('sc-') ? 'soundcloud' : (String(track.id || '').startsWith('sp-') ? 'spotify' : 'local'))))).toLowerCase();
-      srcTagEl.textContent = srcStr === 'youtube' ? 'YOUTUBE MUSIC' : (srcStr === 'spotify' ? 'SPOTIFY BRIDGE' : (srcStr === 'soundcloud' ? 'SOUNDCLOUD' : (srcStr === 'radio' ? 'LIVE RADIO' : (track.audioFormat ? String(track.audioFormat).toUpperCase() : 'LOCAL HI-RES'))));
+      const srcBadge = srcStr === 'youtube' ? 'YOUTUBE MUSIC' : (srcStr === 'spotify' ? 'SPOTIFY BRIDGE' : (srcStr === 'soundcloud' ? 'SOUNDCLOUD' : (srcStr === 'radio' ? 'LIVE RADIO' : (track.audioFormat ? String(track.audioFormat).toUpperCase() : 'LOCAL HI-RES'))));
+      srcTagEl.textContent = srcBadge;
+      if (diExpBadge) diExpBadge.textContent = srcBadge;
       const npEl = document.getElementById('aurora-now-playing');
       if (npEl) {
         npEl.style.setProperty('--np-accent', srcStr === 'youtube' ? '#ff2d55' : (srcStr === 'spotify' ? '#1db954' : (srcStr === 'soundcloud' ? '#ff5500' : (srcStr === 'radio' ? '#00e5ff' : 'var(--accent)'))));
@@ -750,10 +784,11 @@
   }
 
   async function hydrateAppData() {
-    document.getElementById('top-cloud-name').textContent = (authUser?.display_name || authUser?.email || 'Cloud').split(' ')[0];
+    document.getElementById('top-cloud-name') && (document.getElementById('top-cloud-name').textContent = (authUser?.display_name || authUser?.email || 'Cloud').split(' ')[0]);
     document.getElementById('settings-user-meta').textContent = `${authUser?.email || ''} • Cloudflare D1 Sync`;
     const isAdm = Boolean(authUser?.is_admin);
-    document.getElementById('top-admin-pill').style.display = isAdm ? 'inline-flex' : 'none';
+    const adminPill = document.getElementById('top-admin-pill');
+    if (adminPill) adminPill.style.display = isAdm ? 'inline-flex' : 'none';
     document.getElementById('settings-admin-link').style.display = isAdm ? 'inline-flex' : 'none';
 
     if (favorites.length || ['youtube', 'spotify', 'soundcloud'].some((k) => platformLinks[k]?.isConnected)) {
@@ -1429,7 +1464,9 @@
     const srcTagEl = document.getElementById('np-source-tag');
     if (srcTagEl) {
       const srcStr = String(track.source || (isRadioTrack(track) ? 'radio' : (String(track.id || '').startsWith('yt-') ? 'youtube' : (String(track.id || '').startsWith('sc-') ? 'soundcloud' : (String(track.id || '').startsWith('sp-') ? 'spotify' : 'local'))))).toLowerCase();
-      srcTagEl.textContent = srcStr === 'youtube' ? 'YOUTUBE MUSIC' : (srcStr === 'spotify' ? 'SPOTIFY BRIDGE' : (srcStr === 'soundcloud' ? 'SOUNDCLOUD' : (srcStr === 'radio' ? 'LIVE RADIO' : (track.audioFormat ? String(track.audioFormat).toUpperCase() : 'LOCAL HI-RES'))));
+      const srcBadge = srcStr === 'youtube' ? 'YOUTUBE MUSIC' : (srcStr === 'spotify' ? 'SPOTIFY BRIDGE' : (srcStr === 'soundcloud' ? 'SOUNDCLOUD' : (srcStr === 'radio' ? 'LIVE RADIO' : (track.audioFormat ? String(track.audioFormat).toUpperCase() : 'LOCAL HI-RES'))));
+      srcTagEl.textContent = srcBadge;
+      if (diExpBadge) diExpBadge.textContent = srcBadge;
       const npEl = document.getElementById('aurora-now-playing');
       if (npEl) {
         npEl.style.setProperty('--np-accent', srcStr === 'youtube' ? '#ff2d55' : (srcStr === 'spotify' ? '#1db954' : (srcStr === 'soundcloud' ? '#ff5500' : (srcStr === 'radio' ? '#00e5ff' : 'var(--accent)'))));
@@ -1506,6 +1543,9 @@
     const sym = isPlaying ? '&#10074;&#10074;' : '&#9654;';
     document.getElementById('pb-play-btn').innerHTML = sym;
     document.getElementById('np-play-btn').innerHTML = sym;
+    const diPlay = document.getElementById('di-play-btn');
+    if (diPlay) diPlay.innerHTML = sym;
+    document.getElementById('muxis-dynamic-island')?.classList.toggle('playing', Boolean(isPlaying));
     const specLbl = document.getElementById('np-spectrum-status-text');
     if (specLbl) specLbl.textContent = isPlaying ? 'STUDIO SPECTRUM ACTIVE' : 'STUDIO SPECTRUM STANDBY';
   }
@@ -1634,6 +1674,8 @@
         if (el !== activeAudio) return;
         const pct = el.duration && Number.isFinite(el.duration) ? (el.currentTime / el.duration) * 100 : 0;
         document.getElementById('mini-progress-fill').style.width = `${pct.toFixed(1)}%`;
+        const diProg = document.getElementById('di-progress-fill');
+        if (diProg) diProg.style.width = `${pct.toFixed(1)}%`;
         const seekEl = document.getElementById('np-seek-range');
         if (seekEl && !isSeekingNp) seekEl.value = String(Math.round(pct * 10));
         document.getElementById('np-cur-time').textContent = fmtTime(el.currentTime);
@@ -3669,7 +3711,7 @@
     try {
       await fetch(`${WORKER_URL}/api/sync/push`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' },
-        body: JSON.stringify(Object.assign({ device: { name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA', platform: 'pwa', client_version: '1.2.34' } }, payload))
+        body: JSON.stringify(Object.assign({ device: { name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA', platform: 'pwa', client_version: '1.2.35' } }, payload))
       });
     } catch (_) {}
   }
@@ -4835,7 +4877,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         keepalive: true,
-        body: JSON.stringify({ client_id: cid, platform: plat, surface: 'pwa', version: '1.2.34' })
+        body: JSON.stringify({ client_id: cid, platform: plat, surface: 'pwa', version: '1.2.35' })
       }).then(() => {
         if (window.sessionStorage) sessionStorage.setItem(sessKey, '1');
       }).catch(() => {});

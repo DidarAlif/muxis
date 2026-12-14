@@ -99,42 +99,72 @@
   </main>
 
   <!-- =======================================================================
-       APPROVED APP LAYER: Android ResponsiveShell + MobileTopBar Parity
+       APPROVED APP LAYER: Plain No-Topbar Layout + Notch/Mac Dynamic Island
        ======================================================================= -->
   <div id="app-shell" class="mobile-app-shell" style="display: none;">
-    <header class="mobile-top-bar">
-      <button id="brand-home-btn" type="button" class="top-brand-btn" aria-label="MUXIS Home">
-        <div class="top-brand-row">
-          <img src="../assets/muxis_mark.png" alt="MUXIS" class="top-mark" width="790" height="424">
-          <span class="top-wordmark">MUXIS</span>
-        </div>
-        <span class="top-byline">by A Leaf</span>
+    <div id="muxis-dynamic-island" class="dynamic-island" role="region" aria-label="Dynamic Island Now Playing">
+      <button id="di-pill-trigger" type="button" class="di-compact" aria-expanded="false" aria-label="Toggle Dynamic Island Controls">
+        <img id="di-art" src="../assets/muxis_mark_square.png" alt="Track" width="1024" height="1024" class="di-art">
+        <span id="di-title" class="di-title">MUXIS</span>
+        <span class="di-bars" aria-hidden="true"><i></i><i></i><i></i></span>
       </button>
-
-      <div class="top-actions-scroll">
-        <div id="top-platform-pills" class="top-platform-pills"></div>
-        <a id="top-admin-pill" href="../admin/" class="admin-pill" style="display: none;">&#128737; Admin</a>
-        <button id="top-cloud-pill" type="button" class="cloud-pill">
-          <span class="cloud-dot"></span>
-          <span id="top-cloud-name">Cloud</span>
-        </button>
+      <div id="di-expanded" class="di-expanded">
+        <div class="di-exp-top">
+          <img id="di-exp-art" src="../assets/muxis_mark_square.png" alt="Album Art" width="1024" height="1024" class="di-exp-art">
+          <div class="di-exp-meta">
+            <div class="di-exp-row">
+              <strong id="di-exp-title">Ready to Stream</strong>
+              <span id="di-exp-badge" class="fmt-pill">MUXIS</span>
+            </div>
+            <span id="di-exp-artist">Tap any song or live stream</span>
+          </div>
+          <button id="di-collapse-btn" type="button" class="di-icon-btn" aria-label="Collapse Dynamic Island">&#9652;</button>
+        </div>
+        <div class="di-progress-track"><div id="di-progress-fill" class="di-progress-fill"></div></div>
+        <div class="di-exp-actions">
+          <div class="di-transport">
+            <button id="di-prev-btn" type="button" class="di-icon-btn" aria-label="Previous">&#9198;</button>
+            <button id="di-play-btn" type="button" class="di-play-btn" aria-label="Play or Pause">&#9654;</button>
+            <button id="di-next-btn" type="button" class="di-icon-btn" aria-label="Next">&#9197;</button>
+          </div>
+          <div class="di-tools">
+            <button id="di-dsp-btn" type="button" class="di-icon-btn" title="Audio Studio & 10-Band EQ" aria-label="Audio Studio DSP">&#9881;</button>
+            <button id="di-np-btn" type="button" class="di-icon-btn" title="Open Aurora Now Playing" aria-label="Open Aurora Now Playing">&#10530;</button>
+          </div>
+        </div>
       </div>
-      <div class="top-pinned-actions">
-        <button id="top-radio-btn" type="button" class="icon-action-box" title="Global Radio & Streams" aria-label="Radio">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
-        </button>
-        <button id="top-dsp-btn" type="button" class="icon-action-box" title="Audio Studio & 10-Band EQ" aria-label="Audio Studio DSP">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-        </button>
-        <button id="top-queue-btn" type="button" class="icon-action-box" title="Now Playing, Lyrics & Queue" aria-label="Now Playing">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-        </button>
-      </div>
-    </header>
+    </div>
 
     <div class="mobile-workspace">
       <!-- TAB 0: HOME -->
       <section id="tab-home" class="tab-view active">
+        <div class="home-inline-bar">
+          <button id="brand-home-btn" type="button" class="top-brand-btn" aria-label="MUXIS Home">
+            <div class="top-brand-row">
+              <img src="../assets/muxis_mark.png" alt="MUXIS" class="top-mark" width="790" height="424">
+              <span class="home-wordmark">MUXIS</span>
+            </div>
+            <span class="top-byline">by A Leaf</span>
+          </button>
+
+          <div class="home-inline-tools">
+            <div id="top-platform-pills" class="top-platform-pills"></div>
+            <a id="top-admin-pill" href="../admin/" class="admin-pill" style="display: none;">&#128737; Admin</a>
+            <button id="top-cloud-pill" type="button" class="cloud-pill">
+              <span class="cloud-dot"></span>
+              <span id="top-cloud-name">Cloud</span>
+            </button>
+            <button id="top-radio-btn" type="button" class="icon-action-box" title="Global Radio & Streams" aria-label="Radio">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>
+            </button>
+            <button id="top-dsp-btn" type="button" class="icon-action-box" title="Audio Studio & 10-Band EQ" aria-label="Audio Studio DSP">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            </button>
+            <button id="top-queue-btn" type="button" class="icon-action-box" title="Now Playing, Lyrics & Queue" aria-label="Now Playing">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            </button>
+          </div>
+        </div>
         <div class="aurora-hero-outer">
           <div class="aurora-hero-inner" id="home-smart-spotlight">
             <div class="hero-chips" id="hero-platform-chips">
