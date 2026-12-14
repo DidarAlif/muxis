@@ -1,14 +1,17 @@
-const CACHE_NAME = 'muxis-pwa-v30';
+const CACHE_NAME = 'muxis-pwa-v31';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './app.css',
   './app.js',
   './manifest.webmanifest',
-  './fonts/pier-sans.regular.otf',
-  './fonts/pier-sans.bold.otf',
-  './fonts/corn-demo.regular.ttf',
-  './fonts/odachi.otf',
+  './fonts/sonder-sans.black.otf',
+  './fonts/modeka.otf',
+  './fonts/montserrat.regular.ttf',
+  './fonts/montserrat.medium.ttf',
+  './fonts/montserrat.semibold.ttf',
+  './fonts/montserrat.bold.ttf',
+  './fonts/montserrat.extrabold.ttf',
   './fonts/arkhip.regular.ttf',
   './fonts/munich-sans.ttf',
   './fonts/coco-gothic.regular.ttf',

@@ -2,6 +2,62 @@
    MUXIS by A Leaf ORG — Obsidian Audio Mastering & Release Surface
    ========================================================================== */
 
+@font-face {
+  font-family: 'Sonder';
+  src: url('../app/fonts/sonder-sans.black.otf') format('opentype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Modeka';
+  src: url('../app/fonts/modeka.otf') format('opentype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.semibold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.extrabold.ttf') format('truetype');
+  font-weight: 800 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --bg-deep: #060910;
   --bg-secondary: #0b111c;
@@ -25,7 +81,9 @@
   --text-secondary: #cbd5e1;
   --text-muted: #9fb2c9;
 
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-logo: 'Sonder', 'Montserrat', sans-serif;
+  --font-sidebar-btn: 'Modeka', 'Montserrat', sans-serif;
+  --font-sans: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --sidebar-width: 248px;
@@ -238,9 +296,11 @@ body.has-pointer .global-pointer-caustic {
 }
 
 .sidebar-brand-title {
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
+  font-family: var(--font-logo);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
   color: var(--text-primary);
 }
 
@@ -299,8 +359,10 @@ body.has-pointer .global-pointer-caustic {
   min-height: 44px;
   padding: 9px 12px;
   border-radius: 10px;
+  font-family: var(--font-sidebar-btn);
   font-size: 13.5px;
   font-weight: 600;
+  letter-spacing: 0.03em;
   color: var(--text-secondary);
   border: 1px solid transparent;
   transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;

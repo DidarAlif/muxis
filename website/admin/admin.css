@@ -1,3 +1,59 @@
+@font-face {
+  font-family: 'Sonder';
+  src: url('../app/fonts/sonder-sans.black.otf') format('opentype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Modeka';
+  src: url('../app/fonts/modeka.otf') format('opentype');
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.semibold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('../app/fonts/montserrat.extrabold.ttf') format('truetype');
+  font-weight: 800 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --bg: #060910;
   --surface: rgba(16, 24, 40, 0.78);
@@ -9,7 +65,9 @@
   --text-sec: #cbd5e1;
   --muted: #8fa3bd;
   --border: rgba(255, 255, 255, 0.12);
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-logo: 'Sonder', 'Montserrat', sans-serif;
+  --font-sidebar-btn: 'Modeka', 'Montserrat', sans-serif;
+  --font-sans: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
 }
 
@@ -55,7 +113,8 @@ body {
 .brand-row { display: flex; align-items: center; gap: 12px; }
 .app-tile { width: 42px; height: 42px; border-radius: 0; background: transparent; padding: 0; object-fit: contain; }
 .title-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.title-line strong { font-size: 16px; font-weight: 900; letter-spacing: 0.1em; }
+.title-line strong { font-size: 16px; font-weight: 800; letter-spacing: 0.08em; }
+.admin-brand-word { font-family: var(--font-logo); font-weight: 700; letter-spacing: 0.08em; color: var(--text); }
 .badge-chip {
   font-family: var(--font-mono); font-size: 10px; font-weight: 700;
   padding: 2px 8px; border-radius: 999px;
@@ -67,7 +126,7 @@ body {
 .action-pill {
   padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.05); color: var(--text-sec);
-  font-size: 12.5px; font-weight: 700; text-decoration: none; cursor: pointer;
+  font-family: var(--font-sidebar-btn); font-size: 12.5px; font-weight: 700; letter-spacing: 0.03em; text-decoration: none; cursor: pointer;
 }
 .action-pill:hover { border-color: var(--secondary); color: #fff; }
 .action-pill.danger { border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }
