@@ -1,4 +1,4 @@
-// MUXIS Installable PWA — Full Android Feature Parity
+// MUXIS Installable PWA: Full Android Feature Parity
 // Offline IndexedDB + ID3v2 Tags, Playlists/Albums/Artists, Real 10-Band EQ + Bass/Treble/Preamp,
 // WebAudio Vocal Cut & Spatial Reverb, LRCLIB Synced Lyrics, Audius/Radio/Search & D1 Cloud Sync
 
@@ -445,6 +445,22 @@
     const displayName = document.getElementById('gate-name').value.trim();
     const errEl = document.getElementById('gate-error-box');
     errEl.style.display = 'none';
+    if (isSignupMode) {
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        errEl.textContent = 'Please enter a valid Gmail or email address.';
+        errEl.style.display = 'block';
+        return;
+      }
+      if (password.length < 8) {
+        errEl.textContent = 'Password must be at least 8 characters long.';
+        errEl.style.display = 'block';
+        return;
+      }
+    } else if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password.length) {
+      errEl.textContent = 'Enter both your Gmail / email address and password.';
+      errEl.style.display = 'block';
+      return;
+    }
     try {
       const res = await fetch(`${WORKER_URL}${isSignupMode ? '/api/auth/register' : '/api/auth/login'}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1482,7 +1498,7 @@
           }
         } catch (_) {}
       }
-      showToast(track.id?.startsWith('yt-') ? 'Stream unavailable on this track — try another song or Search' : 'Tap play again to start audio');
+      showToast(track.id?.startsWith('yt-') ? 'Stream unavailable on this track; try another song or Search' : 'Tap play again to start audio');
     }
   }
 
@@ -1792,7 +1808,7 @@
 
     const inEl = document.getElementById('input-gain-readout');
     if (inEl) {
-      inEl.textContent = isLiveDsp ? `IN ${liveInputDb.toFixed(1)} dB` : 'IN —';
+      inEl.textContent = isLiveDsp ? `IN ${liveInputDb.toFixed(1)} dB` : 'IN --';
     }
 
     const lRead = document.getElementById('vu-readout-left');
@@ -3090,7 +3106,7 @@
     const artDiv = document.createElement('div'); artDiv.className = 'sq-art';
     if (artUrl) {
       const img = document.createElement('img');
-      img.src = artUrl; img.alt = '';
+      img.src = artUrl; img.alt = ''; img.width = 126; img.height = 126;
       img.style.cssText = 'width:100%;height:100%;object-fit:cover;';
       img.onerror = () => { artDiv.innerHTML = `<span>${fallbackChar}</span>`; };
       artDiv.appendChild(img);
@@ -3146,7 +3162,7 @@
       const art = document.createElement('div'); art.className = 'track-art';
       const imgSrc = t.artwork || t.artworkUrl;
       if (imgSrc) {
-        const img = document.createElement('img'); img.src = imgSrc; img.alt = '';
+        const img = document.createElement('img'); img.src = imgSrc; img.alt = ''; img.width = 42; img.height = 42;
         img.onerror = () => { art.innerHTML = '<span style="color:var(--accent);font-weight:900;">&#9835;</span>'; };
         art.appendChild(img);
       } else { art.innerHTML = '<span style="color:var(--accent);font-weight:900;">&#9835;</span>'; }
@@ -3399,6 +3415,7 @@
           tile.className = 'spot-pick-tile';
           const img = document.createElement('img');
           img.alt = '';
+          img.width = 34; img.height = 34;
           img.src = tr.artwork || tr.artworkUrl || '../assets/muxis_mark_square.png';
           img.onerror = () => { img.src = '../assets/muxis_mark_square.png'; };
           const meta = document.createElement('div');
@@ -3652,7 +3669,7 @@
     try {
       await fetch(`${WORKER_URL}/api/sync/push`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' },
-        body: JSON.stringify(Object.assign({ device: { name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA', platform: 'pwa', client_version: '1.2.31' } }, payload))
+        body: JSON.stringify(Object.assign({ device: { name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA', platform: 'pwa', client_version: '1.2.34' } }, payload))
       });
     } catch (_) {}
   }
@@ -3908,7 +3925,7 @@
       const rec = data.recommendedTracks || [];
       const block = document.createElement('div');
       block.className = 'platform-home-block';
-      block.innerHTML = `<div class="sec-head"><div><h2>${m.name} &mdash; Stream Hub</h2><span class="sec-sub"></span></div><button type="button" class="link-action">Open Hub &rarr;</button></div>`;
+      block.innerHTML = `<div class="sec-head"><div><h2>${m.name} Stream Hub</h2><span class="sec-sub"></span></div><button type="button" class="link-action">Open Hub &rarr;</button></div>`;
       block.querySelector('.sec-sub').textContent = `${data.displayName || 'Connected'} • ${pls.length} Playlists • ${liked.length} Liked`;
       block.querySelector('.link-action').addEventListener('click', () => openPlatformHub(k));
 
@@ -4027,6 +4044,7 @@
       const avImg = document.createElement('img');
       avImg.src = validAvatar;
       avImg.alt = '';
+      avImg.width = 54; avImg.height = 54;
       avImg.referrerPolicy = 'no-referrer';
       avImg.addEventListener('error', setFallbackAvatar);
       avatarWrap.appendChild(avImg);
@@ -4073,7 +4091,7 @@
         const pl = pls.find((p) => p.id === openHubPlaylistId);
         if (pl) {
           const bar = document.createElement('div'); bar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;';
-          bar.innerHTML = `<button type="button" class="ghost-btn-sm">&larr; Back</button><strong style="flex:1;min-width:120px;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></strong><div style="display:flex;gap:6px;"><button type="button" class="ghost-btn-sm">&#11015; Download</button><button type="button" class="prism-btn-sm">&#9654; Play All</button></div>`;
+          bar.innerHTML = `<button type="button" class="ghost-btn-sm">&larr; Back</button><strong class="hub-playlist-title" style="flex:1;min-width:120px;font-size:15px;font-family:var(--font-music-name);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></strong><div style="display:flex;gap:6px;"><button type="button" class="ghost-btn-sm">&#11015; Download</button><button type="button" class="prism-btn-sm">&#9654; Play All</button></div>`;
           bar.querySelector('strong').textContent = pl.title;
           const btns = bar.querySelectorAll('button');
           btns[0].addEventListener('click', () => { openHubPlaylistId = null; isHydratingHubPlaylist = false; renderPlatformHub(); });
@@ -4118,7 +4136,7 @@
       if (!pls.length) {
         const emp = document.createElement('div');
         emp.style.cssText = 'padding:18px;text-align:center;color:var(--text-muted);font-size:13px;border:1px dashed var(--border);border-radius:14px;';
-        emp.textContent = `No playlists synced yet — paste a public ${m.name} playlist link above.`;
+        emp.textContent = `No playlists synced yet. Paste a public ${m.name} playlist link above.`;
         content.appendChild(emp);
         return;
       }
@@ -4129,7 +4147,7 @@
         row.innerHTML = `<div class="track-art"></div><div class="track-info"><strong></strong><span></span></div><span class="fmt-pill">${pl.trackCount || (pl.tracks || []).length} TRACKS</span>`;
         const artContainer = row.querySelector('.track-art');
         if (artUrl) {
-          const pImg = document.createElement('img'); pImg.src = artUrl; pImg.alt = ''; pImg.referrerPolicy = 'no-referrer';
+          const pImg = document.createElement('img'); pImg.src = artUrl; pImg.alt = ''; pImg.width = 42; pImg.height = 42; pImg.referrerPolicy = 'no-referrer';
           pImg.addEventListener('error', () => { artContainer.textContent = m.badge; });
           artContainer.appendChild(pImg);
         } else {
@@ -4348,7 +4366,7 @@
         submitBtn.style.justifyContent = 'center';
         submitBtn.textContent = 'Connect Using Secret / Token';
       } else {
-        helper.textContent = 'Connect with 1 tap using the built-in Spotify Hub (curated mixes & full streaming, zero API setup required) — or paste a Spotify Access Token below.';
+        helper.textContent = 'Connect with 1 tap using the built-in Spotify Hub (curated mixes & full streaming, zero API setup required), or paste a Spotify Access Token below.';
         fields.innerHTML = `<button id="pc-sp-instant-btn" type="button" class="prism-cta-btn" style="margin-bottom:10px;">Continue with Spotify (Instant Hub)</button><details style="margin-bottom:8px;"><summary class="link-action" style="font-size:11.5px;cursor:pointer;margin-bottom:6px;">Optional: Spotify OAuth Client ID / Access Token</summary><input id="pc-cid-input" class="auth-input" type="text" placeholder="Optional Spotify Client ID" value=""><input id="pc-csec-input" class="auth-input" type="password" placeholder="Optional Client Secret"><input id="pc-token-input" class="auth-input" type="password" placeholder="Or paste Spotify Access Token"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;flex-wrap:wrap;"><button id="pc-copy-redir-btn" type="button" class="link-action" style="font-size:11px;">Copy Callback URI</button><button id="pc-custom-oauth-btn" type="button" class="link-action" style="font-size:11px;">Launch OAuth &rarr;</button></div></details>`;
         fields.querySelector('#pc-sp-instant-btn')?.addEventListener('click', () => {
           activeConnectMode = 'bridge';
@@ -4398,7 +4416,7 @@
       if (res.status === 401 || (res.status === 404 && /user account/i.test(data.error || ''))) {
         document.getElementById('platform-connect-backdrop')?.classList.remove('open');
         signOutAll();
-        showToast('MUXIS Cloud session expired — please sign in again.');
+        showToast('MUXIS Cloud session expired; please sign in again.');
         return;
       }
       if (!res.ok || !data.connection) {
@@ -4447,7 +4465,7 @@
       if (res.status === 401 || (res.status === 404 && /user account/i.test(data.error || ''))) {
         document.getElementById('platform-connect-backdrop')?.classList.remove('open');
         signOutAll();
-        showToast('MUXIS Cloud session expired — please sign in again.');
+        showToast('MUXIS Cloud session expired; please sign in again.');
         return false;
       }
       if (!res.ok || !data.connection) {
@@ -4490,7 +4508,7 @@
     if (cRes.status === 401 || (cRes.status === 404 && /user account/i.test(cData.error || ''))) {
       document.getElementById('platform-connect-backdrop')?.classList.remove('open');
       signOutAll();
-      showToast('MUXIS Cloud session expired — please sign in again.');
+      showToast('MUXIS Cloud session expired; please sign in again.');
       return false;
     }
     if (!cRes.ok || !cData.connection) {
@@ -4817,7 +4835,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         keepalive: true,
-        body: JSON.stringify({ client_id: cid, platform: plat, surface: 'pwa', version: '1.2.31' })
+        body: JSON.stringify({ client_id: cid, platform: plat, surface: 'pwa', version: '1.2.34' })
       }).then(() => {
         if (window.sessionStorage) sessionStorage.setItem(sessKey, '1');
       }).catch(() => {});

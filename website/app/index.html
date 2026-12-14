@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>MUXIS — Liquid Audio Player | A Leaf ORG</title>
+  <title>MUXIS: Liquid Audio Player | A Leaf ORG</title>
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="googlebot" content="noindex, nofollow, noarchive">
   <meta name="description" content="MUXIS Installable Mobile & iPhone PWA with full Android feature parity: 10-Band DSP, Vocal Remover, Reverb, Playlists, Synced Lyrics & Cloudflare D1 Sync.">
@@ -17,7 +17,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="app.css">
   <script defer src="app.js"></script>
 </head>
@@ -45,7 +45,7 @@
   <main id="gate-shell" class="gate-shell">
     <section id="gate-auth-card" class="auth-studio-card liquid-card">
       <div class="auth-header">
-        <div class="auth-app-tile"><img src="../assets/muxis_app_icon.png" alt="MUXIS"></div>
+        <div class="auth-app-tile"><img src="../assets/muxis_app_icon.png" alt="MUXIS" width="1024" height="1024" fetchpriority="high"></div>
         <div>
           <h1>Welcome to MUXIS</h1>
           <p>Sign in or request approval to unlock playlists, DSP &amp; streams.</p>
@@ -68,23 +68,23 @@
       <div class="auth-divider"><span>or continue with Gmail / Email</span></div>
 
       <input id="gate-email" class="auth-input" type="email" placeholder="Gmail or Email Address">
-      <input id="gate-pass" class="auth-input" type="password" placeholder="Password (min 6 chars)">
+      <input id="gate-pass" class="auth-input" type="password" placeholder="Password (min 8 chars)">
       <input id="gate-name" class="auth-input" type="text" placeholder="Display Name" style="display: none;">
 
       <button id="gate-submit-btn" type="button" class="prism-cta-btn">Sign In to MUXIS Cloud</button>
 
       <div class="gate-footer-brand">
-        <img src="../assets/a_leaf_org_logo.svg" alt="A Leaf ORG">
+        <img src="../assets/a_leaf_org_logo.svg" alt="A Leaf ORG" width="560" height="132">
       </div>
     </section>
 
     <section id="gate-approval-card" class="auth-studio-card liquid-card" style="display: none; text-align: center;">
       <div class="approval-icon-wrap">
-        <img src="../assets/muxis_app_icon.png" alt="MUXIS" style="width: 58px; height: 58px; border-radius: 15px;">
+        <img src="../assets/muxis_app_icon.png" alt="MUXIS" width="1024" height="1024" style="width: 58px; height: 58px; border-radius: 15px;">
       </div>
       <span id="approval-badge" class="status-badge pending">PENDING OWNER APPROVAL</span>
       <h2 id="approval-title" style="font-size: 22px; font-weight: 800; margin: 10px 0 8px;">Waiting for Admin Approval</h2>
-      <p id="approval-email-line" style="font-family: var(--font-mono); font-size: 12.5px; color: var(--secondary); margin-bottom: 10px;"></p>
+      <p id="approval-email-line" style="font-family: var(--font-raleway); font-size: 12.5px; color: var(--secondary); margin-bottom: 10px;"></p>
       <p id="approval-desc" style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6; margin-bottom: 20px;">
         Your MUXIS Cloud request is registered in Cloudflare D1. Once approved by the administrator (A Leaf ORG), this app will unlock automatically.
       </p>
@@ -93,7 +93,7 @@
         <button id="gate-signout-btn" type="button" class="pill-btn" style="justify-content: center; padding: 11px;">Sign Out / Switch Account</button>
       </div>
       <div class="gate-footer-brand" style="margin-top: 20px;">
-        <img src="../assets/a_leaf_org_logo.svg" alt="A Leaf ORG">
+        <img src="../assets/a_leaf_org_logo.svg" alt="A Leaf ORG" width="560" height="132">
       </div>
     </section>
   </main>
@@ -105,7 +105,7 @@
     <header class="mobile-top-bar">
       <button id="brand-home-btn" type="button" class="top-brand-btn" aria-label="MUXIS Home">
         <div class="top-brand-row">
-          <img src="../assets/muxis_mark.png" alt="MUXIS" class="top-mark">
+          <img src="../assets/muxis_mark.png" alt="MUXIS" class="top-mark" width="790" height="424">
           <span class="top-wordmark">MUXIS</span>
         </div>
         <span class="top-byline">by A Leaf</span>
@@ -142,7 +142,7 @@
               <span class="hero-chip cyan">MOST LISTENED &amp; PICKS</span>
             </div>
             <div class="spot-lead-row">
-              <div class="spot-art-box"><img id="spot-lead-art" src="../assets/muxis_app_icon.png" alt="Spotlight"></div>
+              <div class="spot-art-box"><img id="spot-lead-art" src="../assets/muxis_app_icon.png" alt="Spotlight" width="1024" height="1024" fetchpriority="high"></div>
               <div class="spot-lead-copy">
                 <h1 id="spot-lead-title">Featured Music Spotlight</h1>
                 <p id="spot-lead-meta">Tap Play or choose a quick pick below to stream immediately.</p>
@@ -306,7 +306,7 @@
             <button id="settings-signout-btn" type="button" class="ghost-btn-sm">Sign Out</button>
             <button id="settings-delete-btn" type="button" class="ghost-btn-sm" style="border-color: rgba(239,68,68,0.45); color: #fca5a5;">Delete Account</button>
           </div>
-          <p id="recovery-key-display" style="display: none; margin-top: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--accent);"></p>
+          <p id="recovery-key-display" style="display: none; margin-top: 10px; font-family: var(--font-raleway); font-variant-numeric: lining-nums tabular-nums; font-size: 12px; color: var(--accent);"></p>
         </div>
 
         <div class="settings-card liquid-card">
@@ -319,7 +319,7 @@
             <strong style="font-size: 14px;">MUXIS Installable Edition</strong>
             <p class="sec-sub" style="margin-bottom: 0;">Crafted by A Leaf ORG &middot; All Rights Reserved</p>
           </div>
-          <img src="../assets/a_leaf_org_logo.svg" alt="A Leaf ORG" style="height: 22px; width: auto;">
+          <img src="../assets/a_leaf_org_logo.svg" alt="A Leaf ORG" width="560" height="132" style="height: 22px; width: auto;">
         </div>
       </section>
     </div>
@@ -328,7 +328,7 @@
     <div id="mobile-playback-bar" class="mobile-playback-bar liquid-card">
       <div class="playback-hairline-track"><div id="mini-progress-fill" class="playback-hairline-fill"></div></div>
       <div class="playback-bar-row">
-        <div class="pb-art-box"><img id="pb-art" src="../assets/muxis_mark_square.png" alt="Track"></div>
+        <div class="pb-art-box"><img id="pb-art" src="../assets/muxis_mark_square.png" alt="Track" width="1024" height="1024"></div>
         <div class="pb-info" id="pb-expand-area">
           <strong id="pb-title">Ready to Stream</strong>
           <span id="pb-artist">Tap any song or live stream</span>
@@ -361,7 +361,7 @@
       <div class="sheet-handle studio-handle"></div>
       <div class="sheet-head mech-console-head">
         <div class="studio-brand-block">
-          <img src="../assets/muxis_mark.png" alt="MUXIS" class="studio-wave-logo">
+          <img src="../assets/muxis_mark.png" alt="MUXIS" class="studio-wave-logo" width="790" height="424">
           <div class="studio-title-stack">
             <div class="studio-title-row">
               <strong class="studio-wordmark">Muxis</strong>
@@ -372,7 +372,7 @@
         </div>
         <div class="studio-head-actions">
           <span id="studio-status-pill" class="studio-status-pill" title="Real-time audio engine processing status"><span class="status-dot"></span><span id="studio-status-label">DSP READY</span></span>
-          <button id="clip-warning-badge" type="button" class="clip-warning-badge" hidden title="Signal clip or headroom warning detected — click to reset clip latch">CLIP</button>
+          <button id="clip-warning-badge" type="button" class="clip-warning-badge" hidden title="Signal clip or headroom warning detected: click to reset clip latch">CLIP</button>
           <button id="eq-bypass-btn" type="button" class="studio-power-pill active" aria-pressed="true" title="Master DSP Hard Bypass"><span class="power-dot"></span><span id="eq-power-label">DSP ON</span></button>
           <button id="minimize-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Minimize Studio Console" title="Minimize / Expand Console">&minus;</button>
           <button id="close-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Close Studio Console" title="Close Console">&times;</button>
@@ -434,7 +434,7 @@
           <button id="eq-save-custom-btn" type="button" class="mech-mini-btn" title="Save current settings as a named Custom Preset">+ Save</button>
           <button id="eq-zero-btn" type="button" class="mech-mini-btn" title="Reset all 10 EQ fader bands to 0.0 dB">Zero EQ</button>
           <button id="eq-advanced-btn" type="button" class="mech-mini-btn" aria-expanded="false" title="Master Output, Reverb Room/Decay, Slowed/Vocal depth &amp; Engine Diagnostics">&#9881; Advanced</button>
-          <span id="input-gain-readout" class="input-gain-pill" title="Measured RMS input signal level before DSP stage">IN &mdash;</span>
+          <span id="input-gain-readout" class="input-gain-pill" title="Measured RMS input signal level before DSP stage">IN --</span>
         </div>
 
         <!-- Middle Recessed 6-Knob Brushed Metal Console Strip -->
@@ -548,7 +548,7 @@
        AURORA NOW PLAYING (Exact Android AuroraNowPlaying Mirror)
        ======================================================================= -->
   <div id="aurora-now-playing" class="aurora-np-overlay">
-    <img id="np-ambient-art" class="np-ambient-art" src="../assets/muxis_app_icon.png" alt="" aria-hidden="true">
+    <img id="np-ambient-art" class="np-ambient-art" src="../assets/muxis_app_icon.png" alt="" width="1024" height="1024" aria-hidden="true">
     <div class="np-ambient-vignette" aria-hidden="true"></div>
 
     <!-- Android Top Command Bar -->
@@ -583,7 +583,7 @@
         <div class="np-center-stage">
           <div class="np-orbital-stage">
             <canvas id="np-spectrum-canvas"></canvas>
-            <div class="np-art-frame"><img id="np-big-art" src="../assets/muxis_app_icon.png" alt="Album Art"></div>
+            <div class="np-art-frame"><img id="np-big-art" src="../assets/muxis_app_icon.png" alt="Album Art" width="1024" height="1024"></div>
           </div>
           <div id="np-spectrum-status-pill" class="np-spectrum-status-pill">
             <span class="np-pulse-dot" aria-hidden="true"></span>

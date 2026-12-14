@@ -1,10 +1,16 @@
-const CACHE_NAME = 'muxis-pwa-v27';
+const CACHE_NAME = 'muxis-pwa-v29';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './app.css',
   './app.js',
   './manifest.webmanifest',
+  './fonts/arkhip.regular.ttf',
+  './fonts/munich-sans.ttf',
+  './fonts/coco-gothic.regular.ttf',
+  './fonts/coco-gothic.bold.otf',
+  './fonts/manuscribe-free.regular.otf',
+  './fonts/manuscribe-free.italic.otf',
   './icons/apple-touch-icon.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
