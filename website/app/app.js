@@ -3711,7 +3711,7 @@
     try {
       await fetch(`${WORKER_URL}/api/sync/push`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' },
-        body: JSON.stringify(Object.assign({ device: { name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA', platform: 'pwa', client_version: '1.2.36' } }, payload))
+        body: JSON.stringify(Object.assign({ device: { name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA', platform: 'pwa', client_version: '1.2.37' } }, payload))
       });
     } catch (_) {}
   }
@@ -4877,7 +4877,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         keepalive: true,
-        body: JSON.stringify({ client_id: cid, platform: plat, surface: 'pwa', version: '1.2.36' })
+        body: JSON.stringify({ client_id: cid, platform: plat, surface: 'pwa', version: '1.2.37' })
       }).then(() => {
         if (window.sessionStorage) sessionStorage.setItem(sessKey, '1');
       }).catch(() => {});

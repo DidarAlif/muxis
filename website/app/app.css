@@ -399,9 +399,9 @@ input:focus:not(:focus-visible), select:focus:not(:focus-visible), button:focus:
   padding: 5px 10px; border-radius: 14px;
   border: 1px solid rgba(var(--accent-rgb), 0.75);
   background: rgba(var(--accent-rgb), 0.16);
-  color: var(--accent); font-family: var(--font-sidebar-btn); font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  color: var(--accent); font-family: var(--font-sidebar-btn); font-size: 13px; font-weight: 700; letter-spacing: 0.035em; cursor: pointer; white-space: nowrap;
 }
-.pill-btn { border-color: var(--border); background: rgba(255, 255, 255, 0.06); color: #fff; padding: 7px 12px; font-size: 12px; }
+.pill-btn { border-color: var(--border); background: rgba(255, 255, 255, 0.06); color: #fff; padding: 7px 12px; font-size: 14px; }
 .pill-btn.accent { background: linear-gradient(135deg, var(--accent), var(--secondary)); color: #03110b; border-color: transparent; }
 .admin-pill { border-color: rgba(157, 107, 255, 0.7); background: rgba(157, 107, 255, 0.16); color: #d8b4fe; }
 .cloud-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
@@ -668,8 +668,8 @@ input:focus:not(:focus-visible), select:focus:not(:focus-visible), button:focus:
 .bnav-btn {
   border: none; background: transparent; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  color: var(--text-muted); font-family: var(--font-sidebar-btn); font-size: 12px; font-weight: 600;
-  letter-spacing: 0.03em; line-height: 1.25;
+  color: var(--text-muted); font-family: var(--font-sidebar-btn); font-size: 13.5px; font-weight: 600;
+  letter-spacing: 0.035em; line-height: 1.25;
 }
 .bnav-pill { padding: 3px 14px; border-radius: 999px; display: grid; place-items: center; transition: background .2s ease; }
 .bnav-btn.active { color: var(--accent); font-weight: 700; }

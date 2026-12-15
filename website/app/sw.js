@@ -1,4 +1,4 @@
-const CACHE_NAME = 'muxis-pwa-v31';
+const CACHE_NAME = 'muxis-pwa-v32';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',

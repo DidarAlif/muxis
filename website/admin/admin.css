@@ -126,7 +126,7 @@ body {
 .action-pill {
   padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.05); color: var(--text-sec);
-  font-family: var(--font-sidebar-btn); font-size: 12.5px; font-weight: 700; letter-spacing: 0.03em; text-decoration: none; cursor: pointer;
+  font-family: var(--font-sidebar-btn); font-size: 14.5px; font-weight: 700; letter-spacing: 0.035em; text-decoration: none; cursor: pointer;
 }
 .action-pill:hover { border-color: var(--secondary); color: #fff; }
 .action-pill.danger { border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }
