@@ -38,10 +38,45 @@
       <div class="top-actions">
         <a href="../app/" class="action-pill">Open PWA App</a>
         <a href="../index.html" class="action-pill">Website</a>
-        <button id="refresh-btn" type="button" class="action-pill" style="display: none;">Refresh</button>
+        <button id="refresh-btn" type="button" class="action-pill">Refresh Live</button>
         <button id="signout-btn" type="button" class="action-pill danger" style="display: none;">Sign Out</button>
       </div>
     </header>
+
+    <!-- Always-Visible Live App Telemetry (Auto-refreshed every 30s) -->
+    <section id="always-telemetry-section" class="telemetry-always-wrap" aria-label="Live Application Telemetry">
+      <div class="telemetry-section-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="live-pulse-dot" aria-hidden="true"></span>
+          <strong>LIVE APPLICATION TELEMETRY</strong>
+          <span id="telemetry-sync-time" class="badge-chip">SYNCING...</span>
+        </div>
+        <span class="muted-copy" style="margin:0;font-size:12px;">FingerprintJS + Native Heartbeats + GitHub Releases + Cloudflare D1</span>
+      </div>
+      <div class="stats-grid telemetry-grid">
+        <div class="stat-card glass-panel approved">
+          <span>Current App Users (Online)</span>
+          <strong id="stat-live-online">0</strong>
+          <small id="stat-live-sub" class="stat-sub">App &amp; PWA active &le; 10m</small>
+        </div>
+        <div class="stat-card glass-panel cyan-card">
+          <span>Total Downloads</span>
+          <strong id="stat-downloads-total">0</strong>
+          <small id="stat-downloads-sub" class="stat-sub">GitHub + site clicks</small>
+        </div>
+        <div class="stat-card glass-panel violet-card">
+          <span>Daily Users (DAU)</span>
+          <strong id="stat-dau">0</strong>
+          <small id="stat-dau-sub" class="stat-sub">Last 24 hours</small>
+        </div>
+        <div class="stat-card glass-panel amber-card">
+          <span>Monthly Users (MAU)</span>
+          <strong id="stat-mau">0</strong>
+          <small id="stat-mau-sub" class="stat-sub">Last 30 days</small>
+        </div>
+      </div>
+      <div id="platform-downloads-strip" class="platform-dl-strip glass-panel"></div>
+    </section>
 
     <!-- Gate / Login Screen -->
     <section id="login-view" class="gate-card glass-panel">
@@ -153,12 +188,24 @@
           <button type="button" class="filter-tab" data-filter="approved">Approved</button>
           <button type="button" class="filter-tab" data-filter="rejected">Rejected</button>
           <button type="button" class="filter-tab" data-filter="all">All Users</button>
+          <button type="button" class="filter-tab" data-filter="devices">Devices &amp; Fingerprints</button>
         </div>
-        <input id="user-search" class="search-field" type="search" placeholder="Filter by email or name...">
+        <input id="user-search" class="search-field" type="search" placeholder="Filter by email, name, user ID, fingerprint...">
       </section>
 
-      <!-- Users List -->
+      <!-- Users List & Device Status Cards -->
       <section id="users-list" class="users-stack"></section>
+
+      <!-- FingerprintJS & App Device Status Roster -->
+      <section id="devices-section" class="devices-section" style="margin-top: 22px;">
+        <div class="telemetry-section-head" style="margin-bottom: 10px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>USER &amp; DEVICE ID STATUS (FINGERPRINTJS + NATIVE APPS)</strong>
+            <span id="devices-count-badge" class="badge-chip">0 DEVICES</span>
+          </div>
+        </div>
+        <div id="devices-list" class="users-stack"></div>
+      </section>
     </main>
   </div>
 </body>

@@ -55,7 +55,10 @@ keystore.properties
 # Cloudflare & Node
 node_modules/
 .wrangler/
+.pages-dist/
+.blarc
 dist/
+build/symbols/
 release_binaries/
 supabase/.temp/
 

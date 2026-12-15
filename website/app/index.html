@@ -19,6 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@400;700&family=Raleway:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="app.css">
+  <script defer src="../js/telemetry_fp.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -310,6 +311,14 @@
             <button type="button" class="theme-dot" data-theme="crimson_velvet" style="background: linear-gradient(135deg,#ff4d8d,#c084fc);" title="Crimson Velvet"></button>
             <button type="button" class="theme-dot" data-theme="ultraviolet_synth" style="background: linear-gradient(135deg,#c084fc,#22d3ee);" title="Ultraviolet Synth"></button>
           </div>
+          <div style="margin-top: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <label for="pb-style-select" class="sec-sub" style="margin: 0;">Mini-Player Glass:</label>
+            <select id="pb-style-select" class="sort-select" aria-label="Mini-Player Backdrop Style">
+              <option value="theme">Theme Frost (Default)</option>
+              <option value="transparent">Translucent Glass</option>
+              <option value="black">Pitch Black</option>
+            </select>
+          </div>
         </div>
 
         <div class="settings-card liquid-card">
@@ -355,21 +364,21 @@
     </div>
 
     <!-- Floating Android MobilePlaybackBar -->
-    <div id="mobile-playback-bar" class="mobile-playback-bar liquid-card">
+    <div id="mobile-playback-bar" class="mobile-playback-bar glass-theme" role="region" aria-label="Now Playing Mini-Player">
       <div class="playback-hairline-track"><div id="mini-progress-fill" class="playback-hairline-fill"></div></div>
       <div class="playback-bar-row">
-        <div class="pb-art-box"><img id="pb-art" src="../assets/muxis_mark_square.png" alt="Track" width="1024" height="1024"></div>
-        <div class="pb-info" id="pb-expand-area">
+        <div class="pb-art-box" id="pb-art-box" role="button" tabindex="0" aria-label="Open Now Playing"><img id="pb-art" src="../assets/muxis_mark_square.png" alt="Track" width="1024" height="1024"></div>
+        <div class="pb-info" id="pb-expand-area" role="button" tabindex="0" aria-label="Expand Now Playing">
           <strong id="pb-title">Ready to Stream</strong>
-          <span id="pb-artist">Tap any song or live stream</span>
+          <span id="pb-artist">Tap play or choose any song</span>
         </div>
-        <button id="pb-glass-btn" type="button" class="pb-icon-btn pb-glass-btn" aria-label="Miniplayer Style" title="Miniplayer: Transparent / Black / Theme">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+        <button id="pb-queue-btn" type="button" class="pb-icon-btn" aria-label="Up Next Queue" title="Up Next Queue">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="15" y2="18"/><polygon points="3 6 6 8 3 10 3 6" fill="currentColor" stroke="none"/></svg>
         </button>
-        <button id="pb-fav-btn" type="button" class="pb-icon-btn" aria-label="Favorite">&#9825;</button>
+        <button id="pb-fav-btn" type="button" class="pb-icon-btn" aria-label="Favorite" title="Favorite">&#9825;</button>
         <button id="pb-dl-btn" type="button" class="pb-icon-btn" aria-label="Download Track" title="Download to Device"></button>
-        <button id="pb-play-btn" type="button" class="pb-circle-play" aria-label="Play or Pause">&#9654;</button>
-        <button id="pb-next-btn" type="button" class="pb-icon-btn" aria-label="Next Track">&#9197;</button>
+        <button id="pb-play-btn" type="button" class="pb-circle-play" aria-label="Play or Pause" title="Play / Pause">&#9654;</button>
+        <button id="pb-next-btn" type="button" class="pb-icon-btn" aria-label="Next Track" title="Next Track">&#9197;</button>
       </div>
     </div>
 
@@ -634,7 +643,11 @@
             <strong>Up Next Queue</strong>
             <span id="np-queue-count-label" class="sec-sub">0 tracks</span>
           </div>
-          <button id="np-queue-back-btn" type="button" class="ghost-btn-sm">Back to Stage</button>
+          <div class="np-queue-head-btns">
+            <button id="np-queue-shuffle-btn" type="button" class="ghost-btn-sm">Shuffle</button>
+            <button id="np-queue-clear-btn" type="button" class="ghost-btn-sm">Clear</button>
+            <button id="np-queue-back-btn" type="button" class="prism-btn-sm">Stage</button>
+          </div>
         </div>
         <div id="np-queue-list" class="track-stack np-queue-scroll"></div>
       </div>
@@ -658,7 +671,11 @@
       </div>
 
       <input id="np-seek-range" type="range" min="0" max="1000" value="0" class="np-seek-slider" aria-label="Playback Position">
-      <div class="np-time-row"><span id="np-cur-time">0:00</span><span id="np-tot-time">0:00</span></div>
+      <div class="np-time-row">
+        <span id="np-cur-time">0:00</span>
+        <button id="np-queue-chip" type="button" class="np-queue-chip" title="Open Up Next Queue">QUEUE 0/0</button>
+        <span id="np-tot-time">0:00</span>
+      </div>
 
       <div class="np-controls-row">
         <button id="np-shuffle-btn" type="button" class="pb-icon-btn" title="Shuffle">&#128256;</button>

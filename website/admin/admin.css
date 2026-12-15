@@ -159,13 +159,41 @@ body {
   color: #fca5a5; padding: 10px 12px; border-radius: 11px; font-size: 12.5px; margin-bottom: 12px;
 }
 
-.stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 .stat-card { padding: 16px 18px; }
 .stat-card span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-.stat-card strong { font-size: 28px; font-weight: 900; font-family: var(--font-mono); }
-.stat-card.pending strong { color: var(--amber); }
+.stat-card strong { font-size: 28px; font-weight: 900; font-family: var(--font-mono); display: block; line-height: 1.1; }
+.stat-card .stat-sub { display: block; font-size: 11px; color: var(--muted); margin-top: 5px; font-family: var(--font-mono); }
+.stat-card.pending strong, .stat-card.amber-card strong { color: var(--amber); }
 .stat-card.approved strong { color: var(--accent); }
 .stat-card.rejected strong { color: #f87171; }
+.stat-card.cyan-card strong { color: var(--secondary); }
+.stat-card.violet-card strong { color: #c084fc; }
+
+.telemetry-always-wrap { margin-bottom: 18px; }
+.telemetry-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.telemetry-section-head strong { font-size: 12.5px; letter-spacing: 0.08em; color: var(--text); }
+.live-pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); display: inline-block; }
+.platform-dl-strip {
+  padding: 11px 15px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  font-family: var(--font-mono); font-size: 11.5px; color: var(--text-sec);
+}
+.plat-dl-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border);
+}
+.plat-dl-chip b { color: #fff; font-weight: 800; }
+
+.device-badges-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.device-chip {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 8px;
+  font-family: var(--font-mono); font-size: 10.5px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border); color: var(--text-sec);
+}
+.status-pill.online { background: rgba(0, 255, 136, 0.16); color: var(--accent); border: 1px solid rgba(0, 255, 136, 0.45); }
+.status-pill.active_today { background: rgba(0, 229, 255, 0.14); color: var(--secondary); border: 1px solid rgba(0, 229, 255, 0.4); }
+.status-pill.idle { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.38); }
+.status-pill.offline { background: rgba(148, 163, 184, 0.12); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.28); }
 
 .policy-card {
   padding: 18px 20px; display: flex; align-items: center; justify-content: space-between;

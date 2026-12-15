@@ -4,8 +4,10 @@
   const WORKER_URL = 'https://muxis-api-worker.a-leaf-org.workers.dev';
   let token = localStorage.getItem('muxis_cloud_token') || '';
   let allUsers = [];
+  let trackedDevices = [];
   let activeFilter = 'pending';
   let searchQuery = '';
+  let liveTimer = null;
 
   const loginView = document.getElementById('login-view');
   const forbiddenView = document.getElementById('forbidden-view');
@@ -18,7 +20,10 @@
     document.getElementById('email-login-btn').addEventListener('click', emailLogin);
     document.getElementById('switch-account-btn').addEventListener('click', signOut);
     signoutBtn.addEventListener('click', signOut);
-    refreshBtn.addEventListener('click', loadAdminOverview);
+    refreshBtn.addEventListener('click', async () => {
+      await loadPublicTelemetry(true);
+      if (token) await loadAdminOverview();
+    });
 
     document.querySelectorAll('.filter-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -31,6 +36,7 @@
     document.getElementById('user-search').addEventListener('input', (e) => {
       searchQuery = e.target.value.trim().toLowerCase();
       renderUsers();
+      renderDevices();
     });
 
     document.getElementById('require-approval-toggle').addEventListener('change', async (e) => {
@@ -73,8 +79,16 @@
       }
     });
 
+    await loadPublicTelemetry(false);
     if (token) await loadAdminOverview();
     else showLogin();
+    if (!liveTimer) {
+      liveTimer = setInterval(async () => {
+        if (document.hidden) return;
+        await loadPublicTelemetry(false);
+        if (token) await loadAdminOverview();
+      }, 30000);
+    }
   });
 
   async function apiFetch(path, opts = {}) {
@@ -87,7 +101,7 @@
     loginView.style.display = 'block';
     forbiddenView.style.display = 'none';
     dashView.style.display = 'none';
-    refreshBtn.style.display = 'none';
+    refreshBtn.style.display = 'inline-flex';
     signoutBtn.style.display = 'none';
   }
 
@@ -95,11 +109,86 @@
     loginView.style.display = 'none';
     forbiddenView.style.display = 'block';
     dashView.style.display = 'none';
-    refreshBtn.style.display = 'none';
+    refreshBtn.style.display = 'inline-flex';
     signoutBtn.style.display = 'inline-flex';
     document.getElementById('forbidden-email-msg').textContent = email
       ? `${email} does not have administrator privileges. Sign in with an authorized administrator account.`
       : 'Administrator privileges required.';
+  }
+
+  async function loadPublicTelemetry(force = false) {
+    try {
+      const res = await fetch(`${WORKER_URL}/api/public/stats${force ? '?refresh=1' : ''}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const d = await res.json();
+      const lt = d.liveTelemetry || {};
+      const gh = d.github || {};
+      const wd = d.websiteDownloads || {};
+      const ghByPlat = gh.releaseDownloadsByPlatform || {};
+      const wdByPlat = wd.byPlatform || {};
+      const byPlat = {
+        windows: Number(ghByPlat.windows || 0) + Number(wdByPlat.windows || 0),
+        android: Number(ghByPlat.android || 0) + Number(wdByPlat.android || 0),
+        ios: Number(ghByPlat.ios || 0) + Number(wdByPlat.ios || 0),
+        macos: Number(ghByPlat.macos || 0) + Number(wdByPlat.macos || 0),
+        linux: Number(ghByPlat.linux || 0) + Number(wdByPlat.linux || 0),
+        pwa: Number(wdByPlat.pwa || 0),
+      };
+      const ghTotal = Number(gh.releaseDownloadsTotal || 0);
+      const webTotal = Number(wd.totalClicks || 0);
+      applyTelemetryCards({
+        online_app_users: Number(lt.onlineAppUsers || 0),
+        online_total_visitors: Number(lt.onlineTotalVisitors || 0),
+        dau_app: Number(lt.dauApp || 0),
+        dau_total: Number(lt.dauTotal || 0),
+        mau_app: Number(lt.mauApp || 0),
+        mau_total: Number(lt.mauTotal || 0),
+        total_downloads: ghTotal + webTotal,
+        github_downloads: ghTotal,
+        website_clicks: webTotal,
+        unique_fingerprints: Number(lt.uniqueFingerprints || d.users?.siteVisitorsTotal || 0),
+        downloads_by_platform: byPlat,
+      });
+    } catch (_) {}
+  }
+
+  function applyTelemetryCards(t) {
+    if (!t) return;
+    const fmt = (n) => Number(n || 0).toLocaleString();
+    const onlineEl = document.getElementById('stat-live-online');
+    const onlineSubEl = document.getElementById('stat-live-sub');
+    const dlEl = document.getElementById('stat-downloads-total');
+    const dlSubEl = document.getElementById('stat-downloads-sub');
+    const dauEl = document.getElementById('stat-dau');
+    const dauSubEl = document.getElementById('stat-dau-sub');
+    const mauEl = document.getElementById('stat-mau');
+    const mauSubEl = document.getElementById('stat-mau-sub');
+    const syncTimeEl = document.getElementById('telemetry-sync-time');
+    const stripEl = document.getElementById('platform-downloads-strip');
+
+    if (onlineEl) onlineEl.textContent = fmt(t.online_app_users);
+    if (onlineSubEl) onlineSubEl.textContent = `${fmt(t.online_total_visitors)} total active incl. web`;
+    if (dlEl) dlEl.textContent = fmt(t.total_downloads);
+    if (dlSubEl) dlSubEl.textContent = `${fmt(t.github_downloads)} GitHub + ${fmt(t.website_clicks)} site`;
+    if (dauEl) dauEl.textContent = fmt(t.dau_app);
+    if (dauSubEl) dauSubEl.textContent = `${fmt(t.dau_total)} total daily unique`;
+    if (mauEl) mauEl.textContent = fmt(t.mau_app);
+    if (mauSubEl) mauSubEl.textContent = `${fmt(t.mau_total)} total (${fmt(t.unique_fingerprints)} IDs)`;
+    if (syncTimeEl) syncTimeEl.textContent = `LIVE • ${new Date().toLocaleTimeString()}`;
+
+    if (stripEl && t.downloads_by_platform) {
+      const bp = t.downloads_by_platform;
+      const items = [
+        ['WINDOWS', bp.windows],
+        ['ANDROID', bp.android],
+        ['IOS', bp.ios],
+        ['MACOS', bp.macos],
+        ['LINUX', bp.linux],
+        ['PWA LAUNCH', bp.pwa],
+      ];
+      stripEl.innerHTML = `<span style="color:var(--accent);font-weight:800;">DOWNLOADS BY OS:</span>` +
+        items.map(([label, val]) => `<span class="plat-dl-chip">${label} <b>${fmt(val)}</b></span>`).join('');
+    }
   }
 
   function showDashboard() {
@@ -203,6 +292,8 @@
       if (!res.ok) return;
       const data = await res.json();
       allUsers = data.users || [];
+      trackedDevices = data.telemetry?.tracked_devices || [];
+      applyTelemetryCards(data.telemetry);
       document.getElementById('stat-pending').textContent = String(data.stats?.pending ?? 0);
       document.getElementById('stat-approved').textContent = String(data.stats?.approved ?? 0);
       document.getElementById('stat-rejected').textContent = String(data.stats?.rejected ?? 0);
@@ -218,19 +309,38 @@
       updateAdsTxtHint(data.adsense_client_id || '');
       showDashboard();
       renderUsers();
+      renderDevices();
     } catch (_) {
       showToast('Failed to fetch admin data');
     }
   }
 
+  function statusLabel(s) {
+    if (s === 'online') return 'ONLINE NOW';
+    if (s === 'active_today') return 'ACTIVE TODAY';
+    if (s === 'idle') return 'IDLE (30D)';
+    return 'OFFLINE';
+  }
+
   function renderUsers() {
     const stack = document.getElementById('users-list');
+    const devSection = document.getElementById('devices-section');
     stack.innerHTML = '';
+
+    if (activeFilter === 'devices') {
+      stack.style.display = 'none';
+      if (devSection) devSection.style.display = 'block';
+      renderDevices();
+      return;
+    }
+    stack.style.display = 'flex';
+    if (devSection) devSection.style.display = 'block';
 
     const filtered = allUsers.filter((u) => {
       if (activeFilter !== 'all' && u.pwa_approval_status !== activeFilter) return false;
       if (searchQuery) {
-        const hay = `${u.email} ${u.display_name || ''}`.toLowerCase();
+        const devHay = (u.devices || []).map((d) => `${d.device_name} ${d.platform} ${d.fingerprint_id}`).join(' ');
+        const hay = `${u.id || ''} ${u.email} ${u.display_name || ''} ${devHay}`.toLowerCase();
         if (!hay.includes(searchQuery)) return false;
       }
       return true;
@@ -271,6 +381,11 @@
       statusBadge.className = `status-pill ${u.pwa_approval_status}`;
       statusBadge.textContent = u.pwa_approval_status;
       title.appendChild(statusBadge);
+      const devStatus = u.device_status || 'offline';
+      const liveBadge = document.createElement('span');
+      liveBadge.className = `status-pill ${devStatus}`;
+      liveBadge.textContent = statusLabel(devStatus);
+      title.appendChild(liveBadge);
       if (u.is_admin) {
         const admBadge = document.createElement('span');
         admBadge.className = 'status-pill admin';
@@ -280,8 +395,23 @@
 
       const sub = document.createElement('span');
       const dt = u.created_at ? new Date(u.created_at).toLocaleDateString() : '';
-      sub.textContent = `${u.email} • ${(u.auth_provider || 'email').toUpperCase()}${dt ? ' • Joined ' + dt : ''}`;
+      const lastDt = u.last_active_at ? new Date(u.last_active_at).toLocaleString() : 'Never synced';
+      sub.textContent = `ID: ${u.id} • ${u.email} • ${(u.auth_provider || 'email').toUpperCase()}${dt ? ' • Joined ' + dt : ''} • Seen: ${lastDt}`;
       txt.append(title, sub);
+
+      const devs = Array.isArray(u.devices) ? u.devices : [];
+      if (devs.length) {
+        const devWrap = document.createElement('div');
+        devWrap.className = 'device-badges-wrap';
+        devs.forEach((d) => {
+          const chip = document.createElement('span');
+          chip.className = 'device-chip';
+          const fpTxt = d.fingerprint_id ? ` • FP:${d.fingerprint_id.slice(0, 12)}` : '';
+          chip.textContent = `${(d.platform || 'dev').toUpperCase()} (${d.device_name || 'Device'}) v${d.client_version || '?'}${fpTxt} [${statusLabel(d.status)}]`;
+          devWrap.appendChild(chip);
+        });
+        txt.appendChild(devWrap);
+      }
       meta.append(av, txt);
 
       const actions = document.createElement('div');
@@ -316,6 +446,62 @@
 
       row.append(meta, actions);
       stack.appendChild(row);
+    });
+  }
+
+  function renderDevices() {
+    const devStack = document.getElementById('devices-list');
+    const cntBadge = document.getElementById('devices-count-badge');
+    if (!devStack) return;
+    devStack.innerHTML = '';
+
+    const list = trackedDevices.filter((d) => {
+      if (!searchQuery) return true;
+      const hay = `${d.fingerprint_id} ${d.platform} ${d.surface} ${d.device_name} ${d.user_id || ''} ${d.user_email || ''}`.toLowerCase();
+      return hay.includes(searchQuery);
+    });
+    if (cntBadge) cntBadge.textContent = `${list.length} TRACKED DEVICES`;
+
+    if (!list.length) {
+      const empty = document.createElement('div');
+      empty.className = 'glass-panel';
+      empty.style.cssText = 'padding: 22px; text-align: center; color: var(--muted); font-size: 13.5px;';
+      empty.textContent = 'No FingerprintJS or native device heartbeats recorded yet.';
+      devStack.appendChild(empty);
+      return;
+    }
+
+    list.forEach((d) => {
+      const row = document.createElement('article');
+      row.className = 'user-row glass-panel';
+      const meta = document.createElement('div');
+      meta.className = 'user-meta';
+      const av = document.createElement('div');
+      av.className = 'user-avatar';
+      av.textContent = (d.platform || 'D').slice(0, 2).toUpperCase();
+
+      const txt = document.createElement('div');
+      txt.className = 'user-text';
+      const title = document.createElement('strong');
+      title.appendChild(document.createTextNode(d.device_name || `${(d.platform || 'Client').toUpperCase()} Device`));
+      const stPill = document.createElement('span');
+      stPill.className = `status-pill ${d.status || 'offline'}`;
+      stPill.textContent = statusLabel(d.status);
+      title.appendChild(stPill);
+      const surfPill = document.createElement('span');
+      surfPill.className = 'status-pill approved';
+      surfPill.textContent = `${(d.surface || 'app').toUpperCase()} • ${(d.platform || 'other').toUpperCase()}`;
+      title.appendChild(surfPill);
+
+      const sub = document.createElement('span');
+      const seen = d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : 'Unknown';
+      const userLabel = d.user_email ? `User: ${d.user_email} (${d.user_id})` : (d.user_id ? `User ID: ${d.user_id}` : 'Guest / Unauthenticated');
+      const confPct = d.fp_confidence ? ` • Conf: ${Math.round(Number(d.fp_confidence) * 100)}%` : '';
+      sub.textContent = `FP/Device ID: ${d.fingerprint_id} • ${userLabel} • v${d.client_version || '?'}${confPct} • Pings: ${d.heartbeat_count || 1} • Seen: ${seen}`;
+      txt.append(title, sub);
+      meta.append(av, txt);
+      row.appendChild(meta);
+      devStack.appendChild(row);
     });
   }
 

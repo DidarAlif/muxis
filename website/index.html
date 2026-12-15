@@ -127,6 +127,7 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="icon" type="image/png" href="assets/muxis_app_icon.png">
   <link rel="apple-touch-icon" href="assets/muxis_app_icon.png">
+  <script defer src="js/telemetry_fp.js"></script>
   <script defer src="js/main.js"></script>
 </head>
 <body>
@@ -157,6 +158,7 @@
     <a href="index.html" class="nav-pill active"><span class="nav-item-text">Explore</span></a>
     <a href="#ecosystem-metrics" class="nav-pill"><span class="nav-item-text">Live Metrics &amp; Stars</span></a>
     <a href="#studio-stage" class="nav-pill"><span class="nav-item-text">Audio Studio Stage</span></a>
+    <a href="#platform-guides" class="nav-pill"><span class="nav-item-text">Install &amp; App Guide</span></a>
     <a href="app/" rel="nofollow" class="nav-pill"><span class="nav-item-text">Web &amp; iOS PWA</span></a>
     <a href="download.html" class="nav-pill"><span class="nav-item-text">Download Center</span><span class="nav-badge" data-release-tag>v1.2.31</span></a>
     <a href="#reviews" class="nav-pill"><span class="nav-item-text">Reviews</span></a>
@@ -208,6 +210,10 @@
         <a href="#architecture" class="nav-pill">
           <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg></span>
           <span class="nav-item-text">Architecture</span>
+        </a>
+        <a href="#platform-guides" class="nav-pill">
+          <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg></span>
+          <span class="nav-item-text">Install &amp; Guide</span>
         </a>
         <a href="#reviews" class="nav-pill">
           <span class="nav-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
@@ -529,6 +535,28 @@
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <!-- Step-by-Step Download, Install & Navigation Tutorials (All Platforms + Screenshots) -->
+        <section id="platform-guides" class="section-block reveal">
+          <div class="block-head">
+            <div>
+              <h2>How to Download, Install &amp; Navigate MUXIS</h2>
+              <p>Complete visual onboarding for every platform: step-by-step setup plus illustrated walkthroughs of every screen.</p>
+            </div>
+            <div class="guide-platform-tabs" role="tablist" aria-label="Choose Platform Tutorial">
+              <button type="button" class="stage-tab active" role="tab" aria-selected="true" data-guide-os="windows">Windows</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-guide-os="macos">macOS</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-guide-os="linux">Linux</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-guide-os="android">Android</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-guide-os="ios">iPhone &amp; iPad</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-guide-os="pwa">Web App (PWA)</button>
+            </div>
+          </div>
+
+          <div class="guide-shell panel-card">
+            <div id="guide-panel-container" class="guide-content" aria-live="polite"></div>
           </div>
         </section>
 

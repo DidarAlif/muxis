@@ -105,6 +105,7 @@
     initEqPresetButtons();
     initAudioVisualizers();
     initPlatformDetection();
+    initPlatformGuides();
     initLiveReleaseSync();
     initVisitorTelemetry();
     initDownloadClickTracking();
@@ -846,6 +847,214 @@
   }
 
   // =========================================================================
+  // 5b. Per-Platform Download, Install & Visual App Navigation Tutorials
+  // =========================================================================
+  function initPlatformGuides() {
+    const container = document.getElementById('guide-panel-container');
+    const tabs = document.querySelectorAll('[data-guide-os]');
+    if (!container || !tabs.length) return;
+
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+    const GUIDES = {
+      windows: {
+        badge: 'WINDOWS 10 & 11 (x64)',
+        title: 'Download & Install MUXIS on Windows',
+        assetKey: 'windows-exe',
+        altAssetKey: 'windows-zip',
+        primaryCta: 'Download Windows Setup (.exe)',
+        altCta: 'Portable (.zip)',
+        heroShot: 'assets/screenshots/home.jpg',
+        heroCap: 'Windows native borderless shell with Prismatic Obsidian workspace & C++ WASAPI DSP.',
+        steps: [
+          'Click <strong>Download Windows Setup (.exe)</strong> (or grab portable <code>Muxis-Windows-x64.zip</code> if you prefer zero installation).',
+          'Launch <code>Muxis-Windows-x64-Setup.exe</code>. If Windows SmartScreen appears on unsigned previews, click <strong>More info &rarr; Run anyway</strong>.',
+          'Complete the wizard to create desktop &amp; Start Menu shortcuts and optionally associate <code>.flac/.mp3/.wav</code> audio files.',
+          'Open MUXIS, allow network access when prompted for streaming hubs, and pin to taskbar for instant launch.'
+        ],
+        walkthrough: [
+          { title: '1. Discover & Stream Platforms', desc: 'Use the crisp left sidebar to switch between Home, Explore Radio, YouTube Music, Spotify Bridge, SoundCloud, and Local Library.', img: 'assets/screenshots/home.jpg' },
+          { title: '2. 10-Band Native WASAPI Audio Studio', desc: 'Open Audio Studio from Settings or the Now Playing dock to tune 32Hz-16kHz faders, Bass/Treble, Freeverb Reverb, Pitch & Vocal Cut.', img: 'assets/screenshots/audio_studio_dsp.jpg' },
+          { title: '3. Library Scan & Cloud Sync', desc: 'Drag audio folders straight into MUXIS or pick music directories for instant indexing, then sign in with Google/Email for D1 sync.', img: 'assets/screenshots/library.jpg' },
+          { title: '4. Minimize to Floating Mini-Player', desc: 'Clicking Minimize (or the Mini-Player toggle) switches into a sleek always-on-top compact dock without blocking your workflow.', img: 'assets/screenshots/mini_player.png', portrait: true }
+        ]
+      },
+      macos: {
+        badge: 'MACOS UNIVERSAL (APPLE SILICON + INTEL)',
+        title: 'Download & Install MUXIS on macOS',
+        assetKey: 'macos-dmg',
+        primaryCta: 'Download macOS Universal (.dmg)',
+        heroShot: 'assets/screenshots/home.jpg',
+        heroCap: 'MUXIS running on macOS Universal (arm64 + x86_64) with translucent Vibrancy workspace.',
+        steps: [
+          'Download <code>Muxis-macOS-Universal.dmg</code> and double-click it in Finder to mount the disk image.',
+          'Drag the <strong>MUXIS</strong> icon into your <strong>Applications</strong> folder.',
+          'On first launch, if macOS Gatekeeper warns about an unidentified developer, open <strong>System Settings &rarr; Privacy &amp; Security &rarr; Open Anyway</strong> (or run <code>xattr -cr /Applications/Muxis.app</code> in Terminal).',
+          'Sign in via Google or Email in Settings to synchronize playlists and EQ presets across your Mac and iPhone.'
+        ],
+        walkthrough: [
+          { title: '1. Clean Unified Streaming Sidebar', desc: 'Browse trending mixes, global FM radio stations, and linked streaming hubs from one clean desktop shell with zero extra chrome.', img: 'assets/screenshots/home.jpg' },
+          { title: '2. Fullscreen Aurora Now Playing Stage', desc: 'Expand the bottom playback bar to reveal the circular spectrum stage, LRCLIB time-synced lyrics, and studio transport dock.', img: 'assets/screenshots/spectrum_stage.jpg' },
+          { title: '3. Parametric Equalizer & Speed/Pitch', desc: 'Shape live tracks with presets (Prismatic Neon, Sub-Bass Thump, Vocal Clarity) or craft custom EQ curves.', img: 'assets/screenshots/audio_studio_dsp.jpg' },
+          { title: '4. Floating Mini-Player on Minimize', desc: 'Minimize the Mac window to snap cleanly into the compact MUXIS Mini-Player control strip while coding or browsing.', img: 'assets/screenshots/mini_player.png', portrait: true }
+        ]
+      },
+      linux: {
+        badge: 'LINUX x86_64 (UBUNTU / FEDORA / ARCH)',
+        title: 'Download & Run MUXIS on Linux',
+        assetKey: 'linux-tar',
+        primaryCta: 'Download Linux Bundle (.tar.gz)',
+        heroShot: 'assets/screenshots/spectrum_stage.jpg',
+        heroCap: 'MUXIS native GTK3 / PipeWire / PulseAudio Linux desktop stage with Aurora Spectrum.',
+        steps: [
+          'Ensure GTK3 and audio runtime packages exist: <code>sudo apt install libgtk-3-0 libasound2t64 libpulse0</code> (or distro equivalents).',
+          'Download <code>Muxis-Linux-x64.tar.gz</code> and extract it: <code>mkdir -p ~/Apps/muxis &amp;&amp; tar -xzf Muxis-Linux-x64.tar.gz -C ~/Apps/muxis</code>.',
+          'Make the binary executable and launch: <code>chmod +x ~/Apps/muxis/muxis &amp;&amp; ~/Apps/muxis/muxis</code>.',
+          'Optionally add a <code>~/.local/share/applications/muxis.desktop</code> shortcut using the bundled icon.'
+        ],
+        walkthrough: [
+          { title: '1. Home Hub & Radio Explorer', desc: 'Launch straight into Discover, Trending streams, global Radio-Browser stations, or connected YouTube Music/Spotify libraries.', img: 'assets/screenshots/home.jpg' },
+          { title: '2. Recursive Music Folder Library', desc: 'Point MUXIS at <code>~/Music</code> to index lossless FLAC, Opus, OGG, MP3, and WAV collections completely offline.', img: 'assets/screenshots/library.jpg' },
+          { title: '3. Aurora Visualizer & Synced Lyrics', desc: 'Toggle between floating circular spectrum bars and clickable synced lyrics inside the expanded player.', img: 'assets/screenshots/spectrum_stage.jpg' },
+          { title: '4. Audio Studio DSP Presets', desc: 'Switch presets in real time with stereo metering, Sleep Timer, and D1 account backup across devices.', img: 'assets/screenshots/audio_studio_dsp.jpg' }
+        ]
+      },
+      android: {
+        badge: 'ANDROID 8.0+ (.APK RELEASE SIGNED)',
+        title: 'Download & Install MUXIS on Android',
+        assetKey: 'android-apk',
+        altAssetKey: 'android-aab',
+        primaryCta: 'Download Android APK (.apk)',
+        altCta: 'Play Bundle (.aab)',
+        heroShot: 'assets/screenshots/pwa_mobile_player.png',
+        heroCap: 'Android / Mobile Aurora Now Playing with orbital spectrum ring, frosted dock & clean foreground UX.',
+        mobileHero: true,
+        steps: [
+          'Tap <strong>Download Android APK (.apk)</strong> from Chrome or your mobile browser to download <code>Muxis-Android.apk</code>.',
+          'Open the downloaded file from the notification shade or Files app and enable <strong>Allow from this source</strong> when prompted.',
+          'Tap <strong>Install</strong> and grant media/audio storage permission so MUXIS can index songs from Internal Storage &amp; SD cards.',
+          'Optional: allow <strong>Display over other apps</strong> in Android Settings so minimizing MUXIS opens the Dynamic Island notch pill (closing it switches to the Notification Bar).'
+        ],
+        walkthrough: [
+          { title: '1. Bottom Navigation & Floating Mini-Player', desc: 'Navigate 5 thumb-friendly tabs (Home, Explore, Search, Library, Settings) while tapping or swiping the floating Mini-Player to skip.', img: 'assets/screenshots/pwa_mobile_home.png', portrait: true },
+          { title: '2. Aurora Fullscreen Player & Lyrics', desc: 'Tap the Mini-Player to reveal the orbital harmonic visualizer, gradient prism dock, LRCLIB synced lyrics, and speed/DSP controls.', img: 'assets/screenshots/pwa_mobile_player.png', portrait: true },
+          { title: '3. Interactive Up Next Queue', desc: 'Tap the Queue button on the Mini-Player or top bar to reorder tracks up/down, shuffle, remove items, or jump instantly.', img: 'assets/screenshots/pwa_mobile_queue.png', portrait: true },
+          { title: '4. Dynamic Island Only on Minimize', desc: 'While inside MUXIS the screen stays distraction-free; minimizing opens the notch Dynamic Island (or Android Notification Bar when dismissed).', img: 'assets/screenshots/audio_studio_dsp.jpg' }
+        ]
+      },
+      ios: {
+        badge: 'IPHONE & IPAD (IOS PWA + SIDELOAD .IPA)',
+        title: 'Install MUXIS on iPhone & iPad',
+        assetKey: 'pwa-app',
+        altAssetKey: 'ios-ipa',
+        primaryCta: 'Open iPhone PWA App',
+        altCta: 'Download Unsigned .IPA',
+        isPwaPrimary: true,
+        heroShot: 'assets/screenshots/pwa_mobile_player.png',
+        heroCap: 'iPhone & iOS Mobile Experience with native Aurora Now Playing parity, Offline IndexedDB & 10-band WebAudio DSP.',
+        mobileHero: true,
+        steps: [
+          '<strong>Recommended (No PC Required):</strong> Open <code>https://muxis.pages.dev/app/</code> in <strong>Safari</strong> on your iPhone or iPad.',
+          'Tap Safari&rsquo;s <strong>Share button (&square;&#8593;)</strong> &rarr; scroll down &rarr; tap <strong>Add to Home Screen</strong> &rarr; tap <strong>Add</strong>.',
+          'Launch <strong>MUXIS</strong> from your Home Screen icon, sign in with Google or Gmail/Email, and once approved your full player unlocks automatically.',
+          '<strong>Sideload Option:</strong> Prefer a native iOS package? Download <code>Muxis-iOS.ipa</code> and install with AltStore, SideStore, or Sideloadly.'
+        ],
+        walkthrough: [
+          { title: '1. Thumb-Ready Mini-Player & Navigation', desc: 'Tap play/next/favorite/queue directly on the floating Mini-Player or swipe horizontally to switch tracks cleanly.', img: 'assets/screenshots/pwa_mobile_home.png', portrait: true },
+          { title: '2. Identical Mobile Aurora Player', desc: 'Enjoy the exact circular orbital visualizer, frosted gradient control dock, volume/seek scrubbers, and live synced lyrics.', img: 'assets/screenshots/pwa_mobile_player.png', portrait: true },
+          { title: '3. Operable Up Next Queue Manager', desc: 'Open Queue anytime from the Mini-Player or top bar to reorder songs, shuffle up-next, clear, or tap any track.', img: 'assets/screenshots/pwa_mobile_queue.png', portrait: true },
+          { title: '4. Offline iPhone Files + 10-Band EQ', desc: 'Import audio from iOS Files into permanent offline IndexedDB storage and sculpt every frequency in the Vintage Studio DSP sheet.', img: 'assets/screenshots/audio_studio_dsp.jpg' }
+        ]
+      },
+      pwa: {
+        badge: 'WEB APP (PWA • CHROME / EDGE / SAFARI)',
+        title: 'Use & Install MUXIS Web App (PWA)',
+        assetKey: 'pwa-app',
+        primaryCta: 'Launch MUXIS Web App',
+        isPwaPrimary: true,
+        heroShot: 'assets/screenshots/pwa_mobile_home.png',
+        heroCap: 'Installable MUXIS PWA with Cloudflare D1 account sync, Audius/YouTube/Spotify/SoundCloud hubs & 10-band WebAudio EQ.',
+        mobileHero: true,
+        steps: [
+          'Open <code>https://muxis.pages.dev/app/</code> in Chrome, Microsoft Edge, Brave, or Safari.',
+          'Click the <strong>Install MUXIS</strong> icon in the address bar (or browser menu &rarr; <strong>Apps &rarr; Install this site as an app</strong>).',
+          'Sign in with Google or Gmail credentials so your favorites, playlists, themes, and streaming links stay synced via Cloudflare D1.',
+          'Drop local MP3/FLAC/WAV tracks in Library or link YouTube Music, Spotify, and SoundCloud in Settings.'
+        ],
+        walkthrough: [
+          { title: '1. Clean Stream Hub & Featured Spotlight', desc: 'No cluttered bars while playing — access quick picks, radio modes, local import, and Cloud sync from the Home hub.', img: 'assets/screenshots/pwa_mobile_home.png', portrait: true },
+          { title: '2. Fullscreen Aurora Player & Synced Lyrics', desc: 'Switch seamlessly between Orbital Spectrum stage and clickable LRCLIB synced lyrics from the top pill bar.', img: 'assets/screenshots/pwa_mobile_player.png', portrait: true },
+          { title: '3. Full Queue Reordering & Controls', desc: 'Reorder tracks up/down, shuffle remaining tracks, remove entries, and monitor live active queue position.', img: 'assets/screenshots/pwa_mobile_queue.png', portrait: true },
+          { title: '4. Analog VU & 10-Band Parametric EQ', desc: 'Real-time WebAudio Stereo VU meters, Karaoke center-vocal cut, Spatial Reverb, and Speed/Pitch mastering.', img: 'assets/screenshots/audio_studio_dsp.jpg' }
+        ]
+      }
+    };
+
+    function renderGuide(osKey) {
+      const data = GUIDES[osKey] || GUIDES.windows;
+      tabs.forEach((t) => {
+        const active = t.dataset.guideOs === osKey;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+
+      const primaryHref = data.isPwaPrimary
+        ? 'app/'
+        : (currentRelease.assets[data.assetKey]?.url || FALLBACK_ASSETS[data.assetKey]?.url || 'download.html');
+      const altHref = data.altAssetKey
+        ? (currentRelease.assets[data.altAssetKey]?.url || FALLBACK_ASSETS[data.altAssetKey]?.url || 'download.html')
+        : '';
+
+      container.innerHTML = `
+        <div class="guide-top-grid">
+          <div class="guide-install-card">
+            <span class="guide-kicker">${esc(data.badge)}</span>
+            <h3>${esc(data.title)}</h3>
+            <ol class="guide-install-steps">
+              ${data.steps.map((s) => `<li><div>${s}</div></li>`).join('')}
+            </ol>
+            <div class="guide-cta-row">
+              <a href="${esc(primaryHref)}" class="btn btn-primary" ${data.isPwaPrimary ? 'rel="nofollow"' : ''} data-track-asset="${esc(data.assetKey)}" data-track-platform="${esc(osKey)}">${esc(data.primaryCta)}</a>
+              ${data.altCta && altHref ? `<a href="${esc(altHref)}" class="btn btn-glass" data-track-asset="${esc(data.altAssetKey)}" data-track-platform="${esc(osKey)}">${esc(data.altCta)}</a>` : ''}
+            </div>
+          </div>
+          <div class="guide-preview-card">
+            <div class="guide-hero-shot ${data.mobileHero ? 'is-mobile-frame' : ''}">
+              <img src="${esc(data.heroShot)}" alt="${esc(data.title)}" loading="lazy">
+            </div>
+            <p style="font-size:13px;color:var(--text-secondary);margin:0;">${esc(data.heroCap)}</p>
+          </div>
+        </div>
+        <div class="guide-nav-heading">
+          <h3>How to Navigate MUXIS on ${esc(data.badge.split('(')[0].trim())}</h3>
+          <span>Step-by-step screenshots</span>
+        </div>
+        <div class="guide-walkthrough-grid">
+          ${data.walkthrough.map((w) => `
+            <article class="guide-shot-card">
+              <div class="guide-shot-frame ${w.portrait ? 'is-portrait' : ''}">
+                <img src="${esc(w.img)}" alt="${esc(w.title)}" loading="lazy">
+              </div>
+              <div class="guide-shot-body">
+                <strong>${esc(w.title)}</strong>
+                <p>${esc(w.desc)}</p>
+              </div>
+            </article>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    tabs.forEach((btn) => {
+      btn.addEventListener('click', () => renderGuide(btn.dataset.guideOs));
+    });
+
+    const detected = detectOS();
+    const initialOs = GUIDES[detected] ? detected : 'windows';
+    renderGuide(initialOs);
+  }
+
+  // =========================================================================
   // 6. Visitor Presence Ping & Download Event Tracking (Cloudflare D1)
   // =========================================================================
   function getOrCreateVisitorId() {
@@ -863,6 +1072,14 @@
     const path = (window.location.pathname || '/').toLowerCase();
     if (/^\/(admin|auth-confirmed)/.test(path)) return;
     try {
+      if (window.MuxisTelemetry && typeof window.MuxisTelemetry.sendTelemetryPing === 'function') {
+        window.MuxisTelemetry.sendTelemetryPing(WORKER_BASE, {
+          surface: 'website',
+          platform: detectOS(),
+          version: currentRelease.version
+        });
+        return;
+      }
       if (window.sessionStorage && sessionStorage.getItem('muxis_site_visit_v1')) return;
       fetch(TRACK_VISIT_API, {
         method: 'POST',
