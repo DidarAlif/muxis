@@ -5103,7 +5103,7 @@
           await window.MuxisTelemetry.sendTelemetryPing(WORKER_URL, {
             surface: 'pwa',
             platform: plat,
-            version: '1.2.40',
+            version: '1.2.41',
             deviceName: plat === 'ios' ? 'iPhone/iPad PWA' : 'Web PWA',
             authToken: authToken || '',
             userId: authUser?.id || ''
@@ -5121,7 +5121,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           keepalive: true,
-          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.40' })
+          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.41' })
         }).catch(() => {});
       } catch (_) {}
     };
