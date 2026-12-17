@@ -228,6 +228,8 @@
   let currentTrack = null;
   let activeObjectUrl = null;
   let isShuffle = false;
+  let shuffleHistory = [];
+  let shuffleVisited = new Set();
   let repeatMode = 'all'; // 'off' | 'all' | 'one'
 
   let trendingTracks = [];
@@ -1450,9 +1452,20 @@
   // =========================================================================
   // PLAYBACK ENGINE & SYNCED LYRICS
   // =========================================================================
-  async function playTrack(track, trackQueue) {
-    if (trackQueue && trackQueue.length) queue = [...trackQueue];
+  async function playTrack(track, trackQueue, recordShuffle = true) {
+    if (trackQueue && trackQueue.length) {
+      queue = [...trackQueue];
+      shuffleHistory = [];
+      shuffleVisited.clear();
+    }
     currentTrack = track;
+    if (track?.id) {
+      if (recordShuffle && shuffleHistory[shuffleHistory.length - 1] !== track.id) {
+        shuffleHistory.push(track.id);
+        if (shuffleHistory.length > 250) shuffleHistory.shift();
+      }
+      shuffleVisited.add(track.id);
+    }
     localAudio.pause(); streamAudio.pause();
     if (activeObjectUrl) { URL.revokeObjectURL(activeObjectUrl); activeObjectUrl = null; }
 
@@ -1611,7 +1624,14 @@
     if (!queue.length) return;
     if (repeatMode === 'one' && currentTrack) { activeAudio.currentTime = 0; activeAudio.play().catch(() => {}); return; }
     if (isShuffle && queue.length > 1) {
-      const next = queue[Math.floor(Math.random() * queue.length)];
+      const curId = currentTrack?.id;
+      let pool = queue.filter((t) => t.id !== curId && !shuffleVisited.has(t.id));
+      if (!pool.length) {
+        shuffleVisited.clear();
+        if (curId) shuffleVisited.add(curId);
+        pool = queue.filter((t) => t.id !== curId);
+      }
+      const next = pool[Math.floor(Math.random() * pool.length)] || queue[0];
       playTrack(next);
       return;
     }
@@ -1622,6 +1642,19 @@
 
   function playPrev() {
     if (!queue.length) return;
+    if (activeAudio && activeAudio.currentTime > 3) {
+      activeAudio.currentTime = 0;
+      return;
+    }
+    if (isShuffle && shuffleHistory.length > 1) {
+      shuffleHistory.pop();
+      const prevId = shuffleHistory[shuffleHistory.length - 1];
+      const match = queue.find((t) => t.id === prevId);
+      if (match) {
+        playTrack(match, null, false);
+        return;
+      }
+    }
     const idx = currentTrack ? queue.findIndex((t) => t.id === currentTrack.id) : 0;
     playTrack(queue[(idx - 1 + queue.length) % queue.length]);
   }
@@ -1713,6 +1746,8 @@
 
     document.getElementById('np-shuffle-btn').addEventListener('click', (e) => {
       isShuffle = !isShuffle;
+      shuffleHistory = currentTrack?.id ? [currentTrack.id] : [];
+      shuffleVisited = new Set(shuffleHistory);
       e.currentTarget.classList.toggle('toggle-on', isShuffle);
       showToast(isShuffle ? 'Shuffle On' : 'Shuffle Off');
     });
@@ -3867,6 +3902,55 @@
   // =========================================================================
   // STREAMING PLATFORM CONNECTIONS & PLATFORM STREAM HUBS (YT / SPOTIFY / SC)
   // =========================================================================
+  async function enqueuePlaylist(pl, playNext = false) {
+    if (!pl) return;
+    let list = pl.tracks || [];
+    if (!list.length && pl.id) {
+      showToast(`Loading "${pl.title}"...`);
+      try {
+        const res = await fetch(
+          `${WORKER_URL}/api/stream/links/playlist-tracks?platform=${encodeURIComponent(activePlatformKey)}&playlistId=${encodeURIComponent(pl.id)}&playlistTitle=${encodeURIComponent(pl.title || '')}`,
+          { headers: { Authorization: `Bearer ${authToken}`, 'X-Muxis-Client': 'pwa' } }
+        );
+        if (res.ok) {
+          const d = await res.json();
+          list = d.tracks || [];
+          if (list.length) {
+            pl.tracks = list;
+            pl.trackCount = Math.max(pl.trackCount || 0, list.length);
+            saveJson('muxis_pwa_platform_links', platformLinks);
+          }
+        }
+      } catch (_) {}
+    }
+    if (!list.length) {
+      showToast(`Could not load tracks for "${pl.title}".`);
+      return;
+    }
+    const existingIds = new Set(queue.map((t) => t.id));
+    const unique = list.filter((t) => t?.id && !existingIds.has(t.id));
+    if (!unique.length) {
+      showToast(`All tracks from "${pl.title}" are already queued.`);
+      return;
+    }
+    if (!queue.length) {
+      queue = [...unique];
+      renderNpQueue();
+      showToast(`Queued ${unique.length} tracks from "${pl.title}"`);
+      return;
+    }
+    const nextQueue = [...queue];
+    if (playNext && currentTrack) {
+      const idx = nextQueue.findIndex((t) => t.id === currentTrack.id);
+      nextQueue.splice(idx >= 0 ? idx + 1 : 0, 0, ...unique);
+    } else {
+      nextQueue.push(...unique);
+    }
+    queue = nextQueue;
+    renderNpQueue();
+    showToast(`${playNext ? 'Up next' : 'Queued'}: ${unique.length} tracks from "${pl.title}"`);
+  }
+
   function enqueueTrack(track, playNext = true) {
     if (!track) return;
     if (!queue.length) {
@@ -4281,12 +4365,13 @@
         const pl = pls.find((p) => p.id === openHubPlaylistId);
         if (pl) {
           const bar = document.createElement('div'); bar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;';
-          bar.innerHTML = `<button type="button" class="ghost-btn-sm">&larr; Back</button><strong class="hub-playlist-title" style="flex:1;min-width:120px;font-size:15px;font-family:var(--font-music-name);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></strong><div style="display:flex;gap:6px;"><button type="button" class="ghost-btn-sm">&#11015; Download</button><button type="button" class="prism-btn-sm">&#9654; Play All</button></div>`;
+          bar.innerHTML = `<button type="button" class="ghost-btn-sm">&larr; Back</button><strong class="hub-playlist-title" style="flex:1;min-width:120px;font-size:15px;font-family:var(--font-music-name);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></strong><div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="ghost-btn-sm">+ Queue</button><button type="button" class="ghost-btn-sm">&#11015; Download</button><button type="button" class="prism-btn-sm">&#9654; Play All</button></div>`;
           bar.querySelector('strong').textContent = pl.title;
           const btns = bar.querySelectorAll('button');
           btns[0].addEventListener('click', () => { openHubPlaylistId = null; isHydratingHubPlaylist = false; renderPlatformHub(); });
-          btns[1].addEventListener('click', () => { if (pl.tracks?.length) downloadPlaylistToDevice(pl.tracks, pl.title); });
-          btns[2].addEventListener('click', () => { if (pl.tracks?.length) playTrack(pl.tracks[0], pl.tracks); });
+          btns[1].addEventListener('click', () => enqueuePlaylist(pl, false));
+          btns[2].addEventListener('click', () => { if (pl.tracks?.length) downloadPlaylistToDevice(pl.tracks, pl.title); });
+          btns[3].addEventListener('click', () => { if (pl.tracks?.length) playTrack(pl.tracks[0], pl.tracks); });
           content.appendChild(bar);
           const listWrap = document.createElement('div'); listWrap.className = 'track-stack';
           if (isHydratingHubPlaylist && !(pl.tracks && pl.tracks.length)) {
@@ -4334,7 +4419,7 @@
         const row = document.createElement('div'); row.className = 'track-row liquid-card';
         const rawArtUrl = String(pl.artworkUrl || pl.tracks?.[0]?.artworkUrl || pl.tracks?.[0]?.artwork || '');
         const artUrl = /^https?:\/\//i.test(rawArtUrl) ? rawArtUrl : '';
-        row.innerHTML = `<div class="track-art"></div><div class="track-info"><strong></strong><span></span></div><span class="fmt-pill">${pl.trackCount || (pl.tracks || []).length} TRACKS</span>`;
+        row.innerHTML = `<div class="track-art"></div><div class="track-info"><strong></strong><span></span></div><span class="fmt-pill">${pl.trackCount || (pl.tracks || []).length} TRACKS</span><button type="button" class="pb-icon-btn" title="Queue Playlist">+</button>`;
         const artContainer = row.querySelector('.track-art');
         if (artUrl) {
           const pImg = document.createElement('img'); pImg.src = artUrl; pImg.alt = ''; pImg.width = 42; pImg.height = 42; pImg.referrerPolicy = 'no-referrer';
@@ -4345,6 +4430,7 @@
         }
         row.querySelector('strong').textContent = pl.title;
         row.querySelector('span').textContent = pl.description || m.name;
+        row.querySelector('button').addEventListener('click', (e) => { e.stopPropagation(); enqueuePlaylist(pl, false); });
         row.addEventListener('click', () => openAndHydrateHubPlaylist(pl));
         content.appendChild(row);
       });
@@ -5017,7 +5103,7 @@
           await window.MuxisTelemetry.sendTelemetryPing(WORKER_URL, {
             surface: 'pwa',
             platform: plat,
-            version: '1.2.38',
+            version: '1.2.40',
             deviceName: plat === 'ios' ? 'iPhone/iPad PWA' : 'Web PWA',
             authToken: authToken || '',
             userId: authUser?.id || ''
@@ -5035,7 +5121,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           keepalive: true,
-          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.38' })
+          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.40' })
         }).catch(() => {});
       } catch (_) {}
     };
