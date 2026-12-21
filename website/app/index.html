@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-skin="ng_skin">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow, noarchive">
   <meta name="googlebot" content="noindex, nofollow, noarchive">
   <meta name="description" content="MUXIS Installable Mobile & iPhone PWA with full Android feature parity: 10-Band DSP, Vocal Remover, Reverb, Playlists, Synced Lyrics & Cloudflare D1 Sync.">
-  <meta name="theme-color" content="#060910">
+  <meta name="theme-color" content="#070b09">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="MUXIS">
@@ -366,9 +366,25 @@
         </div>
 
         <div class="settings-card liquid-card">
-          <h3>Theme Studio</h3>
-          <p class="sec-sub">Cloud-synced across Windows, macOS, Linux, Android &amp; iOS.</p>
-          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px;">
+          <h3>Theme Studio &amp; Exclusive Skins</h3>
+          <p class="sec-sub">Switch between the Website Liquid Audio Studio look (NG Skin) and the original classic MUXIS look (OG Skin).</p>
+          <div class="skin-grid" role="group" aria-label="Exclusive MUXIS Skins">
+            <button type="button" class="skin-card active" data-skin-option="ng_skin" aria-pressed="true">
+              <span class="skin-swatch ng" aria-hidden="true"></span>
+              <span class="skin-copy">
+                <span class="skin-title-row"><strong>NG Skin</strong><span class="skin-badge">NEW GEN</span></span>
+                <small>Website liquid aurora shader &amp; frosted glass</small>
+              </span>
+            </button>
+            <button type="button" class="skin-card" data-skin-option="og_skin" aria-pressed="false">
+              <span class="skin-swatch og" aria-hidden="true"></span>
+              <span class="skin-copy">
+                <span class="skin-title-row"><strong>OG Skin</strong><span class="skin-badge">CLASSIC</span></span>
+                <small>Original prismatic slate &amp; static ambient orbs</small>
+              </span>
+            </button>
+          </div>
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px;">
             <div class="theme-swatches-row" style="margin-top: 0;">
               <button type="button" class="theme-dot active" data-theme="obsidian_aurora" style="background: linear-gradient(135deg,#00ff88,#00e5ff);" title="Prismatic Obsidian"></button>
               <button type="button" class="theme-dot" data-theme="midnight_sapphire" style="background: linear-gradient(135deg,#38bdf8,#818cf8);" title="Midnight Sapphire"></button>
@@ -437,6 +453,7 @@
     <div id="mobile-playback-bar" class="mobile-playback-bar glass-theme" role="region" aria-label="Now Playing Mini-Player">
       <div id="pb-seek-zone" class="pb-seek-zone" role="slider" tabindex="0" aria-label="Seek Playback Position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
         <div id="pb-seek-tooltip" class="pb-seek-tooltip">0:00</div>
+        <canvas id="pb-wave-canvas" class="pb-wave-canvas" aria-hidden="true"></canvas>
         <div class="playback-hairline-track">
           <div id="mini-progress-fill" class="playback-hairline-fill"></div>
           <div id="mini-progress-thumb" class="playback-hairline-thumb"></div>

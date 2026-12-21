@@ -224,6 +224,7 @@
 
   // Player & Library State
   let activeThemeId = localStorage.getItem('muxis_pwa_theme') || 'obsidian_aurora';
+  let activeSkinId = localStorage.getItem('muxis_pwa_skin') === 'og_skin' ? 'og_skin' : 'ng_skin';
   let queue = [...FEATURED_TRACKS];
   let currentTrack = null;
   let activeObjectUrl = null;
@@ -354,6 +355,7 @@
     captureOAuthReturns();
     registerServiceWorker();
     initInstallBanner();
+    initSkin(activeSkinId);
     initColorMode(localStorage.getItem('muxis_pwa_color_mode') || 'dark', false);
     initTheme(activeThemeId);
     initGateHandlers();
@@ -361,6 +363,7 @@
     initLiquidRipples();
     initEqStudio();
     initAudioControls();
+    initFooterWaveformBar();
     initSpectrumLoop();
     renderStreamingPlatformUI();
     updateFavButtonState();
@@ -922,6 +925,14 @@
       }
     }, { passive: true });
 
+    document.querySelectorAll('[data-skin-option]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextSkin = btn.dataset.skinOption === 'og_skin' ? 'og_skin' : 'ng_skin';
+        initSkin(nextSkin);
+        localStorage.setItem('muxis_pwa_skin', nextSkin);
+      });
+    });
+
     document.querySelectorAll('[data-theme]').forEach((dot) => {
       dot.addEventListener('click', () => {
         initTheme(dot.dataset.theme);
@@ -1045,11 +1056,23 @@
     loadRadioStations('', 'explore-list');
   }
 
+  function initSkin(id) {
+    const clean = id === 'og_skin' ? 'og_skin' : 'ng_skin';
+    activeSkinId = clean;
+    document.documentElement.setAttribute('data-skin', clean);
+    document.querySelectorAll('[data-skin-option]').forEach((btn) => {
+      const active = btn.dataset.skinOption === clean;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    if (typeof window.__muxisStageRefreshTheme === 'function') window.__muxisStageRefreshTheme();
+  }
+
   function initColorMode(mode, animateSquash = false) {
     const clean = mode === 'light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-color-mode', clean);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', clean === 'light' ? '#f2f6fb' : '#060910');
+    if (metaTheme) metaTheme.setAttribute('content', clean === 'light' ? '#ecf4f3' : (activeSkinId === 'og_skin' ? '#0a0f1a' : '#070b09'));
     if (typeof window.__muxisStageRefreshTheme === 'function') window.__muxisStageRefreshTheme();
     document.querySelectorAll('[data-pwa-mode-toggle]').forEach((btn) => {
       const isLight = clean === 'light';
@@ -1075,7 +1098,9 @@
     s.setProperty('--secondary', t.secondary); s.setProperty('--secondary-rgb', t.secondaryRgb);
     s.setProperty('--tertiary', t.tertiary); s.setProperty('--tertiary-rgb', t.tertiaryRgb);
     if (document.documentElement.getAttribute('data-color-mode') !== 'light') {
-      s.setProperty('--bg-deep', t.bgDeep); s.setProperty('--bg-deep-space', t.bgSpace);
+      const bgDeep = activeSkinId === 'og_skin' && id === 'obsidian_aurora' ? '#0a0f1a' : t.bgDeep;
+      const bgSpace = activeSkinId === 'og_skin' && id === 'obsidian_aurora' ? '#0f1626' : t.bgSpace;
+      s.setProperty('--bg-deep', bgDeep); s.setProperty('--bg-deep-space', bgSpace);
     }
     if (typeof window.__muxisStageRefreshTheme === 'function') window.__muxisStageRefreshTheme();
     document.querySelectorAll('[data-theme]').forEach((d) => d.classList.toggle('active', d.dataset.theme === id));
@@ -1883,6 +1908,128 @@
     return `${m}:${s < 10 ? '0' : ''}${s}`;
   }
 
+  let footerWaveSeekFrac = null;
+  function initFooterWaveformBar() {
+    const canvas = document.getElementById('pb-wave-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const waveBuf = new Uint8Array(256);
+    let raf = 0;
+    let running = true;
+
+    const sampleProgress = () => {
+      if (footerWaveSeekFrac !== null) return Math.max(0, Math.min(1, footerWaveSeekFrac));
+      const dur = activeAudio.duration && Number.isFinite(activeAudio.duration) ? activeAudio.duration : 0;
+      return dur > 0 ? Math.max(0, Math.min(1, activeAudio.currentTime / dur)) : 0;
+    };
+
+    const draw = () => {
+      if (!running) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (w > 0 && h > 0) {
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.max(1, Math.round(w * dpr));
+          canvas.height = Math.max(1, Math.round(h * dpr));
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+
+        const styles = getComputedStyle(document.documentElement);
+        const accent = styles.getPropertyValue('--accent').trim() || '#00ff88';
+        const isLight = document.documentElement.getAttribute('data-color-mode') === 'light';
+        const playing = !activeAudio.paused && !activeAudio.ended;
+        const frac = sampleProgress();
+        const activeX = frac * w;
+        const now = performance.now();
+        let hasLiveWave = false;
+        if (playing && analyser) {
+          try {
+            analyser.getByteTimeDomainData(waveBuf);
+            hasLiveWave = true;
+          } catch (_) { hasLiveWave = false; }
+        }
+
+        const n = 120;
+        const maxAmp = h * 0.36;
+        const sampleY = (i) => {
+          const norm = i / n;
+          const env = Math.sin(norm * Math.PI);
+          let v = 0;
+          if (hasLiveWave) {
+            const idx = Math.floor(norm * (waveBuf.length - 1));
+            v = ((waveBuf[idx] - 128) / 128) * 1.45;
+          } else if (playing) {
+            v = (Math.sin(norm * 26 - now / 360) * 0.58 + Math.sin(norm * 54 + now / 250) * 0.24) * (0.28 + 0.72 * env);
+          } else {
+            v = Math.sin(norm * 20 + now / 900) * 0.22 * env;
+          }
+          return h * 0.5 + Math.max(-1, Math.min(1, v)) * maxAmp;
+        };
+
+        // 1. Unplayed subtle guide oscilloscope line
+        ctx.beginPath();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = isLight ? 'rgba(11, 19, 36, 0.20)' : 'rgba(255, 255, 255, 0.20)';
+        ctx.shadowBlur = 0;
+        let startedUnplayed = false;
+        for (let i = 0; i <= n; i++) {
+          const x = (i / n) * w;
+          if (x < activeX) continue;
+          const y = sampleY(i);
+          if (!startedUnplayed) { ctx.moveTo(x, y); startedUnplayed = true; }
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // 2. Electric glowing played oscilloscope line (PlayerDock.tsx style)
+        if (activeX > 1) {
+          ctx.beginPath();
+          ctx.lineWidth = 1.9;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = accent;
+          ctx.shadowColor = accent;
+          ctx.shadowBlur = 8;
+          for (let i = 0; i <= n; i++) {
+            const x = (i / n) * w;
+            if (x > activeX) {
+              const clampedI = frac * n;
+              ctx.lineTo(activeX, sampleY(clampedI));
+              break;
+            }
+            const y = sampleY(i);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+
+        // 3. Glowing playhead dot on the wave curve
+        const dotX = Math.max(4, Math.min(w - 4, activeX));
+        const dotY = sampleY(frac * n);
+        ctx.beginPath();
+        ctx.arc(dotX, dotY, playing ? 3.8 : 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = accent;
+        ctx.shadowColor = accent;
+        ctx.shadowBlur = 10;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+      if (!reduce) raf = requestAnimationFrame(draw);
+    };
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { running = false; cancelAnimationFrame(raf); }
+      else if (!reduce) { running = true; raf = requestAnimationFrame(draw); }
+    });
+    if (reduce) draw();
+    else raf = requestAnimationFrame(draw);
+  }
+
   function initAudioControls() {
     let isSeekingNp = false;
     const toggle = () => {
@@ -2017,6 +2164,7 @@
         return Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
       };
       const applyMiniVisual = (frac, tiltDeg = 0) => {
+        footerWaveSeekFrac = frac;
         const pct = `${(frac * 100).toFixed(1)}%`;
         if (pbSeekFill) pbSeekFill.style.width = pct;
         if (pbSeekThumb) pbSeekThumb.style.left = pct;
@@ -2056,6 +2204,7 @@
         e?.stopPropagation?.();
         const frac = computeFrac(e?.clientX ?? lastClientX);
         commitMiniSeek(frac);
+        footerWaveSeekFrac = null;
         pbSeekZone.classList.remove('seeking');
       };
       pbSeekZone.addEventListener('pointerup', endMiniDrag);
@@ -4274,7 +4423,7 @@
           device: {
             name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA',
             platform: 'pwa',
-            client_version: '1.2.42',
+            client_version: '1.2.43',
             fingerprint_id: fpInfo?.visitorId || localStorage.getItem('muxis_fp_visitor_id') || localStorage.getItem('muxis_visitor_cid') || ''
           }
         }, payload))
@@ -5483,7 +5632,7 @@
           await window.MuxisTelemetry.sendTelemetryPing(WORKER_URL, {
             surface: 'pwa',
             platform: plat,
-            version: '1.2.42',
+            version: '1.2.43',
             deviceName: plat === 'ios' ? 'iPhone/iPad PWA' : 'Web PWA',
             authToken: authToken || '',
             userId: authUser?.id || ''
@@ -5501,7 +5650,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           keepalive: true,
-          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.42' })
+          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.43' })
         }).catch(() => {});
       } catch (_) {}
     };

@@ -642,31 +642,42 @@ body:has(#aurora-now-playing.open) .install-banner { display: none !important; }
   position: relative;
   width: calc(100% - 22px);
   margin: 0 auto;
-  height: 14px;
+  height: 22px;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   cursor: pointer;
   touch-action: none;
   z-index: 6;
 }
+.pb-wave-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 2;
+}
 .playback-hairline-track {
   position: relative;
   width: 100%;
-  height: 3.5px;
-  margin-top: 2px;
+  height: 4px;
+  margin-top: 0;
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.14);
+  background: transparent;
   transition: height 0.18s ease;
+  z-index: 3;
 }
 .pb-seek-zone:hover .playback-hairline-track,
 .pb-seek-zone.seeking .playback-hairline-track {
-  height: 6px;
+  height: 4px;
 }
 .playback-hairline-fill {
   height: 100%;
   width: 0%;
   border-radius: 99px;
-  background: linear-gradient(90deg, var(--accent), var(--secondary), var(--tertiary), var(--highlight));
+  background: transparent;
+  opacity: 0;
   transition: width .16s linear;
 }
 .pb-seek-zone.seeking .playback-hairline-fill { transition: none; }
@@ -1570,10 +1581,15 @@ body:has(#aurora-now-playing.open) .install-banner { display: none !important; }
   background: var(--accent); transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .squash-mode-btn[aria-pressed="true"] .squash-knob { transform: translateX(16px); }
-.squash-mode-btn.is-squashing .squash-knob { animation: pwaSquash 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+.squash-mode-btn:active .squash-knob {
+  transform: translateX(var(--knob-x, 0px)) scale(1.36, 0.74);
+  transition-duration: 0.12s;
+}
+.squash-mode-btn.is-squashing .squash-knob { animation: pwaSquash 0.34s cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes pwaSquash {
   0% { transform: translateX(var(--knob-x, 0px)) scale(1, 1); }
-  45% { transform: translateX(calc(var(--knob-x, 0px) * 0.5 + 3px)) scale(1.4, 0.72); }
+  38% { transform: translateX(calc(var(--knob-x, 0px) * 0.55 + 2px)) scale(1.48, 0.68); }
+  72% { transform: translateX(var(--knob-x, 0px)) scale(0.92, 1.08); }
   100% { transform: translateX(var(--knob-x, 0px)) scale(1, 1); }
 }
 
@@ -1655,3 +1671,112 @@ html[data-color-mode="light"] .auth-input {
 html[data-color-mode="light"] .track-info span,
 html[data-color-mode="light"] .muxis-sq-card small,
 html[data-color-mode="light"] .spot-pick-meta span { color: #3b4f68; }
+
+/* ==========================================================================
+   Exclusive Skins: NG Skin (Website Liquid Audio Studio) vs OG Skin (Classic)
+   ========================================================================== */
+.skin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+@media (max-width: 460px) {
+  .skin-grid { grid-template-columns: 1fr; }
+}
+.skin-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--text-primary);
+  transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.skin-card:hover { transform: translateY(-1px); border-color: rgba(var(--accent-rgb), 0.45); }
+.skin-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 8px 24px -6px rgba(var(--accent-rgb), 0.34);
+  background: rgba(var(--accent-rgb), 0.08);
+}
+.skin-swatch {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.skin-swatch.ng { background: linear-gradient(135deg, #070b09 0%, #00ff88 55%, #38bdf8 100%); }
+.skin-swatch.og { background: linear-gradient(135deg, #0a0f1a 0%, #1e293b 58%, #00e5ff 100%); }
+.skin-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.skin-title-row { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.skin-title-row strong { font-size: 0.88rem; font-weight: 800; letter-spacing: 0.02em; }
+.skin-badge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(var(--accent-rgb), 0.18);
+  color: var(--accent);
+}
+.skin-copy small { font-size: 0.72rem; color: var(--text-muted); line-height: 1.3; }
+html[data-color-mode="light"] .skin-card {
+  background: rgba(255, 255, 255, 0.66);
+  color: #0b1324;
+}
+html[data-color-mode="light"] .skin-copy small { color: #485668; }
+
+/* NG Skin (Website Liquid Audio Studio exact glass tokens) */
+html[data-skin="ng_skin"] {
+  --bg-deep: #070b09;
+  --bg-deep-space: #0c1411;
+  --bg-surface: #101916;
+  --border: rgba(255, 255, 255, 0.10);
+}
+html[data-skin="ng_skin"] .liquid-card,
+html[data-skin="ng_skin"] .settings-card,
+html[data-skin="ng_skin"] .auth-studio-card {
+  background: linear-gradient(145deg, rgba(218, 227, 236, 0.075), rgba(12, 20, 17, 0.42));
+  border-color: rgba(255, 255, 255, 0.10);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+}
+html[data-skin="ng_skin"][data-color-mode="light"] {
+  --bg-deep: #ecf4f3;
+  --bg-deep-space: #f9fcfb;
+  --border: rgba(11, 19, 36, 0.12);
+}
+html[data-skin="ng_skin"][data-color-mode="light"] .liquid-card,
+html[data-skin="ng_skin"][data-color-mode="light"] .settings-card,
+html[data-skin="ng_skin"][data-color-mode="light"] .auth-studio-card {
+  background: rgba(255, 255, 255, 0.62);
+  border-color: rgba(11, 19, 36, 0.12);
+}
+
+/* OG Skin (Original Classic MUXIS Prismatic Slate & Static Ambient Orbs) */
+html[data-skin="og_skin"] {
+  --bg-deep: #0a0f1a;
+  --bg-deep-space: #0f1626;
+  --bg-surface: #141d30;
+  --border: #1e293b;
+}
+html[data-skin="og_skin"] .liquid-card,
+html[data-skin="og_skin"] .settings-card,
+html[data-skin="og_skin"] .auth-studio-card {
+  background: linear-gradient(145deg, rgba(20, 29, 48, 0.88), rgba(10, 15, 26, 0.82));
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+}
+html[data-skin="og_skin"] .ambient-bg::after { opacity: 0.08; }
+html[data-skin="og_skin"][data-color-mode="light"] .liquid-card,
+html[data-skin="og_skin"][data-color-mode="light"] .settings-card,
+html[data-skin="og_skin"][data-color-mode="light"] .auth-studio-card {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.90), rgba(230, 240, 252, 0.82));
+  border-color: rgba(15, 23, 42, 0.14);
+}

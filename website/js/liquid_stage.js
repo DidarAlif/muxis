@@ -136,21 +136,42 @@
     updatePosterFallback();
   };
 
+  function isOgSkin() {
+    return document.documentElement.getAttribute('data-skin') === 'og_skin';
+  }
+
   function updatePosterFallback() {
     var poster = document.getElementById('stage-poster');
     if (!poster) return;
     var h = readTargetHue();
     var isLight = readLightMode() > 0.5;
+    if (isOgSkin()) {
+      poster.style.opacity = '1';
+      if (isLight) {
+        poster.style.background =
+          'radial-gradient(circle at 16% 14%, rgba(0, 168, 89, 0.16), transparent 46%),' +
+          'radial-gradient(circle at 86% 24%, rgba(2, 132, 199, 0.15), transparent 44%),' +
+          'radial-gradient(circle at 72% 86%, rgba(124, 58, 237, 0.13), transparent 48%),' +
+          'linear-gradient(160deg, #eef7f6 0%, #e6f3f2 100%)';
+      } else {
+        poster.style.background =
+          'radial-gradient(circle at 16% 14%, rgba(0, 255, 136, 0.16), transparent 44%),' +
+          'radial-gradient(circle at 86% 24%, rgba(0, 229, 255, 0.13), transparent 42%),' +
+          'radial-gradient(circle at 72% 86%, rgba(157, 107, 255, 0.15), transparent 46%),' +
+          'linear-gradient(165deg, #0a0f1a 0%, #0f1626 55%, #141d30 100%)';
+      }
+      return;
+    }
     if (isLight) {
       poster.style.background =
         'radial-gradient(110% 85% at 82% -8%, hsla(' + h + ', 68%, 80%, 0.65), transparent 60%),' +
         'radial-gradient(95% 80% at 10% 108%, hsla(' + ((h + 44) % 360) + ', 65%, 82%, 0.55), transparent 58%),' +
-        'linear-gradient(160deg, #f2f7f6 0%, #e7eef7 100%)';
+        'linear-gradient(160deg, #ecf4f3 0%, #e7eef7 100%)';
     } else {
       poster.style.background =
         'radial-gradient(120% 90% at 80% -10%, hsla(' + h + ', 75%, 24%, 0.58), transparent 60%),' +
         'radial-gradient(95% 80% at 10% 110%, hsla(' + ((h + 42) % 360) + ', 70%, 20%, 0.45), transparent 56%),' +
-        'linear-gradient(165deg, var(--bg-deep, #060910) 0%, var(--bg-secondary, var(--bg-deep-space, #0b111c)) 100%)';
+        'linear-gradient(165deg, var(--bg-deep, #070b09) 0%, var(--bg-secondary, var(--bg-deep-space, #0c1411)) 100%)';
     }
   }
 
@@ -264,18 +285,35 @@
     var obs = new MutationObserver(function () {
       state.targetHue = readTargetHue();
       state.targetLight = readLightMode();
+      var og = isOgSkin();
+      canvas.style.display = og ? 'none' : 'block';
       updatePosterFallback();
-      if (reduceMotion) renderOnce(12);
+      if (og) {
+        running = false;
+        cancelAnimationFrame(raf);
+      } else {
+        poster.style.opacity = '0';
+        if (reduceMotion) {
+          renderOnce(12);
+        } else if (!running && !document.hidden) {
+          running = true;
+          raf = requestAnimationFrame(frame);
+        }
+      }
     });
     obs.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-theme', 'data-color-mode', 'style']
+      attributeFilter: ['data-theme', 'data-color-mode', 'data-skin', 'style']
     });
 
     var start = performance.now();
     var raf = 0;
-    var running = true;
+    var running = !isOgSkin();
     var firstFrame = true;
+    if (isOgSkin()) {
+      canvas.style.display = 'none';
+      poster.style.opacity = '1';
+    }
 
     function lerpHue(cur, tgt, alpha) {
       var diff = ((tgt - cur + 540) % 360) - 180;
@@ -319,9 +357,9 @@
       }
     });
 
-    if (reduceMotion) {
+    if (reduceMotion && !isOgSkin()) {
       renderOnce(12);
-    } else {
+    } else if (!isOgSkin()) {
       raf = requestAnimationFrame(frame);
     }
   }
