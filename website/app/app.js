@@ -4423,7 +4423,7 @@
           device: {
             name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA',
             platform: 'pwa',
-            client_version: '1.2.43',
+            client_version: '1.2.44',
             fingerprint_id: fpInfo?.visitorId || localStorage.getItem('muxis_fp_visitor_id') || localStorage.getItem('muxis_visitor_cid') || ''
           }
         }, payload))
@@ -5632,7 +5632,7 @@
           await window.MuxisTelemetry.sendTelemetryPing(WORKER_URL, {
             surface: 'pwa',
             platform: plat,
-            version: '1.2.43',
+            version: '1.2.44',
             deviceName: plat === 'ios' ? 'iPhone/iPad PWA' : 'Web PWA',
             authToken: authToken || '',
             userId: authUser?.id || ''
@@ -5650,7 +5650,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           keepalive: true,
-          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.43' })
+          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.44' })
         }).catch(() => {});
       } catch (_) {}
     };
