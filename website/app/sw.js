@@ -1,10 +1,11 @@
-const CACHE_NAME = 'muxis-pwa-v32';
+const CACHE_NAME = 'muxis-pwa-v35';
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './app.css',
   './app.js',
   './manifest.webmanifest',
+  '../js/liquid_stage.js',
   './fonts/sonder-sans.black.otf',
   './fonts/modeka.otf',
   './fonts/montserrat.regular.ttf',
@@ -44,7 +45,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const reqUrl = new URL(event.request.url);
   if (reqUrl.origin !== self.location.origin) return;
-  if (!reqUrl.pathname.includes('/app/') && !reqUrl.pathname.includes('/assets/')) return;
+  if (!reqUrl.pathname.includes('/app/') && !reqUrl.pathname.includes('/assets/') && !reqUrl.pathname.includes('/js/liquid_stage.js')) return;
 
   event.respondWith(
     fetch(event.request)

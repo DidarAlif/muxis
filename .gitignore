@@ -65,6 +65,7 @@ supabase/.temp/
 # Proprietary backend, auth bridge & private source codebase
 # Preserved locally in this workspace; excluded from public GitHub distribution
 /cloudflare/
+/website_src/
 /firebase_auth_bridge/
 /supabase/
 /lib/

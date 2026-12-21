@@ -18,6 +18,7 @@
   const THEMES = {
     obsidian_aurora: {
       name: 'Prismatic Obsidian',
+      hue: 155,
       accent: '#00FF88', accentRgb: '0, 255, 136',
       secondary: '#38BDF8', secondaryRgb: '56, 189, 248',
       tertiary: '#9D6BFF', tertiaryRgb: '157, 107, 255',
@@ -26,6 +27,7 @@
     },
     midnight_sapphire: {
       name: 'Midnight Sapphire',
+      hue: 230,
       accent: '#38BDF8', accentRgb: '56, 189, 248',
       secondary: '#22D3EE', secondaryRgb: '34, 211, 238',
       tertiary: '#818CF8', tertiaryRgb: '129, 140, 248',
@@ -34,6 +36,7 @@
     },
     botanical_jade: {
       name: 'Botanical Leaf',
+      hue: 168,
       accent: '#10B981', accentRgb: '16, 185, 129',
       secondary: '#2DD4BF', secondaryRgb: '45, 212, 191',
       tertiary: '#6EE7B7', tertiaryRgb: '110, 231, 183',
@@ -42,6 +45,7 @@
     },
     ultraviolet_synth: {
       name: 'Ultraviolet Synth',
+      hue: 288,
       accent: '#C084FC', accentRgb: '192, 132, 252',
       secondary: '#22D3EE', secondaryRgb: '34, 211, 238',
       tertiary: '#F472B6', tertiaryRgb: '244, 114, 182',
@@ -50,6 +54,7 @@
     },
     crimson_velvet: {
       name: 'Crimson Velvet',
+      hue: 340,
       accent: '#FF4D8D', accentRgb: '255, 77, 141',
       secondary: '#FB7185', secondaryRgb: '251, 113, 133',
       tertiary: '#C084FC', tertiaryRgb: '192, 132, 252',
@@ -119,14 +124,46 @@
   // =========================================================================
   function initThemeEngine() {
     const savedId = safeStorageGet('muxis_web_theme') || 'obsidian_aurora';
+    const savedMode = safeStorageGet('muxis_web_color_mode') || 'dark';
+    applyColorMode(savedMode, false);
     applyTheme(savedId);
 
-    document.querySelectorAll('[data-theme-pick]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.themePick;
+    document.addEventListener('click', (e) => {
+      const themeBtn = e.target && e.target.closest ? e.target.closest('[data-theme-pick]') : null;
+      if (themeBtn) {
+        const id = themeBtn.dataset.themePick;
         applyTheme(id);
         safeStorageSet('muxis_web_theme', id);
-      });
+        return;
+      }
+      const modeBtn = e.target && e.target.closest ? e.target.closest('[data-color-mode-toggle]') : null;
+      if (modeBtn) {
+        const nextMode = document.documentElement.getAttribute('data-color-mode') === 'light' ? 'dark' : 'light';
+        applyColorMode(nextMode, true);
+        safeStorageSet('muxis_web_color_mode', nextMode);
+      }
+    });
+  }
+
+  function applyColorMode(mode, animateSquash) {
+    const cleanMode = mode === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-color-mode', cleanMode);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', cleanMode === 'light' ? '#f2f6fb' : '#060910');
+    if (typeof window.__muxisStageRefreshTheme === 'function') window.__muxisStageRefreshTheme();
+
+    document.querySelectorAll('[data-color-mode-toggle]').forEach((btn) => {
+      const isLight = cleanMode === 'light';
+      btn.setAttribute('aria-pressed', String(isLight));
+      btn.style.setProperty('--knob-x', isLight ? '20px' : '0px');
+      const lbl = btn.querySelector('[data-mode-label]');
+      if (lbl) lbl.textContent = isLight ? 'Light Surface' : 'Obsidian Dark';
+      if (animateSquash) {
+        btn.classList.remove('is-squashing');
+        void btn.offsetWidth;
+        btn.classList.add('is-squashing');
+        setTimeout(() => btn.classList.remove('is-squashing'), 360);
+      }
     });
   }
 
@@ -134,6 +171,8 @@
     const theme = THEMES[id] || THEMES.obsidian_aurora;
     activeTheme = theme;
     const root = document.documentElement.style;
+    document.documentElement.setAttribute('data-theme', id);
+    root.setProperty('--hue', String(theme.hue || 155));
     root.setProperty('--accent', theme.accent);
     root.setProperty('--accent-rgb', theme.accentRgb);
     root.setProperty('--secondary', theme.secondary);
@@ -142,8 +181,11 @@
     root.setProperty('--tertiary-rgb', theme.tertiaryRgb);
     root.setProperty('--highlight', theme.highlight);
     root.setProperty('--highlight-rgb', theme.highlightRgb);
-    root.setProperty('--bg-deep', theme.bgDeep);
-    root.setProperty('--bg-secondary', theme.bgSecondary);
+    if (document.documentElement.getAttribute('data-color-mode') !== 'light') {
+      root.setProperty('--bg-deep', theme.bgDeep);
+      root.setProperty('--bg-secondary', theme.bgSecondary);
+    }
+    if (typeof window.__muxisStageRefreshTheme === 'function') window.__muxisStageRefreshTheme();
 
     document.querySelectorAll('[data-theme-pick]').forEach((btn) => {
       const isCurrent = btn.dataset.themePick === id;
@@ -343,39 +385,250 @@
   }
 
   // =========================================================================
-  // 3. Sidebar Collapse + Accessible Mobile Drawer (Escape, focus, ARIA)
+  // 3. Engine-Inspired Expandable Floating Top-Center Navbar + Micro Motion
   // =========================================================================
   function initSidebarAndMobileDrawer() {
-    const sidebar = document.getElementById('app-sidebar');
-    const collapseBtn = document.getElementById('sidebar-collapse-btn');
-    if (sidebar && collapseBtn) {
-      collapseBtn.addEventListener('click', () => {
-        const collapsed = sidebar.classList.toggle('collapsed');
-        document.body.classList.toggle('sidebar-collapsed', collapsed);
-        collapseBtn.setAttribute('aria-expanded', String(!collapsed));
-      });
-    }
+    initFloatingEngineNavbar();
+    initTabPillGlide();
+    initMagneticAndTilt();
+  }
 
-    const mobileBtn = document.getElementById('mobile-nav-toggle');
-    const mobileDrawer = document.getElementById('mobile-nav-drawer');
-    if (mobileBtn && mobileDrawer) {
-      const setOpen = (open) => {
-        mobileDrawer.classList.toggle('open', open);
-        mobileBtn.setAttribute('aria-expanded', String(open));
+  function initFloatingEngineNavbar() {
+    if (document.getElementById('muxis-float-nav')) return;
+
+    const curPath = (window.location.pathname || '/').toLowerCase();
+    const isHome = curPath === '/' || curPath.endsWith('/index.html');
+    const isDl = curPath.includes('download');
+    const isDocs = curPath.includes('documentation');
+    const isPriv = curPath.includes('privacy');
+    const isTerms = curPath.includes('terms');
+    const homePrefix = isHome ? '' : 'index.html';
+
+    const iconHome = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+    const iconStats = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>';
+    const iconWave = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 10v3"/><path d="M6 6v11"/><path d="M10 3v18"/><path d="M14 8v7"/><path d="M18 5v13"/></svg>';
+    const iconArch = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>';
+    const iconGuide = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>';
+    const iconReview = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+    const iconPwa = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>';
+    const iconDl = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+    const iconDoc = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>';
+    const iconShield = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
+    const iconFile = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+    const iconGh = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.2-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.39-5.26 5.68.42.36.79 1.07.79 2.16 0 1.56-.01 2.82-.01 3.2 0 .31.21.67.79.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>';
+
+    const linkItem = (href, icon, title, sub, active, extraAttrs = '', badge = '') => `
+      <a href="${href}" class="engine-nav-item${active ? ' active' : ''}" ${extraAttrs}>
+        <span class="engine-item-icon" aria-hidden="true">${icon}</span>
+        <span class="engine-item-copy">
+          <strong>${title}</strong>
+          <small>${sub}</small>
+        </span>
+        ${badge ? `<span class="engine-item-badge" ${badge === 'VER' ? 'data-release-tag' : ''}>${badge === 'VER' ? currentRelease.tag : badge}</span>` : ''}
+      </a>
+    `;
+
+    const scrim = document.createElement('div');
+    scrim.id = 'engine-nav-scrim';
+    scrim.className = 'engine-nav-scrim';
+    scrim.setAttribute('aria-hidden', 'true');
+
+    const navWrap = document.createElement('header');
+    navWrap.id = 'muxis-float-nav';
+    navWrap.className = 'muxis-float-nav';
+    navWrap.innerHTML = `
+      <button id="float-nav-trigger" type="button" class="float-nav-trigger" aria-expanded="false" aria-controls="engine-mega-panel" aria-label="Toggle MUXIS Navigation Menu">
+        <span class="float-trigger-badge"><img src="assets/muxis_app_icon.png" width="20" height="20" alt=""></span>
+        <span class="float-trigger-word">MUXIS</span>
+        <span class="float-trigger-dot" aria-hidden="true"></span>
+        <svg class="float-trigger-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+
+      <nav id="engine-mega-panel" class="engine-mega-panel" aria-label="MUXIS Navigation">
+        <div class="engine-mega-head">
+          <div class="engine-head-brand">
+            <img src="assets/muxis_app_icon.png" width="32" height="32" alt="MUXIS">
+            <div>
+              <strong>MUXIS</strong>
+              <span>LIQUID AUDIO ECOSYSTEM · BY A LEAF ORG</span>
+            </div>
+          </div>
+          <div class="engine-head-tools">
+            <span class="status-chip"><span data-release-tag>${currentRelease.tag}</span></span>
+            <button type="button" class="squash-mode-btn" data-color-mode-toggle aria-pressed="false" title="Switch Light or Dark surface theme">
+              <span class="squash-track"><span class="squash-knob"></span></span>
+              <span data-mode-label>Obsidian Dark</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="engine-mobile-actions">
+          <a href="app/" rel="nofollow" class="btn btn-glass" data-track-asset="pwa-app" data-track-platform="pwa">Web / iOS PWA</a>
+          <a href="download.html" class="btn btn-primary">Download <span data-release-tag>${currentRelease.tag}</span></a>
+        </div>
+
+        <div class="engine-mega-body">
+          <div class="engine-accordion-section">
+            <button type="button" class="engine-col-head" data-acc-toggle aria-expanded="true">
+              <span>Discover</span>
+              <span aria-hidden="true" style="font-size:10px;opacity:.7;">&#9662;</span>
+            </button>
+            <div class="engine-link-list">
+              ${linkItem('index.html', iconHome, 'Explore', 'Hero showcase & overview', isHome)}
+              ${linkItem(`${homePrefix}#ecosystem-metrics`, iconStats, 'Stats & Stars', 'Downloads, devices & GitHub stars', false)}
+              ${linkItem(`${homePrefix}#studio-stage`, iconWave, 'Audio Studio', 'Live 10-band spectrum & screens', false)}
+              ${linkItem(`${homePrefix}#architecture`, iconArch, 'Architecture', 'WASAPI, WebAudio & Cloud stack', false)}
+              ${linkItem(`${homePrefix}#platform-guides`, iconGuide, 'Install & Guide', 'Illustrated walkthroughs for 6 platforms', false)}
+              ${linkItem(`${homePrefix}#reviews`, iconReview, 'Reviews', 'Verified user ratings & feedback', false)}
+            </div>
+          </div>
+
+          <div class="engine-accordion-section">
+            <button type="button" class="engine-col-head" data-acc-toggle aria-expanded="true">
+              <span>Ecosystem &amp; Docs</span>
+              <span aria-hidden="true" style="font-size:10px;opacity:.7;">&#9662;</span>
+            </button>
+            <div class="engine-link-list">
+              ${linkItem('app/', iconPwa, 'Web / iOS PWA', 'Instant browser & Home Screen player', false, 'rel="nofollow" data-track-asset="pwa-app" data-track-platform="pwa"')}
+              ${linkItem('download.html', iconDl, 'Download Center', 'Windows, macOS, Linux, Android, iOS', isDl, '', 'VER')}
+              ${linkItem('documentation.html', iconDoc, 'Documentation', '10-band DSP, scan & keyboard guide', isDocs)}
+              ${linkItem('privacy.html', iconShield, 'Privacy Policy', 'Local audio privacy & telemetry terms', isPriv)}
+              ${linkItem('terms.html', iconFile, 'Terms of Service', 'Proprietary freeware license details', isTerms)}
+              ${linkItem('https://github.com/DidarAlif/muxis/releases', iconGh, 'GitHub Releases', 'Checksums & release history', false, 'target="_blank" rel="noopener"')}
+            </div>
+          </div>
+
+          <div class="engine-showcase-strip">
+            <a href="app/" rel="nofollow" class="engine-photo-card card-slim" data-track-asset="pwa-app" data-track-platform="pwa">
+              <img src="assets/screenshots/pwa_mobile_player.png" width="380" height="720" loading="lazy" alt="MUXIS Mobile & PWA Player">
+              <div class="engine-photo-label"><span>Mobile PWA</span><strong>iOS &amp; Android</strong></div>
+            </a>
+            <a href="${homePrefix}#studio-stage" class="engine-photo-card card-mid">
+              <img src="assets/screenshots/audio_studio_dsp.jpg" width="640" height="420" loading="lazy" alt="MUXIS 10-Band DSP Audio Studio">
+              <div class="engine-photo-label"><span>10-Band DSP</span><strong>Audio Studio</strong></div>
+            </a>
+            <a href="download.html" class="engine-photo-card card-wide">
+              <img src="assets/screenshots/home.jpg" width="960" height="540" loading="lazy" alt="MUXIS Desktop & Cross-Platform Hub">
+              <div class="engine-photo-label"><span>Native Builds</span><strong>5 OS Platforms</strong></div>
+            </a>
+          </div>
+        </div>
+
+        <div class="engine-mega-foot">
+          <div class="engine-theme-cluster">
+            <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">THEME STUDIO:</span>
+            <span data-active-theme-name style="font-size:12px;font-weight:700;color:var(--secondary);min-width:116px;">Obsidian Aurora</span>
+            <div class="theme-swatches">
+              <button type="button" class="theme-dot active" data-theme-pick="obsidian_aurora" style="background: linear-gradient(135deg,#00ff88,#38bdf8);" title="Prismatic Obsidian" aria-label="Switch theme to Prismatic Obsidian" aria-pressed="true"></button>
+              <button type="button" class="theme-dot" data-theme-pick="midnight_sapphire" style="background: linear-gradient(135deg,#38bdf8,#818cf8);" title="Midnight Sapphire" aria-label="Switch theme to Midnight Sapphire" aria-pressed="false"></button>
+              <button type="button" class="theme-dot" data-theme-pick="botanical_jade" style="background: linear-gradient(135deg,#10b981,#2dd4bf);" title="Botanical Leaf" aria-label="Switch theme to Botanical Leaf" aria-pressed="false"></button>
+              <button type="button" class="theme-dot" data-theme-pick="ultraviolet_synth" style="background: linear-gradient(135deg,#c084fc,#22d3ee);" title="Ultraviolet Synth" aria-label="Switch theme to Ultraviolet Synth" aria-pressed="false"></button>
+              <button type="button" class="theme-dot" data-theme-pick="crimson_velvet" style="background: linear-gradient(135deg,#ff4d8d,#c084fc);" title="Crimson Velvet" aria-label="Switch theme to Crimson Velvet" aria-pressed="false"></button>
+            </div>
+          </div>
+          <div class="engine-ctas">
+            <a href="app/" rel="nofollow" class="btn btn-glass" data-track-asset="pwa-app" data-track-platform="pwa">Launch Web PWA</a>
+            <a href="download.html" class="btn btn-primary">Download Builds</a>
+          </div>
+        </div>
+      </nav>
+    `;
+
+    document.body.insertBefore(navWrap, document.body.firstChild);
+    document.body.insertBefore(scrim, navWrap);
+
+    const trigger = document.getElementById('float-nav-trigger');
+    const panel = document.getElementById('engine-mega-panel');
+    const isLightNow = document.documentElement.getAttribute('data-color-mode') === 'light';
+    applyColorMode(isLightNow ? 'light' : 'dark', false);
+    applyTheme(activeTheme.id || 'obsidian_aurora');
+
+    const setOpen = (open) => {
+      trigger.setAttribute('aria-expanded', String(open));
+      panel.classList.toggle('open', open);
+      scrim.classList.toggle('open', open);
+      scrim.setAttribute('aria-hidden', String(!open));
+    };
+
+    trigger.addEventListener('click', () => {
+      setOpen(trigger.getAttribute('aria-expanded') !== 'true');
+    });
+    scrim.addEventListener('click', () => setOpen(false));
+    panel.querySelectorAll('a').forEach((link) => {
+      link.addEventListener('click', () => setOpen(false));
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && panel.classList.contains('open')) {
+        setOpen(false);
+        trigger.focus();
+      }
+    });
+
+    panel.querySelectorAll('[data-acc-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (window.innerWidth > 820) return;
+        const section = btn.closest('.engine-accordion-section');
+        if (!section) return;
+        const collapsed = section.classList.toggle('is-collapsed');
+        btn.setAttribute('aria-expanded', String(!collapsed));
+      });
+    });
+  }
+
+  function initTabPillGlide() {
+    document.querySelectorAll('.stage-tabs, .guide-platform-tabs').forEach((group) => {
+      if (group.dataset.glideMounted === '1') return;
+      group.dataset.glideMounted = '1';
+      group.classList.add('has-glide');
+
+      const pill = document.createElement('span');
+      pill.className = 'glide-pill';
+      pill.setAttribute('aria-hidden', 'true');
+      group.insertBefore(pill, group.firstChild);
+
+      const syncPill = () => {
+        const active = group.querySelector('.stage-tab.active') || group.querySelector('.stage-tab');
+        if (!active) return;
+        pill.style.width = `${active.offsetWidth}px`;
+        pill.style.height = `${active.offsetHeight}px`;
+        pill.style.transform = `translate3d(${active.offsetLeft}px, ${active.offsetTop}px, 0)`;
       };
-      mobileBtn.addEventListener('click', () => {
-        setOpen(!mobileDrawer.classList.contains('open'));
-      });
-      mobileDrawer.querySelectorAll('a').forEach((a) => {
-        a.addEventListener('click', () => setOpen(false));
-      });
-      document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && mobileDrawer.classList.contains('open')) {
-          setOpen(false);
-          mobileBtn.focus();
-        }
-      });
-    }
+
+      requestAnimationFrame(syncPill);
+      group.addEventListener('click', () => requestAnimationFrame(syncPill));
+      window.addEventListener('resize', () => requestAnimationFrame(syncPill), { passive: true });
+    });
+  }
+
+  function initMagneticAndTilt() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!window.matchMedia('(hover: hover)').matches) return;
+
+    document.querySelectorAll('.btn-primary, .dock-cta').forEach((btn) => {
+      btn.addEventListener('pointermove', (e) => {
+        const r = btn.getBoundingClientRect();
+        const dx = ((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 6;
+        const dy = ((e.clientY - r.top) / Math.max(1, r.height) - 0.5) * 4;
+        btn.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+      }, { passive: true });
+      btn.addEventListener('pointerleave', () => {
+        btn.style.transform = '';
+      }, { passive: true });
+    });
+
+    document.querySelectorAll('.panel-card, .dl-card, .review-card').forEach((card) => {
+      card.addEventListener('pointermove', (e) => {
+        const r = card.getBoundingClientRect();
+        const px = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
+        const py = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
+        card.classList.add('tilt-active');
+        card.style.transform = `perspective(900px) rotateX(${(-py * 3.2).toFixed(2)}deg) rotateY(${(px * 3.2).toFixed(2)}deg) translateY(-1px)`;
+      }, { passive: true });
+      card.addEventListener('pointerleave', () => {
+        card.classList.remove('tilt-active');
+        card.style.transform = '';
+      }, { passive: true });
+    });
   }
 
   function initScrollReveal() {
@@ -499,6 +752,9 @@
 
       const phase = tick * 0.045;
       const kickPulse = 0.55 + 0.45 * Math.pow(Math.max(0, Math.sin(phase * 3.15)), 4);
+      if (visualizerPlaying && canvas === studioCanvas && typeof window.__muxisSetStageEnergy === 'function') {
+        window.__muxisSetStageEnergy((kickPulse - 0.5) * 0.9);
+      }
       const midGroove = 0.55 + 0.45 * Math.sin(phase * 2.25 + 0.7);
       const airPulse = 0.45 + 0.55 * Math.pow(Math.max(0, Math.sin(phase * 5.8 + 1.4)), 2);
 
@@ -982,7 +1238,7 @@
           'Drop local MP3/FLAC/WAV tracks in Library or link YouTube Music, Spotify, and SoundCloud in Settings.'
         ],
         walkthrough: [
-          { title: '1. Clean Stream Hub & Featured Spotlight', desc: 'No cluttered bars while playing — access quick picks, radio modes, local import, and Cloud sync from the Home hub.', img: 'assets/screenshots/pwa_mobile_home.png', portrait: true },
+          { title: '1. Clean Stream Hub & Featured Spotlight', desc: 'No cluttered bars while playing: access quick picks, radio modes, local import, and Cloud sync from the Home hub.', img: 'assets/screenshots/pwa_mobile_home.png', portrait: true },
           { title: '2. Fullscreen Aurora Player & Synced Lyrics', desc: 'Switch seamlessly between Orbital Spectrum stage and clickable LRCLIB synced lyrics from the top pill bar.', img: 'assets/screenshots/pwa_mobile_player.png', portrait: true },
           { title: '3. Full Queue Reordering & Controls', desc: 'Reorder tracks up/down, shuffle remaining tracks, remove entries, and monitor live active queue position.', img: 'assets/screenshots/pwa_mobile_queue.png', portrait: true },
           { title: '4. Analog VU & 10-Band Parametric EQ', desc: 'Real-time WebAudio Stereo VU meters, Karaoke center-vocal cut, Spatial Reverb, and Speed/Pitch mastering.', img: 'assets/screenshots/audio_studio_dsp.jpg' }
@@ -1733,7 +1989,7 @@
           fallback.className = 'panel-card';
           fallback.style.gridColumn = '1 / -1';
           const p = document.createElement('p');
-          p.textContent = 'Unable to load community reviews from Cloudflare D1 right now. Reload the page or try submitting below.';
+          p.textContent = 'Unable to load community reviews from MUXIS Cloud right now. Reload the page or try submitting below.';
           fallback.appendChild(p);
           listContainer.appendChild(fallback);
         }
@@ -1770,7 +2026,7 @@
         }
         if (statusEl) {
           statusEl.className = 'review-status';
-          statusEl.textContent = 'Saving your review to MUXIS Cloud D1...';
+          statusEl.textContent = 'Saving your review to MUXIS Cloud...';
         }
 
         try {

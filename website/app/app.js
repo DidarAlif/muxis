@@ -34,11 +34,11 @@
   };
 
   const THEMES = {
-    obsidian_aurora: { accent: '#00FF88', accentRgb: '0, 255, 136', secondary: '#00E5FF', secondaryRgb: '0, 229, 255', tertiary: '#9D6BFF', tertiaryRgb: '157, 107, 255', bgDeep: '#060910', bgSpace: '#0B111C' },
-    midnight_sapphire: { accent: '#38BDF8', accentRgb: '56, 189, 248', secondary: '#22D3EE', secondaryRgb: '34, 211, 238', tertiary: '#818CF8', tertiaryRgb: '129, 140, 248', bgDeep: '#050B16', bgSpace: '#091426' },
-    botanical_jade: { accent: '#10B981', accentRgb: '16, 185, 129', secondary: '#2DD4BF', secondaryRgb: '45, 212, 191', tertiary: '#6EE7B7', tertiaryRgb: '110, 231, 183', bgDeep: '#040F0B', bgSpace: '#081A14' },
-    crimson_velvet: { accent: '#FF4D8D', accentRgb: '255, 77, 141', secondary: '#FB7185', secondaryRgb: '251, 113, 133', tertiary: '#C084FC', tertiaryRgb: '192, 132, 252', bgDeep: '#0F060A', bgSpace: '#180A11' },
-    ultraviolet_synth: { accent: '#C084FC', accentRgb: '192, 132, 252', secondary: '#22D3EE', secondaryRgb: '34, 211, 238', tertiary: '#F472B6', tertiaryRgb: '244, 114, 182', bgDeep: '#080514', bgSpace: '#100A24' }
+    obsidian_aurora: { hue: 155, accent: '#00FF88', accentRgb: '0, 255, 136', secondary: '#38BDF8', secondaryRgb: '56, 189, 248', tertiary: '#2DD4BF', tertiaryRgb: '45, 212, 191', bgDeep: '#070B09', bgSpace: '#0C1411' },
+    midnight_sapphire: { hue: 230, accent: '#38BDF8', accentRgb: '56, 189, 248', secondary: '#818CF8', secondaryRgb: '129, 140, 248', tertiary: '#60A5FA', tertiaryRgb: '96, 165, 250', bgDeep: '#050B16', bgSpace: '#091426' },
+    botanical_jade: { hue: 168, accent: '#10B981', accentRgb: '16, 185, 129', secondary: '#2DD4BF', secondaryRgb: '45, 212, 191', tertiary: '#6EE7B7', tertiaryRgb: '110, 231, 183', bgDeep: '#040F0B', bgSpace: '#081A14' },
+    crimson_velvet: { hue: 340, accent: '#FF4D8D', accentRgb: '255, 77, 141', secondary: '#C084FC', secondaryRgb: '192, 132, 252', tertiary: '#FB7185', tertiaryRgb: '251, 113, 133', bgDeep: '#0F060A', bgSpace: '#180A11' },
+    ultraviolet_synth: { hue: 288, accent: '#C084FC', accentRgb: '192, 132, 252', secondary: '#22D3EE', secondaryRgb: '34, 211, 238', tertiary: '#F472B6', tertiaryRgb: '244, 114, 182', bgDeep: '#080514', bgSpace: '#100A24' }
   };
 
   // Dual Audio Elements (Local WebAudio DSP Graph + Remote Stream Element)
@@ -284,16 +284,77 @@
   let sleepInterval = null;
   let sleepDeadline = 0;
 
+  let lastSearchQuery = '';
+  let lastSearchSourceFilter = 'all';
+  let lastSearchResults = [];
+  const navTabHistory = ['home'];
+
   let authToken = localStorage.getItem('muxis_cloud_token') || '';
   let authUser = loadJson('muxis_cloud_user', null);
   let isSignupMode = false;
   let approvalTimer = null;
   let deferredInstallPrompt = null;
+  let launchDismissed = false;
+
+  function transitionLaunchOverlay(stage) {
+    const el = document.getElementById('pwa-launch-overlay');
+    if (!el || launchDismissed) return;
+    if (stage === 'skeleton') {
+      el.classList.remove('phase-logo');
+      el.classList.add('phase-skeleton');
+    } else if (stage === 'done') {
+      launchDismissed = true;
+      el.classList.add('is-hidden');
+      setTimeout(() => { try { el.remove(); } catch (_) {} }, 420);
+    }
+  }
+
+  async function resumePendingCloudGoogleRedirect() {
+    const st = localStorage.getItem('muxis_cloud_pending_state');
+    const sec = localStorage.getItem('muxis_cloud_pending_secret');
+    const ts = Number(localStorage.getItem('muxis_cloud_pending_ts') || '0');
+    if (!st || !sec) return false;
+    if (ts && Date.now() - ts > 5 * 60 * 1000) {
+      localStorage.removeItem('muxis_cloud_pending_state');
+      localStorage.removeItem('muxis_cloud_pending_secret');
+      localStorage.removeItem('muxis_cloud_pending_ts');
+      return false;
+    }
+    try {
+      const poll = await fetch(`${WORKER_URL}/api/auth/google/poll`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: st, poll_secret: sec })
+      });
+      const pData = await poll.json().catch(() => ({}));
+      if (pData.status === 'complete' && pData.access_token) {
+        localStorage.removeItem('muxis_cloud_pending_state');
+        localStorage.removeItem('muxis_cloud_pending_secret');
+        localStorage.removeItem('muxis_cloud_pending_ts');
+        authToken = pData.access_token;
+        authUser = pData.user;
+        localStorage.setItem('muxis_cloud_token', authToken);
+        saveJson('muxis_cloud_user', authUser);
+        return true;
+      }
+      if (pData.status === 'error' || pData.status === 'expired') {
+        localStorage.removeItem('muxis_cloud_pending_state');
+        localStorage.removeItem('muxis_cloud_pending_secret');
+        localStorage.removeItem('muxis_cloud_pending_ts');
+      }
+    } catch (_) {}
+    return false;
+  }
 
   document.addEventListener('DOMContentLoaded', async () => {
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setTimeout(() => transitionLaunchOverlay('skeleton'), reduced ? 10 : 420);
+    setTimeout(() => transitionLaunchOverlay('done'), 2600);
+
     captureOAuthReturns();
     registerServiceWorker();
     initInstallBanner();
+    initColorMode(localStorage.getItem('muxis_pwa_color_mode') || 'dark', false);
     initTheme(activeThemeId);
     initGateHandlers();
     initShellHandlers();
@@ -302,10 +363,15 @@
     initAudioControls();
     initSpectrumLoop();
     renderStreamingPlatformUI();
+    updateFavButtonState();
     updateDownloadButtonState();
+
+    await resumePendingCloudGoogleRedirect();
 
     if (authToken) await verifyApprovalAndRoute();
     else showGateAuth();
+
+    transitionLaunchOverlay('done');
   });
 
   function registerServiceWorker() {
@@ -402,7 +468,7 @@
     } else {
       badge.className = 'status-badge pending'; badge.textContent = 'PENDING OWNER APPROVAL';
       title.textContent = 'Waiting for Admin Approval';
-      desc.textContent = 'Your MUXIS Cloud request is queued in Cloudflare D1. Once approved by the owner in the Admin Panel, this app unlocks automatically.';
+      desc.textContent = 'Your MUXIS Cloud request is queued for access verification. Once approved by the owner in the Admin Panel, this app unlocks automatically.';
       startApprovalPolling();
     }
   }
@@ -484,7 +550,15 @@
       const res = await fetch(`${WORKER_URL}/api/auth/google/start?poll_secret=${encodeURIComponent(pollSecret)}&app_redirect=${encodeURIComponent(window.location.href.split('#')[0])}`);
       const start = await res.json();
       if (!res.ok || !start.auth_url) { errEl.textContent = start.error || 'Google Sign-In unavailable.'; errEl.style.display = 'block'; return; }
-      const popup = window.open(start.auth_url, '_blank', 'width=480,height=640');
+      localStorage.setItem('muxis_cloud_pending_state', start.state);
+      localStorage.setItem('muxis_cloud_pending_secret', pollSecret);
+      localStorage.setItem('muxis_cloud_pending_ts', String(Date.now()));
+      const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+      const popup = isStandalone ? null : window.open(start.auth_url, '_blank', 'width=480,height=640');
+      if (!popup || popup.closed) {
+        window.location.assign(start.auth_url);
+        return;
+      }
       const deadline = Date.now() + 3 * 60 * 1000;
       const timer = setInterval(async () => {
         if (Date.now() > deadline) { clearInterval(timer); return; }
@@ -494,11 +568,21 @@
           const pData = await poll.json();
           if (pData.status === 'complete' && pData.access_token) {
             clearInterval(timer);
+            localStorage.removeItem('muxis_cloud_pending_state');
+            localStorage.removeItem('muxis_cloud_pending_secret');
+            localStorage.removeItem('muxis_cloud_pending_ts');
             try { if (popup && !popup.closed) popup.close(); } catch (_) {}
             authToken = pData.access_token; authUser = pData.user;
             localStorage.setItem('muxis_cloud_token', authToken); saveJson('muxis_cloud_user', authUser);
             await verifyApprovalAndRoute();
-          } else if (pData.status === 'error' || pData.status === 'expired') { clearInterval(timer); errEl.textContent = pData.error || 'Sign-in expired.'; errEl.style.display = 'block'; }
+          } else if (pData.status === 'error' || pData.status === 'expired') {
+            clearInterval(timer);
+            localStorage.removeItem('muxis_cloud_pending_state');
+            localStorage.removeItem('muxis_cloud_pending_secret');
+            localStorage.removeItem('muxis_cloud_pending_ts');
+            errEl.textContent = pData.error || 'Sign-in expired.';
+            errEl.style.display = 'block';
+          }
         } catch (_) {}
       }, 1300);
     } catch (_) { errEl.textContent = 'Could not reach MUXIS Cloud.'; errEl.style.display = 'block'; }
@@ -515,10 +599,37 @@
   // =========================================================================
   // SHELL, HYDRATION & ANDROID TABS
   // =========================================================================
-  function switchTab(name) {
+  function switchTab(name, pushHistory = true) {
     document.querySelectorAll('.tab-view').forEach((v) => v.classList.toggle('active', v.id === `tab-${name}`));
     document.querySelectorAll('.bnav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
     renderTopPlatformPills();
+    if (pushHistory && navTabHistory[navTabHistory.length - 1] !== name) {
+      navTabHistory.push(name);
+      if (navTabHistory.length > 24) navTabHistory.shift();
+      try { window.history.pushState({ muxisTab: name }, ''); } catch (_) {}
+    }
+    if (name === 'search' && lastSearchResults.length) {
+      renderStoredSearchResults();
+    }
+  }
+
+  function handleAppBackNavigation() {
+    const npOverlay = document.getElementById('aurora-now-playing');
+    if (npOverlay?.classList.contains('open')) { npOverlay.classList.remove('open'); return true; }
+    for (const id of ['studio-sheet-backdrop', 'platform-connect-backdrop', 'playlist-picker-backdrop']) {
+      const sheet = document.getElementById(id);
+      if (sheet?.classList.contains('open')) { sheet.classList.remove('open'); return true; }
+    }
+    if (openPlaylistTitle || openGroupFilter) {
+      openPlaylistTitle = null; openGroupFilter = null; renderLibraryArea(); return true;
+    }
+    if (navTabHistory.length > 1) {
+      navTabHistory.pop();
+      const prev = navTabHistory[navTabHistory.length - 1] || 'home';
+      switchTab(prev, false);
+      return true;
+    }
+    return false;
   }
 
   function initShellHandlers() {
@@ -730,6 +841,86 @@
 
     document.getElementById('global-search-btn').addEventListener('click', runGlobalSearch);
     document.getElementById('global-search-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') runGlobalSearch(); });
+    document.getElementById('global-search-clear')?.addEventListener('click', () => {
+      const inp = document.getElementById('global-search-input');
+      if (inp) { inp.value = ''; inp.focus(); }
+      lastSearchQuery = '';
+      lastSearchResults = [];
+      renderStoredSearchResults();
+    });
+    document.getElementById('search-tab-toggle-btn')?.addEventListener('click', (e) => {
+      const shell = document.getElementById('search-expand-shell');
+      if (!shell) return;
+      const isOpen = shell.classList.toggle('is-open');
+      e.currentTarget.setAttribute('aria-expanded', String(isOpen));
+      if (isOpen) document.getElementById('global-search-input')?.focus();
+    });
+    document.querySelectorAll('#search-source-chips .filter-chip').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('#search-source-chips .filter-chip').forEach((c) => c.classList.toggle('active', c === chip));
+        lastSearchSourceFilter = chip.dataset.searchSrc || 'all';
+        renderStoredSearchResults();
+      });
+    });
+
+    const homeSearchWrap = document.getElementById('home-search-wrap');
+    const homeSearchToggle = document.getElementById('home-search-toggle');
+    const homeSearchForm = document.getElementById('home-search-form');
+    const homeSearchInput = document.getElementById('home-search-input');
+    const homeSearchClose = document.getElementById('home-search-close');
+    if (homeSearchWrap && homeSearchToggle && homeSearchForm && homeSearchInput) {
+      homeSearchToggle.addEventListener('click', () => {
+        homeSearchWrap.classList.add('is-open');
+        homeSearchToggle.setAttribute('aria-expanded', 'true');
+        setTimeout(() => homeSearchInput.focus(), 60);
+      });
+      homeSearchClose?.addEventListener('click', () => {
+        homeSearchWrap.classList.remove('is-open');
+        homeSearchToggle.setAttribute('aria-expanded', 'false');
+      });
+      homeSearchForm.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const q = homeSearchInput.value.trim();
+        if (!q) return;
+        const gInp = document.getElementById('global-search-input');
+        if (gInp) gInp.value = q;
+        switchTab('search');
+        await runGlobalSearch();
+      });
+    }
+
+    document.querySelectorAll('[data-pwa-mode-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextMode = document.documentElement.getAttribute('data-color-mode') === 'light' ? 'dark' : 'light';
+        initColorMode(nextMode, true);
+        localStorage.setItem('muxis_pwa_color_mode', nextMode);
+        if (authToken) pushCloudSync({ settings: { dark_preset: activeThemeId, eq_preset: activePresetName, theme_mode: nextMode } });
+      });
+    });
+
+    window.addEventListener('popstate', () => { handleAppBackNavigation(); });
+    let edgeTouchStartX = -1;
+    let edgeTouchStartY = 0;
+    document.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (t.clientX <= 26) {
+        edgeTouchStartX = t.clientX;
+        edgeTouchStartY = t.clientY;
+      } else {
+        edgeTouchStartX = -1;
+      }
+    }, { passive: true });
+    document.addEventListener('touchend', (e) => {
+      if (edgeTouchStartX < 0 || e.changedTouches.length !== 1) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - edgeTouchStartX;
+      const dy = Math.abs(t.clientY - edgeTouchStartY);
+      edgeTouchStartX = -1;
+      if (dx > 68 && dx > dy * 1.65) {
+        handleAppBackNavigation();
+      }
+    }, { passive: true });
 
     document.querySelectorAll('[data-theme]').forEach((dot) => {
       dot.addEventListener('click', () => {
@@ -833,7 +1024,7 @@
 
   async function hydrateAppData() {
     document.getElementById('top-cloud-name') && (document.getElementById('top-cloud-name').textContent = (authUser?.display_name || authUser?.email || 'Cloud').split(' ')[0]);
-    document.getElementById('settings-user-meta').textContent = `${authUser?.email || ''} • Cloudflare D1 Sync`;
+    document.getElementById('settings-user-meta').textContent = `${authUser?.email || ''} · MUXIS Cloud Sync`;
     const isAdm = Boolean(authUser?.is_admin);
     const adminPill = document.getElementById('top-admin-pill');
     if (adminPill) adminPill.style.display = isAdm ? 'inline-flex' : 'none';
@@ -854,13 +1045,39 @@
     loadRadioStations('', 'explore-list');
   }
 
+  function initColorMode(mode, animateSquash = false) {
+    const clean = mode === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-color-mode', clean);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', clean === 'light' ? '#f2f6fb' : '#060910');
+    if (typeof window.__muxisStageRefreshTheme === 'function') window.__muxisStageRefreshTheme();
+    document.querySelectorAll('[data-pwa-mode-toggle]').forEach((btn) => {
+      const isLight = clean === 'light';
+      btn.setAttribute('aria-pressed', String(isLight));
+      btn.style.setProperty('--knob-x', isLight ? '16px' : '0px');
+      const lbl = btn.querySelector('[data-mode-label]');
+      if (lbl) lbl.textContent = isLight ? 'Light Mode' : 'Obsidian Dark';
+      if (animateSquash) {
+        btn.classList.remove('is-squashing');
+        void btn.offsetWidth;
+        btn.classList.add('is-squashing');
+        setTimeout(() => btn.classList.remove('is-squashing'), 340);
+      }
+    });
+  }
+
   function initTheme(id) {
     const t = THEMES[id] || THEMES.obsidian_aurora; activeThemeId = id;
     const s = document.documentElement.style;
+    document.documentElement.setAttribute('data-theme', id);
+    s.setProperty('--hue', String(t.hue || 155));
     s.setProperty('--accent', t.accent); s.setProperty('--accent-rgb', t.accentRgb);
     s.setProperty('--secondary', t.secondary); s.setProperty('--secondary-rgb', t.secondaryRgb);
     s.setProperty('--tertiary', t.tertiary); s.setProperty('--tertiary-rgb', t.tertiaryRgb);
-    s.setProperty('--bg-deep', t.bgDeep); s.setProperty('--bg-deep-space', t.bgSpace);
+    if (document.documentElement.getAttribute('data-color-mode') !== 'light') {
+      s.setProperty('--bg-deep', t.bgDeep); s.setProperty('--bg-deep-space', t.bgSpace);
+    }
+    if (typeof window.__muxisStageRefreshTheme === 'function') window.__muxisStageRefreshTheme();
     document.querySelectorAll('[data-theme]').forEach((d) => d.classList.toggle('active', d.dataset.theme === id));
   }
 
@@ -1766,7 +1983,16 @@
         if (el !== activeAudio) return;
         const pct = el.duration && Number.isFinite(el.duration) ? (el.currentTime / el.duration) * 100 : 0;
         const pctStr = `${pct.toFixed(1)}%`;
-        document.getElementById('mini-progress-fill').style.width = pctStr;
+        const fillEl = document.getElementById('mini-progress-fill');
+        const thumbEl = document.getElementById('mini-progress-thumb');
+        const zoneEl = document.getElementById('pb-seek-zone');
+        if (!zoneEl?.classList.contains('seeking')) {
+          if (fillEl) fillEl.style.width = pctStr;
+          if (thumbEl) thumbEl.style.left = pctStr;
+          if (zoneEl) zoneEl.setAttribute('aria-valuenow', String(Math.round(pct)));
+        }
+        const pbTimeEl = document.getElementById('pb-time-readout');
+        if (pbTimeEl) pbTimeEl.textContent = `${fmtTime(el.currentTime)} / ${fmtTime(el.duration)}`;
         const seekEl = document.getElementById('np-seek-range');
         if (seekEl && !isSeekingNp) {
           seekEl.value = String(Math.round(pct * 10));
@@ -1777,6 +2003,71 @@
         syncActiveLyricLine(el.currentTime);
       });
     });
+
+    // Persistent Mini-Player Seekable Progress Bar + 09 Velocity Tilt Tooltip
+    const pbSeekZone = document.getElementById('pb-seek-zone');
+    const pbSeekFill = document.getElementById('mini-progress-fill');
+    const pbSeekThumb = document.getElementById('mini-progress-thumb');
+    const pbSeekTip = document.getElementById('pb-seek-tooltip');
+    if (pbSeekZone) {
+      let draggingMini = false;
+      let lastClientX = 0;
+      const computeFrac = (clientX) => {
+        const r = pbSeekZone.getBoundingClientRect();
+        return Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+      };
+      const applyMiniVisual = (frac, tiltDeg = 0) => {
+        const pct = `${(frac * 100).toFixed(1)}%`;
+        if (pbSeekFill) pbSeekFill.style.width = pct;
+        if (pbSeekThumb) pbSeekThumb.style.left = pct;
+        if (pbSeekTip) {
+          pbSeekTip.style.left = pct;
+          pbSeekTip.style.transform = `translateX(-50%) scale(1) rotate(${tiltDeg.toFixed(1)}deg)`;
+          const dur = activeAudio.duration && Number.isFinite(activeAudio.duration) ? activeAudio.duration : 0;
+          pbSeekTip.textContent = dur > 0 ? `${fmtTime(frac * dur)} / ${fmtTime(dur)}` : fmtTime(0);
+        }
+      };
+      const commitMiniSeek = (frac) => {
+        if (activeAudio.duration && Number.isFinite(activeAudio.duration)) {
+          activeAudio.currentTime = frac * activeAudio.duration;
+        }
+      };
+      pbSeekZone.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        draggingMini = true;
+        lastClientX = e.clientX;
+        pbSeekZone.classList.add('seeking');
+        try { pbSeekZone.setPointerCapture(e.pointerId); } catch (_) {}
+        const frac = computeFrac(e.clientX);
+        applyMiniVisual(frac, 0);
+        commitMiniSeek(frac);
+      });
+      pbSeekZone.addEventListener('pointermove', (e) => {
+        if (!draggingMini) return;
+        e.stopPropagation();
+        const vx = Math.max(-18, Math.min(18, (e.clientX - lastClientX) * 0.7));
+        lastClientX = e.clientX;
+        const frac = computeFrac(e.clientX);
+        applyMiniVisual(frac, -vx);
+      });
+      const endMiniDrag = (e) => {
+        if (!draggingMini) return;
+        draggingMini = false;
+        e?.stopPropagation?.();
+        const frac = computeFrac(e?.clientX ?? lastClientX);
+        commitMiniSeek(frac);
+        pbSeekZone.classList.remove('seeking');
+      };
+      pbSeekZone.addEventListener('pointerup', endMiniDrag);
+      pbSeekZone.addEventListener('pointercancel', endMiniDrag);
+      pbSeekZone.addEventListener('touchstart', (e) => { e.stopPropagation(); }, { passive: true });
+      pbSeekZone.addEventListener('click', (e) => { e.stopPropagation(); });
+      pbSeekZone.addEventListener('keydown', (e) => {
+        if (!activeAudio.duration || !Number.isFinite(activeAudio.duration)) return;
+        if (e.key === 'ArrowRight') { activeAudio.currentTime = Math.min(activeAudio.duration, activeAudio.currentTime + 5); }
+        else if (e.key === 'ArrowLeft') { activeAudio.currentTime = Math.max(0, activeAudio.currentTime - 5); }
+      });
+    }
 
     const npSeekEl = document.getElementById('np-seek-range');
     if (npSeekEl) {
@@ -3154,7 +3445,17 @@
         ctx.clearRect(0, 0, rect.width, rect.height);
         const playing = !activeAudio.paused && !!activeAudio.src;
         const useFft = playing && analyser && activeAudio === localAudio;
-        if (useFft) analyser.getByteFrequencyData(freqData);
+        if (useFft) {
+          analyser.getByteFrequencyData(freqData);
+          if (typeof window.__muxisSetStageEnergy === 'function') {
+            let bassSum = 0;
+            const n = Math.min(8, freqData.length);
+            for (let k = 0; k < n; k++) bassSum += freqData[k];
+            window.__muxisSetStageEnergy((bassSum / (n * 255)) * 0.85);
+          }
+        } else if (playing && typeof window.__muxisSetStageEnergy === 'function') {
+          window.__muxisSetStageEnergy(0.28 + 0.14 * Math.sin(tick * 0.09));
+        }
         const t = THEMES[activeThemeId] || THEMES.obsidian_aurora;
         const cx = rect.width * 0.5;
         const cy = rect.height * 0.5;
@@ -3316,9 +3617,13 @@
       nextBtn.title = 'Play Next in Queue'; nextBtn.addEventListener('click', (e) => { e.stopPropagation(); enqueueTrack(t, true); });
       const addPlBtn = document.createElement('button'); addPlBtn.type = 'button'; addPlBtn.className = 'pb-icon-btn'; addPlBtn.innerHTML = '&#43;';
       addPlBtn.title = 'Add to Playlist'; addPlBtn.addEventListener('click', (e) => { e.stopPropagation(); openPlaylistPicker(t); });
-      const fav = document.createElement('button'); fav.type = 'button'; fav.className = 'pb-icon-btn' + (isFavorite(t.id) ? ' fav' : '');
-      fav.innerHTML = isFavorite(t.id) ? '&#9829;' : '&#9825;';
-      fav.addEventListener('click', (e) => { e.stopPropagation(); toggleFavorite(t); });
+      const fav = document.createElement('button'); fav.type = 'button'; fav.className = 'pb-icon-btn liquid-heart-btn' + (isFavorite(t.id) ? ' fav' : '');
+      fav.innerHTML = buildLiquidHeartSvg(`row_${String(t.id || Math.random()).replace(/[^a-zA-Z0-9_-]/g, '')}`);
+      fav.setAttribute('aria-pressed', String(isFavorite(t.id)));
+      fav.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleFavorite(t, fav);
+      });
       if (!isRadioTrack(t)) {
         const dlBtn = document.createElement('button');
         dlBtn.type = 'button';
@@ -3519,13 +3824,37 @@
   function renderHomeRecent() { renderTrackRows(document.getElementById('home-recent-list'), history.slice(0, 6)); }
   function updateLibrarySummary() { document.getElementById('lib-summary-line').textContent = `${localTracks.length} Local Tracks · ${playlists.length} Playlists · ${favorites.length} Favs`; }
   function isFavorite(id) { return favorites.some((f) => f.id === id || f.track_uri === id); }
-  function updateFavButtonState() {
+  function buildLiquidHeartSvg(clipSuffix) {
+    const cid = `lh_${clipSuffix}`;
+    return `<svg class="liquid-heart-svg" viewBox="0 0 24 24" aria-hidden="true">
+      <defs>
+        <clipPath id="${cid}">
+          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+        </clipPath>
+      </defs>
+      <g clip-path="url(#${cid})">
+        <rect class="liquid-heart-fill-rect" x="0" y="0" width="24" height="24" fill="var(--highlight, #ff4d8d)"/>
+      </g>
+      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+    </svg>`;
+  }
+
+  function updateFavButtonState(popTarget = null) {
     const fav = currentTrack && isFavorite(currentTrack.id);
     ['pb-fav-btn', 'np-fav-btn'].forEach((id) => {
       const btn = document.getElementById(id);
       if (!btn) return;
+      if (!btn.querySelector('.liquid-heart-svg')) {
+        btn.innerHTML = buildLiquidHeartSvg(id);
+      }
       btn.classList.toggle('fav', Boolean(fav));
-      btn.innerHTML = fav ? '&#9829;' : '&#9825;';
+      btn.setAttribute('aria-pressed', String(Boolean(fav)));
+      if (fav && popTarget === btn) {
+        btn.classList.remove('is-liquid-pop');
+        void btn.offsetWidth;
+        btn.classList.add('is-liquid-pop');
+        setTimeout(() => btn.classList.remove('is-liquid-pop'), 500);
+      }
     });
   }
 
@@ -3548,17 +3877,31 @@
     });
   }
 
-  function toggleFavorite(track) {
+  function toggleFavorite(track, originBtn = null) {
     const uri = track.url || track.streamUrl || track.id;
     const idx = favorites.findIndex((f) => f.id === track.id || f.track_uri === uri);
+    let added = false;
     if (idx >= 0) {
       favorites.splice(idx, 1);
       if (authToken) pushCloudSync({ mutations: [{ entityType: 'favorite', action: 'delete', data: { track_uri: uri } }] });
     } else {
+      added = true;
       favorites.unshift(Object.assign(normalizeTrackDto(track), { badge: 'FAV' }));
       if (authToken) pushCloudSync({ favorites: [{ track_uri: uri, title: track.title, artist: track.artist || 'MUXIS', album: track.album || '' }] });
     }
-    saveJson('muxis_pwa_favorites', favorites); updateFavButtonState(); renderLibraryArea(); renderHomeRecent();
+    if (originBtn) {
+      originBtn.classList.toggle('fav', added);
+      originBtn.setAttribute('aria-pressed', String(added));
+      if (added) {
+        originBtn.classList.remove('is-liquid-pop');
+        void originBtn.offsetWidth;
+        originBtn.classList.add('is-liquid-pop');
+      }
+    }
+    saveJson('muxis_pwa_favorites', favorites);
+    updateFavButtonState(added ? (originBtn || document.getElementById('pb-fav-btn')) : null);
+    renderLibraryArea();
+    renderHomeRecent();
   }
 
   function getSpotlightPool() {
@@ -3749,13 +4092,50 @@
     }
   }
 
-  async function runGlobalSearch() {
-    const q = document.getElementById('global-search-input').value.trim();
+  function renderStoredSearchResults() {
     const listEl = document.getElementById('search-results-list');
-    if (!q) { renderTrackRows(listEl, trendingTracks.length ? trendingTracks.slice(0, 12) : FEATURED_TRACKS); return; }
-    listEl.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">Searching YouTube Music, SoundCloud, radio &amp; library...</div>';
+    const metaEl = document.getElementById('search-results-meta');
+    const clearBtn = document.getElementById('global-search-clear');
+    if (clearBtn) clearBtn.style.display = lastSearchQuery ? 'inline-flex' : 'none';
+    if (!listEl) return;
+    if (!lastSearchQuery && !lastSearchResults.length) {
+      if (metaEl) metaEl.textContent = 'Showing live trending suggestions';
+      renderTrackRows(listEl, trendingTracks.length ? trendingTracks.slice(0, 12) : FEATURED_TRACKS);
+      return;
+    }
+    const filtered = lastSearchResults.filter((t) => {
+      if (lastSearchSourceFilter === 'all') return true;
+      if (lastSearchSourceFilter === 'youtube') return String(t.id || '').startsWith('yt-') || t.source === 'youtube';
+      if (lastSearchSourceFilter === 'soundcloud') return String(t.id || '').startsWith('sc-') || t.source === 'soundcloud';
+      if (lastSearchSourceFilter === 'radio') return isRadioTrack(t);
+      if (lastSearchSourceFilter === 'local') return t.source === 'local' || (!String(t.id || '').startsWith('yt-') && !String(t.id || '').startsWith('sc-') && !isRadioTrack(t));
+      return true;
+    });
+    if (metaEl) metaEl.textContent = `${filtered.length} result(s) kept open for "${lastSearchQuery}"`;
+    if (!filtered.length) {
+      listEl.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">No matching tracks or stations found in this source filter.</div>';
+      return;
+    }
+    renderTrackRows(listEl, filtered);
+  }
 
-    const localHits = [...localTracks, ...FEATURED_TRACKS].filter((t) => `${t.title} ${t.artist}`.toLowerCase().includes(q.toLowerCase()));
+  async function runGlobalSearch() {
+    const inp = document.getElementById('global-search-input');
+    const q = inp ? inp.value.trim() : '';
+    const listEl = document.getElementById('search-results-list');
+    lastSearchQuery = q;
+    if (!q) {
+      lastSearchResults = [];
+      renderStoredSearchResults();
+      return;
+    }
+    listEl.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">Searching YouTube Music, SoundCloud, radio, playlists &amp; library...</div>';
+
+    const ql = q.toLowerCase();
+    const playlistTracks = playlists.flatMap((p) => p.tracks || []);
+    const localHits = [...localTracks, ...favorites, ...playlistTracks, ...FEATURED_TRACKS].filter((t) =>
+      `${t.title || ''} ${t.artist || ''} ${t.album || ''}`.toLowerCase().includes(ql)
+    );
     const [ytSearchRes, scSearchRes, radioRes] = await Promise.allSettled([
       fetch(`${WORKER_URL}/api/stream/yt/search?q=${encodeURIComponent(q)}`),
       fetch(`${WORKER_URL}/api/stream/soundcloud/search?q=${encodeURIComponent(q)}`),
@@ -3781,12 +4161,15 @@
         }
       }
     }
-    const combined = [...localHits, ...streamHits, ...stationHits];
-    if (!combined.length) {
-      listEl.innerHTML = '<div style="padding:18px;color:var(--text-muted);font-size:13px;">No matching tracks or stations found. Try another search term.</div>';
-      return;
+    const merged = [];
+    const uniq = new Set();
+    for (const item of [...localHits, ...streamHits, ...stationHits]) {
+      if (!item) continue;
+      const k = item.id || `${item.title}:${item.artist || ''}`;
+      if (!uniq.has(k)) { uniq.add(k); merged.push(item); }
     }
-    renderTrackRows(listEl, combined);
+    lastSearchResults = merged;
+    renderStoredSearchResults();
   }
 
   // =========================================================================
@@ -3891,7 +4274,7 @@
           device: {
             name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA',
             platform: 'pwa',
-            client_version: '1.2.38',
+            client_version: '1.2.42',
             fingerprint_id: fpInfo?.visitorId || localStorage.getItem('muxis_fp_visitor_id') || localStorage.getItem('muxis_visitor_cid') || ''
           }
         }, payload))
@@ -4825,13 +5208,10 @@
       localStorage.setItem('muxis_yt_pending_state', start.state);
       localStorage.setItem('muxis_yt_pending_secret', pollSecret);
       localStorage.setItem('muxis_yt_pending_ts', String(Date.now()));
-      const popup = window.open(targetUrl, '_blank', 'width=480,height=660');
-      if (!popup) {
-        localStorage.removeItem('muxis_yt_pending_state');
-        localStorage.removeItem('muxis_yt_pending_secret');
-        localStorage.removeItem('muxis_yt_pending_ts');
-        oauthBtn.disabled = false; oauthBtn.textContent = 'Continue with Google (YouTube Music)';
-        await connectInstantYoutubeHub(errEl);
+      const isStandalone = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+      const popup = isStandalone ? null : window.open(targetUrl, '_blank', 'width=480,height=660');
+      if (!popup || popup.closed) {
+        window.location.assign(targetUrl);
         return;
       }
       const deadline = Date.now() + 3 * 60 * 1000;
@@ -5103,7 +5483,7 @@
           await window.MuxisTelemetry.sendTelemetryPing(WORKER_URL, {
             surface: 'pwa',
             platform: plat,
-            version: '1.2.41',
+            version: '1.2.42',
             deviceName: plat === 'ios' ? 'iPhone/iPad PWA' : 'Web PWA',
             authToken: authToken || '',
             userId: authUser?.id || ''
@@ -5121,12 +5501,12 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           keepalive: true,
-          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.41' })
+          body: JSON.stringify({ client_id: cid, fingerprint_id: cid, platform: plat, surface: 'pwa', version: '1.2.42' })
         }).catch(() => {});
       } catch (_) {}
     };
     sendPwaBeat();
-    setInterval(() => { if (!document.hidden) sendPwaBeat(); }, 60000);
+    setInterval(() => { if (!document.hidden) sendPwaBeat(); }, 300000);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) sendPwaBeat();
     });
