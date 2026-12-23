@@ -218,7 +218,6 @@
             <button id="top-theme-mode-btn" type="button" class="squash-mode-btn compact" data-pwa-mode-toggle aria-pressed="false" title="Toggle Dark / Light Theme">
               <span class="squash-track"><span class="squash-knob"></span></span>
             </button>
-            <a id="top-admin-pill" href="../admin/" class="admin-pill" style="display: none;">&#128737; Admin</a>
             <button id="top-cloud-pill" type="button" class="cloud-pill">
               <span class="cloud-dot"></span>
               <span id="top-cloud-name">Cloud</span>
@@ -335,7 +334,7 @@
         <div class="lib-header">
           <div>
             <h2>Your Library</h2>
-            <p id="lib-summary-line">0 Saved Tracks &middot; Offline IndexedDB</p>
+            <p id="lib-summary-line">0 Saved Tracks &middot; Offline Library</p>
           </div>
           <div style="display: flex; gap: 6px; flex-wrap: wrap;">
             <button id="lib-import-btn" type="button" class="prism-btn-sm">+ Files</button>
@@ -441,11 +440,10 @@
 
         <div class="settings-card liquid-card">
           <h3>MUXIS Cloud &amp; Account</h3>
-          <p id="settings-user-meta" class="sec-sub">Connected to Cloudflare D1</p>
+          <p id="settings-user-meta" class="sec-sub">Connected to MUXIS Cloud</p>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px;">
             <button id="settings-sync-btn" type="button" class="prism-btn-sm">Sync Cloud Now</button>
             <button id="settings-regen-key-btn" type="button" class="ghost-btn-sm">New Recovery Key</button>
-            <a id="settings-admin-link" href="../admin/" class="ghost-btn-sm" style="display: none;">Admin Panel</a>
             <button id="settings-signout-btn" type="button" class="ghost-btn-sm">Sign Out</button>
             <button id="settings-delete-btn" type="button" class="ghost-btn-sm" style="border-color: rgba(239,68,68,0.45); color: #fca5a5;">Delete Account</button>
           </div>
@@ -454,7 +452,7 @@
 
         <div class="settings-card liquid-card">
           <h3>iPhone Local Music Note</h3>
-          <p class="sec-sub" style="margin-bottom: 0;">Due to iOS Safari security sandboxing, web apps use the <strong>+ Files</strong> picker instead of background whole-disk scan. Imported tracks save permanently in offline IndexedDB storage.</p>
+          <p class="sec-sub" style="margin-bottom: 0;">Due to iOS Safari security sandboxing, web apps use the <strong>+ Files</strong> picker instead of background whole-disk scan. Imported tracks save permanently in offline device storage.</p>
         </div>
 
         <div class="settings-card liquid-card" style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
@@ -747,7 +745,7 @@
 
       <div id="np-pane-lyrics" class="np-pane np-lyrics-card active">
         <div id="np-lyrics-scroll" class="lyrics-container">
-          <p class="lyrics-empty">Select a track to fetch synchronized lyrics from LRCLIB.</p>
+          <p class="lyrics-empty">Select a track to fetch synchronized lyrics.</p>
         </div>
       </div>
 

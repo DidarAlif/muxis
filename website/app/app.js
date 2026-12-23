@@ -1,6 +1,6 @@
 // MUXIS Installable PWA: Full Android Feature Parity
-// Offline IndexedDB + ID3v2 Tags, Playlists/Albums/Artists, Real 10-Band EQ + Bass/Treble/Preamp,
-// WebAudio Vocal Cut & Spatial Reverb, LRCLIB Synced Lyrics, Audius/Radio/Search & D1 Cloud Sync
+// Offline Local Library + ID3v2 Tags, Playlists/Albums/Artists, Real 10-Band EQ + Bass/Treble/Preamp,
+// WebAudio Vocal Cut & Spatial Reverb, Synced Lyrics, Radio/Search & Cloud Sync
 
 (function () {
   'use strict';
@@ -470,8 +470,8 @@
       stopApprovalPolling();
     } else {
       badge.className = 'status-badge pending'; badge.textContent = 'PENDING OWNER APPROVAL';
-      title.textContent = 'Waiting for Admin Approval';
-      desc.textContent = 'Your MUXIS Cloud request is queued for access verification. Once approved by the owner in the Admin Panel, this app unlocks automatically.';
+      title.textContent = 'Pending Access Approval';
+      desc.textContent = 'Your MUXIS Cloud request is queued for access verification. Once approved, this app unlocks automatically.';
       startApprovalPolling();
     }
   }
@@ -942,7 +942,7 @@
     });
 
     document.getElementById('sleep-timer-select').addEventListener('change', (e) => setSleepTimer(Number(e.target.value)));
-    document.getElementById('settings-sync-btn').addEventListener('click', async () => { await pullCloudSync(); await pushAllStateToCloud(); await loadPlatformLinks(); showToast('Cloudflare D1 synced!'); });
+    document.getElementById('settings-sync-btn').addEventListener('click', async () => { await pullCloudSync(); await pushAllStateToCloud(); await loadPlatformLinks(); showToast('Cloud library synced!'); });
     document.getElementById('settings-regen-key-btn').addEventListener('click', regenerateRecoveryKey);
     document.getElementById('settings-signout-btn').addEventListener('click', signOutAll);
     document.getElementById('settings-delete-btn').addEventListener('click', deleteCloudAccount);
@@ -1036,10 +1036,6 @@
   async function hydrateAppData() {
     document.getElementById('top-cloud-name') && (document.getElementById('top-cloud-name').textContent = (authUser?.display_name || authUser?.email || 'Cloud').split(' ')[0]);
     document.getElementById('settings-user-meta').textContent = `${authUser?.email || ''} · MUXIS Cloud Sync`;
-    const isAdm = Boolean(authUser?.is_admin);
-    const adminPill = document.getElementById('top-admin-pill');
-    if (adminPill) adminPill.style.display = isAdm ? 'inline-flex' : 'none';
-    document.getElementById('settings-admin-link').style.display = isAdm ? 'inline-flex' : 'none';
 
     if (favorites.length || ['youtube', 'spotify', 'soundcloud'].some((k) => platformLinks[k]?.isConnected)) {
       renderHomeSpotlightCarousel();
@@ -1133,7 +1129,7 @@
   }
 
   // =========================================================================
-  // INDEXEDDB + PURE JS ID3v2 METADATA & ALBUM ART PARSER
+  // LOCAL DEVICE LIBRARY + ID3v2 METADATA & ALBUM ART PARSER
   // =========================================================================
   function openDb() {
     return new Promise((resolve, reject) => {
@@ -1235,7 +1231,7 @@
   }
 
   // =========================================================================
-  // LOCAL DEVICE DOWNLOADER (Stream -> Local Device File + Offline IndexedDB)
+  // LOCAL DEVICE DOWNLOADER (Stream -> Local Device File + Offline Library)
   // =========================================================================
   function isRadioTrack(track) {
     return Boolean(!track || track.source === 'radio' || track.badge === 'LIVE FM' || String(track.id || '').startsWith('radio-'));
@@ -2256,7 +2252,7 @@
   }
 
   // =========================================================================
-  // LYRICS (LRCLIB Synced LRC Parser + Live Scroll)
+  // LYRICS (Synced LRC Parser + Live Scroll)
   // =========================================================================
   async function fetchSyncedLyricsForTrack(track) {
     const box = document.getElementById('np-lyrics-scroll');
@@ -4322,7 +4318,7 @@
   }
 
   // =========================================================================
-  // SLEEP TIMER, ACCOUNT ACTIONS & D1 SYNC
+  // SLEEP TIMER, ACCOUNT ACTIONS & CLOUD SYNC
   // =========================================================================
   function setSleepTimer(minutes) {
     if (sleepInterval) { clearInterval(sleepInterval); sleepInterval = null; }
@@ -4358,7 +4354,7 @@
   }
 
   async function deleteCloudAccount() {
-    if (!authToken || !window.confirm('Permanently delete your MUXIS Cloud account and all D1 synced playlists/favorites?')) return;
+    if (!authToken || !window.confirm('Permanently delete your MUXIS Cloud account and all cloud-synced playlists and favorites?')) return;
     try {
       const res = await fetch(`${WORKER_URL}/api/auth/account`, { method: 'DELETE', headers: { Authorization: `Bearer ${authToken}` } });
       if (res.ok) { showToast('Cloud account deleted'); signOutAll(); }
@@ -4829,7 +4825,7 @@
     if (!data.isConnected) {
       hero.innerHTML = `<div class="platform-hub-top"><button id="hub-back-home" type="button" class="pb-icon-btn">&larr;</button><div class="platform-badge-circle ${m.cls}">${m.badge}</div><div class="platform-card-info"><strong>${m.name} Stream Hub</strong><span>Link your ${m.name} account or public playlists inside MUXIS.</span></div></div>`;
       hero.querySelector('#hub-back-home').addEventListener('click', () => switchTab('home'));
-      body.innerHTML = `<div class="settings-card liquid-card" style="text-align:center;padding:28px 18px;"><div class="platform-badge-circle ${m.cls}" style="width:58px;height:58px;font-size:20px;margin:0 auto 14px;">${m.badge}</div><h2 style="font-size:20px;font-weight:900;margin-bottom:8px;">Connect ${m.name}</h2><p class="sec-sub" style="margin-bottom:18px;line-height:1.5;">${m.desc}. Playlists, liked tracks &amp; hub picks sync automatically to Cloudflare D1.</p><button id="hub-connect-cta" type="button" class="prism-cta-btn" style="max-width:280px;">Connect ${m.name}</button></div>`;
+      body.innerHTML = `<div class="settings-card liquid-card" style="text-align:center;padding:28px 18px;"><div class="platform-badge-circle ${m.cls}" style="width:58px;height:58px;font-size:20px;margin:0 auto 14px;">${m.badge}</div><h2 style="font-size:20px;font-weight:900;margin-bottom:8px;">Connect ${m.name}</h2><p class="sec-sub" style="margin-bottom:18px;line-height:1.5;">${m.desc}. Playlists, liked tracks &amp; hub picks sync automatically to MUXIS Cloud.</p><button id="hub-connect-cta" type="button" class="prism-cta-btn" style="max-width:280px;">Connect ${m.name}</button></div>`;
       body.querySelector('#hub-connect-cta').addEventListener('click', () => openPlatformConnectModal(activePlatformKey));
       return;
     }
@@ -5620,7 +5616,7 @@
     clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2500);
   }
 
-  // FingerprintJS PWA presence + 60s live active heartbeat (no user audio metadata sent)
+  // Anonymous PWA presence heartbeat (no user audio metadata sent)
   (function reportPwaPresence() {
     const sendPwaBeat = async () => {
       try {

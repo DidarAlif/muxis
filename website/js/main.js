@@ -1130,8 +1130,8 @@
         ],
         walkthrough: [
           { title: '1. Discover & Stream Platforms', desc: 'Use the crisp left sidebar to switch between Home, Explore Radio, YouTube Music, Spotify Bridge, SoundCloud, and Local Library.', img: 'assets/screenshots/home.jpg' },
-          { title: '2. 10-Band Native WASAPI Audio Studio', desc: 'Open Audio Studio from Settings or the Now Playing dock to tune 32Hz-16kHz faders, Bass/Treble, Freeverb Reverb, Pitch & Vocal Cut.', img: 'assets/screenshots/audio_studio_dsp.jpg' },
-          { title: '3. Library Scan & Cloud Sync', desc: 'Drag audio folders straight into MUXIS or pick music directories for instant indexing, then sign in with Google/Email for D1 sync.', img: 'assets/screenshots/library.jpg' },
+          { title: '2. 10-Band Native Desktop Audio Studio', desc: 'Open Audio Studio from Settings or the Now Playing dock to tune 32Hz-16kHz faders, Bass/Treble, Spatial Reverb, Pitch & Vocal Cut.', img: 'assets/screenshots/audio_studio_dsp.jpg' },
+          { title: '3. Library Scan & Cloud Sync', desc: 'Drag audio folders straight into MUXIS or pick music directories for instant indexing, then sign in with Google/Email for cloud sync.', img: 'assets/screenshots/library.jpg' },
           { title: '4. Minimize to Floating Mini-Player', desc: 'Clicking Minimize (or the Mini-Player toggle) switches into a sleek always-on-top compact dock without blocking your workflow.', img: 'assets/screenshots/mini_player.png', portrait: true }
         ]
       },
@@ -1150,7 +1150,7 @@
         ],
         walkthrough: [
           { title: '1. Clean Unified Streaming Sidebar', desc: 'Browse trending mixes, global FM radio stations, and linked streaming hubs from one clean desktop shell with zero extra chrome.', img: 'assets/screenshots/home.jpg' },
-          { title: '2. Fullscreen Aurora Now Playing Stage', desc: 'Expand the bottom playback bar to reveal the circular spectrum stage, LRCLIB time-synced lyrics, and studio transport dock.', img: 'assets/screenshots/spectrum_stage.jpg' },
+          { title: '2. Fullscreen Aurora Now Playing Stage', desc: 'Expand the bottom playback bar to reveal the circular spectrum stage, time-synced lyrics, and studio transport dock.', img: 'assets/screenshots/spectrum_stage.jpg' },
           { title: '3. Parametric Equalizer & Speed/Pitch', desc: 'Shape live tracks with presets (Prismatic Neon, Sub-Bass Thump, Vocal Clarity) or craft custom EQ curves.', img: 'assets/screenshots/audio_studio_dsp.jpg' },
           { title: '4. Floating Mini-Player on Minimize', desc: 'Minimize the Mac window to snap cleanly into the compact MUXIS Mini-Player control strip while coding or browsing.', img: 'assets/screenshots/mini_player.png', portrait: true }
         ]
@@ -1169,10 +1169,10 @@
           'Optionally add a <code>~/.local/share/applications/muxis.desktop</code> shortcut using the bundled icon.'
         ],
         walkthrough: [
-          { title: '1. Home Hub & Radio Explorer', desc: 'Launch straight into Discover, Trending streams, global Radio-Browser stations, or connected YouTube Music/Spotify libraries.', img: 'assets/screenshots/home.jpg' },
+          { title: '1. Home Hub & Radio Explorer', desc: 'Launch straight into Discover, Trending streams, global FM radio stations, or connected YouTube Music/Spotify libraries.', img: 'assets/screenshots/home.jpg' },
           { title: '2. Recursive Music Folder Library', desc: 'Point MUXIS at <code>~/Music</code> to index lossless FLAC, Opus, OGG, MP3, and WAV collections completely offline.', img: 'assets/screenshots/library.jpg' },
           { title: '3. Aurora Visualizer & Synced Lyrics', desc: 'Toggle between floating circular spectrum bars and clickable synced lyrics inside the expanded player.', img: 'assets/screenshots/spectrum_stage.jpg' },
-          { title: '4. Audio Studio DSP Presets', desc: 'Switch presets in real time with stereo metering, Sleep Timer, and D1 account backup across devices.', img: 'assets/screenshots/audio_studio_dsp.jpg' }
+          { title: '4. Audio Studio DSP Presets', desc: 'Switch presets in real time with stereo metering, Sleep Timer, and cloud account backup across devices.', img: 'assets/screenshots/audio_studio_dsp.jpg' }
         ]
       },
       android: {
@@ -1193,7 +1193,7 @@
         ],
         walkthrough: [
           { title: '1. Bottom Navigation & Floating Mini-Player', desc: 'Navigate 5 thumb-friendly tabs (Home, Explore, Search, Library, Settings) while tapping or swiping the floating Mini-Player to skip.', img: 'assets/screenshots/pwa_mobile_home.png', portrait: true },
-          { title: '2. Aurora Fullscreen Player & Lyrics', desc: 'Tap the Mini-Player to reveal the orbital harmonic visualizer, gradient prism dock, LRCLIB synced lyrics, and speed/DSP controls.', img: 'assets/screenshots/pwa_mobile_player.png', portrait: true },
+          { title: '2. Aurora Fullscreen Player & Lyrics', desc: 'Tap the Mini-Player to reveal the orbital harmonic visualizer, gradient prism dock, synced lyrics, and speed/DSP controls.', img: 'assets/screenshots/pwa_mobile_player.png', portrait: true },
           { title: '3. Interactive Up Next Queue', desc: 'Tap the Queue button on the Mini-Player or top bar to reorder tracks up/down, shuffle, remove items, or jump instantly.', img: 'assets/screenshots/pwa_mobile_queue.png', portrait: true },
           { title: '4. Dynamic Island Only on Minimize', desc: 'While inside MUXIS the screen stays distraction-free; minimizing opens the notch Dynamic Island (or Android Notification Bar when dismissed).', img: 'assets/screenshots/audio_studio_dsp.jpg' }
         ]
@@ -1207,7 +1207,7 @@
         altCta: 'Download Unsigned .IPA',
         isPwaPrimary: true,
         heroShot: 'assets/screenshots/pwa_mobile_player.png',
-        heroCap: 'iPhone & iOS Mobile Experience with native Aurora Now Playing parity, Offline IndexedDB & 10-band WebAudio DSP.',
+        heroCap: 'iPhone & iOS Mobile Experience with native Aurora Now Playing parity, offline local storage & 10-band WebAudio DSP.',
         mobileHero: true,
         steps: [
           '<strong>Recommended (No PC Required):</strong> Open <code>https://muxis.pages.dev/app/</code> in <strong>Safari</strong> on your iPhone or iPad.',
@@ -1219,7 +1219,7 @@
           { title: '1. Thumb-Ready Mini-Player & Navigation', desc: 'Tap play/next/favorite/queue directly on the floating Mini-Player or swipe horizontally to switch tracks cleanly.', img: 'assets/screenshots/pwa_mobile_home.png', portrait: true },
           { title: '2. Identical Mobile Aurora Player', desc: 'Enjoy the exact circular orbital visualizer, frosted gradient control dock, volume/seek scrubbers, and live synced lyrics.', img: 'assets/screenshots/pwa_mobile_player.png', portrait: true },
           { title: '3. Operable Up Next Queue Manager', desc: 'Open Queue anytime from the Mini-Player or top bar to reorder songs, shuffle up-next, clear, or tap any track.', img: 'assets/screenshots/pwa_mobile_queue.png', portrait: true },
-          { title: '4. Offline iPhone Files + 10-Band EQ', desc: 'Import audio from iOS Files into permanent offline IndexedDB storage and sculpt every frequency in the Vintage Studio DSP sheet.', img: 'assets/screenshots/audio_studio_dsp.jpg' }
+          { title: '4. Offline iPhone Files + 10-Band EQ', desc: 'Import audio from iOS Files into permanent offline device storage and sculpt every frequency in the Vintage Studio DSP sheet.', img: 'assets/screenshots/audio_studio_dsp.jpg' }
         ]
       },
       pwa: {
@@ -1229,17 +1229,17 @@
         primaryCta: 'Launch MUXIS Web App',
         isPwaPrimary: true,
         heroShot: 'assets/screenshots/pwa_mobile_home.png',
-        heroCap: 'Installable MUXIS PWA with Cloudflare D1 account sync, Audius/YouTube/Spotify/SoundCloud hubs & 10-band WebAudio EQ.',
+        heroCap: 'Installable MUXIS PWA with cloud account sync, YouTube/Spotify/SoundCloud hubs & 10-band WebAudio EQ.',
         mobileHero: true,
         steps: [
           'Open <code>https://muxis.pages.dev/app/</code> in Chrome, Microsoft Edge, Brave, or Safari.',
           'Click the <strong>Install MUXIS</strong> icon in the address bar (or browser menu &rarr; <strong>Apps &rarr; Install this site as an app</strong>).',
-          'Sign in with Google or Gmail credentials so your favorites, playlists, themes, and streaming links stay synced via Cloudflare D1.',
+          'Sign in with Google or Gmail credentials so your favorites, playlists, themes, and streaming links stay synced via MUXIS Cloud.',
           'Drop local MP3/FLAC/WAV tracks in Library or link YouTube Music, Spotify, and SoundCloud in Settings.'
         ],
         walkthrough: [
           { title: '1. Clean Stream Hub & Featured Spotlight', desc: 'No cluttered bars while playing: access quick picks, radio modes, local import, and Cloud sync from the Home hub.', img: 'assets/screenshots/pwa_mobile_home.png', portrait: true },
-          { title: '2. Fullscreen Aurora Player & Synced Lyrics', desc: 'Switch seamlessly between Orbital Spectrum stage and clickable LRCLIB synced lyrics from the top pill bar.', img: 'assets/screenshots/pwa_mobile_player.png', portrait: true },
+          { title: '2. Fullscreen Aurora Player & Synced Lyrics', desc: 'Switch seamlessly between Orbital Spectrum stage and clickable synced lyrics from the top pill bar.', img: 'assets/screenshots/pwa_mobile_player.png', portrait: true },
           { title: '3. Full Queue Reordering & Controls', desc: 'Reorder tracks up/down, shuffle remaining tracks, remove entries, and monitor live active queue position.', img: 'assets/screenshots/pwa_mobile_queue.png', portrait: true },
           { title: '4. Analog VU & 10-Band Parametric EQ', desc: 'Real-time WebAudio Stereo VU meters, Karaoke center-vocal cut, Spatial Reverb, and Speed/Pitch mastering.', img: 'assets/screenshots/audio_studio_dsp.jpg' }
         ]
@@ -1311,7 +1311,7 @@
   }
 
   // =========================================================================
-  // 6. Visitor Presence Ping & Download Event Tracking (Cloudflare D1)
+  // 6. Visitor Presence Ping & Download Event Tracking
   // =========================================================================
   function getOrCreateVisitorId() {
     let cid = safeStorageGet('muxis_visitor_cid');
@@ -1489,10 +1489,10 @@
     setTextForStat('pwa-visitors', formatNumber(Number(users.pwaVisitorsTotal || 0)));
 
     const sourceStatus = gh.error
-      ? 'Cloudflare D1 live; GitHub snapshot temporarily cached'
+      ? 'Live stats online; GitHub snapshot temporarily cached'
       : (gh.fetchedAt
-        ? `GitHub API + Cloudflare D1 synced ${formatReleaseDate(gh.fetchedAt)}`
-        : 'GitHub API + Cloudflare D1 live');
+        ? `Stats synced ${formatReleaseDate(gh.fetchedAt)}`
+        : 'Live ecosystem stats online');
     setTextForStat('source-status', sourceStatus);
 
     const rowsContainer = document.getElementById('platform-metrics-rows');
@@ -1574,7 +1574,7 @@
         rowsContainer.appendChild(row);
       });
 
-      // Add explicit Web / iOS PWA row tracked in D1 (user_devices + website_visitors surface='pwa')
+      // Add explicit Web / iOS PWA row
       const pwaDevices = users.syncedByPlatform && users.syncedByPlatform.pwa ? Number(users.syncedByPlatform.pwa.devices || 0) : 0;
       const pwaVisitors = Number(users.pwaVisitorsTotal || 0);
       const pwaRow = document.createElement('div');
@@ -1678,7 +1678,7 @@
   }
 
   // =========================================================================
-  // 9. Community Reviews (Cloudflare D1, 1 IP = 1 Editable Review)
+  // 9. Community Reviews (1 Network = 1 Editable Review)
   // =========================================================================
   function initCommunityReviews() {
     const section = document.getElementById('reviews');
