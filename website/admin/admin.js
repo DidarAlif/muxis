@@ -79,6 +79,9 @@
       }
     });
 
+    document.getElementById('send-test-email-btn')?.addEventListener('click', sendTestEmail);
+    document.getElementById('send-approved-backfill-btn')?.addEventListener('click', () => sendApprovedBackfill(null));
+
     await loadPublicTelemetry(false);
     if (token) await loadAdminOverview();
     else showLogin();
@@ -307,6 +310,7 @@
       document.getElementById('admin-adsense-slot-dl').value = data.adsense_slot_download || '';
       document.getElementById('admin-adsense-slot-docs').value = data.adsense_slot_docs || '';
       updateAdsTxtHint(data.adsense_client_id || '');
+      updateSmtpCard(data);
       showDashboard();
       renderUsers();
       renderDevices();
@@ -391,6 +395,16 @@
         admBadge.className = 'status-pill admin';
         admBadge.textContent = 'ADMIN';
         title.appendChild(admBadge);
+      } else if (u.pwa_approval_status === 'approved') {
+        const mailPill = document.createElement('span');
+        mailPill.className = u.pwa_approved_email_sent_at ? 'status-pill approved' : 'status-pill pending';
+        mailPill.textContent = u.pwa_approved_email_sent_at ? 'MAIL SENT' : 'NO MAIL YET';
+        title.appendChild(mailPill);
+      } else if (u.pwa_approval_status === 'pending' && u.pwa_request_email_sent_at) {
+        const reqPill = document.createElement('span');
+        reqPill.className = 'status-pill approved';
+        reqPill.textContent = 'REQUEST MAILED';
+        title.appendChild(reqPill);
       }
 
       const sub = document.createElement('span');
@@ -424,6 +438,13 @@
         appBtn.textContent = 'Approve Access';
         appBtn.addEventListener('click', () => setUserStatus(u.id, 'approved'));
         actions.appendChild(appBtn);
+      } else if (!u.is_admin) {
+        const mailBtn = document.createElement('button');
+        mailBtn.type = 'button';
+        mailBtn.className = 'btn-sm';
+        mailBtn.textContent = u.pwa_approved_email_sent_at ? 'Resend Mail' : 'Send Mail';
+        mailBtn.addEventListener('click', () => sendApprovedBackfill(u));
+        actions.appendChild(mailBtn);
       }
 
       if (!u.is_admin && u.pwa_approval_status !== 'rejected') {
@@ -515,7 +536,77 @@
       showToast(data.error || 'Action failed');
       return;
     }
-    showToast(`User marked as ${status}`);
+    const er = data.email_result;
+    if (status === 'approved' && er) {
+      if (er.sent) showToast('Approved & approval email sent!');
+      else if (er.skipped) showToast('Approved (set SMTP_PASS to send email)');
+      else showToast(`Approved (email failed: ${er.error || 'SMTP error'})`);
+    } else {
+      showToast(`User marked as ${status}`);
+    }
+    await loadAdminOverview();
+  }
+
+  function updateSmtpCard(data) {
+    const badge = document.getElementById('smtp-status-badge');
+    const sender = document.getElementById('smtp-sender-code');
+    const pendingBadge = document.getElementById('smtp-pending-count-badge');
+    const sendBtn = document.getElementById('send-approved-backfill-btn');
+    const unmailed = Number(data.pending_approval_emails || 0);
+    if (sender && data.smtp_user) sender.textContent = data.smtp_user;
+    if (badge) {
+      badge.textContent = data.email_configured ? 'SMTP READY' : 'SMTP_PASS NOT SET';
+      badge.style.color = data.email_configured ? '#00ff88' : '#fbbf24';
+    }
+    if (pendingBadge) {
+      pendingBadge.textContent = `${unmailed} UNMAILED APPROVED`;
+    }
+    if (sendBtn) {
+      sendBtn.textContent = unmailed > 0
+        ? `Send Approval Mail (${unmailed} Already-Approved)`
+        : 'All Approved Users Mailed';
+      sendBtn.disabled = !data.email_configured || unmailed === 0;
+    }
+  }
+
+  async function sendTestEmail() {
+    const statusEl = document.getElementById('smtp-action-status');
+    if (statusEl) statusEl.textContent = 'Sending test email...';
+    const res = await apiFetch('/api/admin/emails/test', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (statusEl) statusEl.textContent = data.error || 'Test email failed.';
+      showToast(data.error || 'Test email failed');
+      return;
+    }
+    if (statusEl) statusEl.textContent = `Test sent to ${data.to}`;
+    showToast(`Test email sent to ${data.to}`);
+  }
+
+  async function sendApprovedBackfill(singleUser) {
+    const statusEl = document.getElementById('smtp-action-status');
+    const msg = singleUser
+      ? `Send approval email to ${singleUser.email}?`
+      : 'Send the approval email to all already-approved non-admin users who have not received it yet?';
+    if (!window.confirm(msg)) return;
+    if (statusEl) statusEl.textContent = 'Sending approval emails...';
+    const payload = singleUser ? { user_id: singleUser.id, force: true } : {};
+    const res = await apiFetch('/api/admin/emails/send-approved-backfill', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (statusEl) statusEl.textContent = data.error || 'Send failed.';
+      showToast(data.error || 'Approval email send failed');
+      return;
+    }
+    const summary = `Sent: ${data.sent}, Failed: ${data.failed}`;
+    if (statusEl) statusEl.textContent = summary;
+    showToast(summary);
     await loadAdminOverview();
   }
 

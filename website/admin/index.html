@@ -142,6 +142,25 @@
         </label>
       </section>
 
+      <!-- SMTP Email Notifications Card -->
+      <section class="policy-card glass-panel" style="flex-direction: column; align-items: stretch; gap: 10px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+          <div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <h3>Approval &amp; Request Emails (SMTP)</h3>
+              <span id="smtp-status-badge" class="badge-chip">CHECKING...</span>
+            </div>
+            <p id="smtp-meta-desc" class="muted-copy">Sends request-received mail to newcomers and welcome/approval mail when accepted. Sender: <code id="smtp-sender-code">a.leaf.organization@gmail.com</code></p>
+          </div>
+          <span id="smtp-pending-count-badge" class="badge-chip">0 UNMAILED APPROVED</span>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+          <button id="send-test-email-btn" type="button" class="action-pill">Send Test Email</button>
+          <button id="send-approved-backfill-btn" type="button" class="primary-btn" style="padding: 9px 16px; font-size: 13px;">Send Approval Mail to Already-Approved Users</button>
+          <span id="smtp-action-status" class="muted-copy" style="font-size: 12px;"></span>
+        </div>
+      </section>
+
       <!-- Streaming OAuth App Keys (Optional 1-Click Sign-In for Spotify & SoundCloud) -->
       <section class="policy-card glass-panel" style="flex-direction: column; align-items: stretch; gap: 10px;">
         <div>
