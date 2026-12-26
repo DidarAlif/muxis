@@ -1174,11 +1174,11 @@ body:has(#aurora-now-playing.open) .install-banner { display: none !important; }
   box-shadow: 0 0 14px rgba(245, 158, 11, 0.25);
 }
 
-/* Aurora Now Playing | Android App Screen Replica */
+/* Fullscreen Player | Crystal Glass over Live Stage Backdrop */
 .aurora-np-overlay {
   --np-accent: var(--accent);
   position: fixed; inset: 0; z-index: 85;
-  background: var(--bg-deep);
+  background: transparent;
   display: none; flex-direction: column; justify-content: space-between;
   padding: calc(10px + var(--safe-top)) 14px calc(14px + var(--safe-bottom));
   overflow: hidden;
@@ -1187,28 +1187,29 @@ body:has(#aurora-now-playing.open) .install-banner { display: none !important; }
 .np-ambient-art {
   position: absolute; inset: -32px; width: calc(100% + 64px); height: calc(100% + 64px);
   z-index: 0; pointer-events: none; object-fit: cover;
-  filter: blur(44px) saturate(135%); opacity: 0.30;
+  filter: blur(48px) saturate(128%); opacity: 0.16;
   transition: opacity .4s ease;
 }
 .np-ambient-vignette {
   position: absolute; inset: 0; z-index: 1; pointer-events: none;
   background:
-    radial-gradient(circle at 28% 32%, rgba(var(--accent-rgb), 0.22), transparent 52%),
-    radial-gradient(circle at 72% 58%, rgba(var(--tertiary-rgb), 0.18), transparent 56%),
-    radial-gradient(circle at 50% 35%, transparent 10%, rgba(6, 9, 16, 0.72) 100%);
+    radial-gradient(circle at 28% 32%, rgba(var(--accent-rgb), 0.14), transparent 54%),
+    radial-gradient(circle at 72% 58%, rgba(var(--tertiary-rgb), 0.12), transparent 58%),
+    radial-gradient(circle at 50% 35%, transparent 18%, rgba(6, 9, 16, 0.26) 100%);
 }
 .np-topbar, .np-stage-body, .np-control-dock { position: relative; z-index: 2; }
 .np-topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
 .np-circle-btn {
   width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   color: var(--text-primary); display: grid; place-items: center; cursor: pointer;
 }
 .np-status-pill {
   display: inline-flex; align-items: center; gap: 6px; min-width: 0;
   padding: 6px 13px; border-radius: 18px;
-  background: rgba(18, 26, 41, 0.62); border: 1px solid rgba(var(--accent-rgb), 0.38);
-  box-shadow: 0 0 16px rgba(var(--accent-rgb), 0.16);
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   font-family: var(--font-platform-player); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--np-accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -1216,7 +1217,8 @@ body:has(#aurora-now-playing.open) .install-banner { display: none !important; }
 .np-eq-preset-chip { color: var(--text-secondary); font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .np-top-actions {
   display: inline-flex; align-items: center; gap: 2px; padding: 3px 5px; flex-shrink: 0;
-  border-radius: 16px; background: rgba(18, 26, 41, 0.56); border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 .np-top-actions .pb-icon-btn { width: 30px; height: 30px; color: var(--text-secondary); }
 .np-top-actions .pb-icon-btn.toggle-on { color: var(--accent); background: rgba(var(--accent-rgb), 0.16); }
@@ -1250,29 +1252,30 @@ body:has(#aurora-now-playing.open) .install-banner { display: none !important; }
 .np-spectrum-status-pill {
   margin-top: 8px; display: inline-flex; align-items: center; gap: 6px;
   padding: 5px 12px; border-radius: 999px;
-  background: rgba(18, 26, 41, 0.62); border: 1px solid rgba(var(--accent-rgb), 0.34);
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(var(--accent-rgb), 0.28);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   font-family: var(--font-platform-player); font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--np-accent);
 }
 .np-pulse-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--np-accent); box-shadow: 0 0 8px var(--np-accent); }
 
 .np-lyrics-card {
   flex: 1; min-height: 0; min-width: 0; width: 100%; border-radius: 22px; padding: 8px 14px;
-  background: rgba(18, 26, 41, 0.42); border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px) saturate(118%); -webkit-backdrop-filter: blur(6px) saturate(118%);
 }
 .lyrics-container {
   width: 100%; height: 100%; overflow-y: auto; overflow-x: hidden; padding: 14px 4px; text-align: center; scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
 }
 .lyric-line {
-  padding: 6px 10px; border-radius: 10px;
+  padding: 6px 10px; border-radius: 10px; border: 1px solid transparent;
   font-family: var(--font-lyrics); font-size: 1.65rem; font-weight: 400; letter-spacing: 0.05em; line-height: 1.35;
   overflow-wrap: break-word;
-  color: var(--text-muted); cursor: pointer; transition: color .2s ease, background .2s ease;
+  color: var(--text-muted); cursor: pointer; transition: color .2s ease, background .2s ease, border-color .2s ease;
 }
 .lyric-line.active {
   color: #ffffff; font-family: var(--font-lyrics); font-size: 2.4rem; font-weight: 700; letter-spacing: 0.06em; line-height: 1.35;
-  background: rgba(var(--accent-rgb), 0.14);
+  background: rgba(var(--accent-rgb), 0.09); border-color: rgba(var(--accent-rgb), 0.22);
 }
 .lyrics-empty { color: var(--text-muted); font-size: 13.5px; padding: 26px 12px; }
 
@@ -1297,14 +1300,14 @@ body:has(#aurora-now-playing.open) .install-banner { display: none !important; }
 .queue-row.playing .queue-idx { color: var(--accent); }
 .queue-row-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 
-/* Android Control Dock Card matching Flutter AuroraNowPlaying */
+/* Transparent Crystal-Glass Player Control Dock */
 .np-control-dock {
   max-width: 560px; width: 100%; margin: 0 auto; flex-shrink: 0;
   border-radius: 26px; padding: 14px 16px 13px;
-  background: linear-gradient(155deg, rgba(20, 29, 46, 0.76), rgba(7, 11, 19, 0.88));
-  backdrop-filter: blur(26px) saturate(160%); -webkit-backdrop-filter: blur(26px) saturate(160%);
-  border: 1.2px solid rgba(var(--accent-rgb), 0.40);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.54), 0 0 22px rgba(var(--accent-rgb), 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(10px) saturate(122%); -webkit-backdrop-filter: blur(10px) saturate(122%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 .np-meta-header-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
 .np-meta-titles { min-width: 0; flex: 1; }
@@ -1780,3 +1783,31 @@ html[data-skin="og_skin"][data-color-mode="light"] .auth-studio-card {
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.90), rgba(230, 240, 252, 0.82));
   border-color: rgba(15, 23, 42, 0.14);
 }
+html[data-color-mode="light"] .np-ambient-vignette {
+  background:
+    radial-gradient(circle at 28% 32%, rgba(var(--accent-rgb), 0.10), transparent 54%),
+    radial-gradient(circle at 72% 58%, rgba(var(--tertiary-rgb), 0.08), transparent 58%),
+    radial-gradient(circle at 50% 35%, transparent 20%, rgba(255, 255, 255, 0.24) 100%);
+}
+html[data-color-mode="light"] .np-lyrics-card {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(15, 23, 42, 0.16);
+}
+html[data-color-mode="light"] .np-control-dock {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+html[data-color-mode="light"] .np-status-pill,
+html[data-color-mode="light"] .np-top-actions,
+html[data-color-mode="light"] .np-circle-btn,
+html[data-color-mode="light"] .np-spectrum-status-pill {
+  background: rgba(255, 255, 255, 0.20);
+  border-color: rgba(15, 23, 42, 0.16);
+}
+html[data-color-mode="light"] .lyric-line.active {
+  color: #0b1322;
+  background: rgba(var(--accent-rgb), 0.12);
+  border-color: rgba(var(--accent-rgb), 0.28);
+}
+html[data-color-mode="light"] .np-meta-titles p { color: rgba(15, 23, 42, 0.72); }

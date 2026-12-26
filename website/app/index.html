@@ -185,7 +185,7 @@
           </div>
           <div class="di-tools">
             <button id="di-dsp-btn" type="button" class="di-icon-btn" title="Audio Studio & 10-Band EQ" aria-label="Audio Studio DSP">&#9881;</button>
-            <button id="di-np-btn" type="button" class="di-icon-btn" title="Open Aurora Now Playing" aria-label="Open Aurora Now Playing">&#10530;</button>
+            <button id="di-np-btn" type="button" class="di-icon-btn" title="Open Fullscreen Player" aria-label="Open Fullscreen Player">&#10530;</button>
           </div>
         </div>
       </div>
@@ -696,7 +696,7 @@
   </div>
 
   <!-- =======================================================================
-       AURORA NOW PLAYING (Exact Android AuroraNowPlaying Mirror)
+       FULLSCREEN PLAYER
        ======================================================================= -->
   <div id="aurora-now-playing" class="aurora-np-overlay">
     <img id="np-ambient-art" class="np-ambient-art" src="../assets/muxis_app_icon.png" alt="" width="1024" height="1024" aria-hidden="true">
@@ -709,9 +709,8 @@
       </button>
 
       <div class="np-status-pill">
-        <span id="np-stage-icon" aria-hidden="true">&#10024;</span>
-        <span id="np-stage-mode-label">AURORA NOW PLAYING</span>
-        <span class="np-status-dot" aria-hidden="true"></span>
+        <span id="np-stage-mode-label" hidden></span>
+        <span id="np-status-dot" class="np-status-dot" hidden aria-hidden="true"></span>
         <span id="np-eq-status-pill" class="np-eq-preset-chip">DIRECT</span>
       </div>
 

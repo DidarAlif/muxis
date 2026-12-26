@@ -690,6 +690,7 @@
       const lyrBtn = document.getElementById('np-lyrics-toggle-btn');
       const qBtn = document.getElementById('np-queue-toggle-btn');
       const modeLbl = document.getElementById('np-stage-mode-label');
+      const modeDot = document.getElementById('np-status-dot');
       const eqChip = document.getElementById('np-eq-status-pill');
       const specLbl = document.getElementById('np-spectrum-status-text');
       const qChip = document.getElementById('np-queue-chip');
@@ -708,7 +709,8 @@
         queuePane?.classList.add('active');
         qBtn?.classList.add('toggle-on');
         lyrBtn?.classList.remove('toggle-on');
-        if (modeLbl) modeLbl.textContent = 'UP NEXT QUEUE';
+        if (modeLbl) { modeLbl.textContent = 'UP NEXT QUEUE'; modeLbl.hidden = false; }
+        if (modeDot) modeDot.hidden = false;
         renderNpQueue();
       } else {
         queuePane?.classList.remove('active');
@@ -717,7 +719,8 @@
         lyricsPane?.classList.toggle('active', showLyricsSplit);
         lyrBtn?.classList.toggle('toggle-on', showLyricsSplit);
         qBtn?.classList.remove('toggle-on');
-        if (modeLbl) modeLbl.textContent = showLyricsSplit ? 'AURORA NOW PLAYING' : 'STUDIO SPECTRUM';
+        if (modeLbl) { modeLbl.textContent = ''; modeLbl.hidden = true; }
+        if (modeDot) modeDot.hidden = true;
       }
     };
     const ensurePreviewLoaded = () => {
