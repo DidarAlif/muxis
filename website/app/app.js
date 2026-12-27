@@ -618,7 +618,11 @@
 
   function handleAppBackNavigation() {
     const npOverlay = document.getElementById('aurora-now-playing');
-    if (npOverlay?.classList.contains('open')) { npOverlay.classList.remove('open'); return true; }
+    if (npOverlay?.classList.contains('open')) {
+      npOverlay.classList.remove('open');
+      document.body.classList.remove('np-open');
+      return true;
+    }
     for (const id of ['studio-sheet-backdrop', 'platform-connect-backdrop', 'playlist-picker-backdrop']) {
       const sheet = document.getElementById(id);
       if (sheet?.classList.contains('open')) { sheet.classList.remove('open'); return true; }
@@ -736,6 +740,7 @@
       npShowQueue = false;
       window._syncNpLayoutMode();
       npOverlay.classList.add('open');
+      document.body.classList.add('np-open');
       renderNpQueue();
     };
     const openQueueOverlay = () => {
@@ -743,6 +748,11 @@
       npShowQueue = true;
       window._syncNpLayoutMode();
       npOverlay.classList.add('open');
+      document.body.classList.add('np-open');
+    };
+    const closeNp = () => {
+      npOverlay.classList.remove('open');
+      document.body.classList.remove('np-open');
     };
     const pbExpand = document.getElementById('pb-expand-area');
     const pbArtBox = document.getElementById('pb-art-box');
@@ -777,7 +787,7 @@
       }, { passive: true });
     }
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && npOverlay.classList.contains('open')) npOverlay.classList.remove('open');
+      if (e.key === 'Escape' && npOverlay.classList.contains('open')) closeNp();
     });
     document.getElementById('top-queue-btn')?.addEventListener('click', openQueueOverlay);
     document.getElementById('np-queue-chip')?.addEventListener('click', () => {
@@ -785,7 +795,7 @@
       window._syncNpLayoutMode();
     });
     const npCloseBtn = document.getElementById('np-close-btn');
-    if (npCloseBtn) npCloseBtn.addEventListener('click', () => npOverlay.classList.remove('open'));
+    if (npCloseBtn) npCloseBtn.addEventListener('click', closeNp);
     document.getElementById('np-lyrics-toggle-btn')?.addEventListener('click', () => {
       if (!syncedLyrics.length) {
         showToast('No synced lyrics available for this track');

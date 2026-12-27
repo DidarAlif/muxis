@@ -1184,6 +1184,16 @@ body:has(#aurora-now-playing.open) .install-banner { display: none !important; }
   overflow: hidden;
 }
 .aurora-np-overlay.open { display: flex; }
+/* Inherit only the main live dynamic background (liquid_stage.js + .ambient-bg),
+   hiding underlying menus, cards, mini-player, Dynamic Island, and bottom nav */
+body.np-open #app-shell,
+body.np-open #ios-install-banner,
+body:has(#aurora-now-playing.open) #app-shell,
+body:has(#aurora-now-playing.open) #ios-install-banner {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
 .np-ambient-art {
   position: absolute; inset: -32px; width: calc(100% + 64px); height: calc(100% + 64px);
   z-index: 0; pointer-events: none; object-fit: cover;
