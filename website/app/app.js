@@ -4822,7 +4822,7 @@
           device: {
             name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA',
             platform: 'pwa',
-            client_version: '1.2.47',
+            client_version: '1.2.48',
             fingerprint_id: fpInfo?.visitorId || localStorage.getItem('muxis_fp_visitor_id') || localStorage.getItem('muxis_visitor_cid') || ''
           }
         }, payload))
