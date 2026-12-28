@@ -42,6 +42,16 @@
   <script defer src="app.js"></script>
 </head>
 <body>
+  <!-- SVG Refraction Lens for true Apple-style Liquid Glass optics -->
+  <svg aria-hidden="true" focusable="false" style="position:fixed;width:0;height:0;overflow:hidden;pointer-events:none;">
+    <defs>
+      <filter id="muxis-liquid-glass" x="-12%" y="-12%" width="124%" height="124%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.014 0.022" numOctaves="2" seed="7" result="noise"/>
+        <feGaussianBlur in="noise" stdDeviation="1.6" result="softNoise"/>
+        <feDisplacementMap in="SourceGraphic" in2="softNoise" scale="11" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </defs>
+  </svg>
   <div class="ambient-bg" aria-hidden="true"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -287,8 +297,31 @@
         <div id="home-recent-list" class="track-stack"></div>
       </section>
 
-      <!-- TAB 1: EXPLORE (Trending Streams + Global FM Radio) -->
+      <!-- TAB 1: EXPLORE (Personalized Top 10 Artists/Playlists + Radio/Trends) -->
       <section id="tab-explore" class="tab-view">
+        <div id="explore-personalized-section" style="margin-bottom: 22px;">
+          <div id="explore-artists-wrap" style="display:none; margin-bottom: 18px;">
+            <div class="sec-head">
+              <h2>Top 10 Artists</h2>
+              <span class="sec-sub">Spotify &bull; YouTube Music</span>
+            </div>
+            <div id="explore-top-artists" class="artists-carousel"></div>
+          </div>
+          <div id="explore-playlists-wrap" style="display:none; margin-bottom: 18px;">
+            <div class="sec-head">
+              <h2>Top 10 Playlists</h2>
+              <span class="sec-sub">Linked Accounts</span>
+            </div>
+            <div id="explore-top-playlists" class="cards-carousel"></div>
+          </div>
+          <div id="explore-for-you-wrap" style="display:none; margin-bottom: 18px;">
+            <div class="sec-head">
+              <h2>For You &middot; Spotify &amp; YouTube</h2>
+              <span class="sec-sub">Personalized Mix</span>
+            </div>
+            <div id="explore-for-you" class="cards-carousel"></div>
+          </div>
+        </div>
         <div class="sec-head">
           <h2>Explore Streams &amp; Radio</h2>
           <span class="sec-sub">Live Global Audio</span>
@@ -524,6 +557,7 @@
         <div class="studio-head-actions">
           <span id="studio-status-pill" class="studio-status-pill" title="Real-time audio engine processing status"><span class="status-dot"></span><span id="studio-status-label">DSP READY</span></span>
           <button id="clip-warning-badge" type="button" class="clip-warning-badge" hidden title="Signal clip or headroom warning detected: click to reset clip latch">CLIP</button>
+          <button id="studio-theme-mode-btn" type="button" class="studio-theme-pill" aria-pressed="false" title="Switch EQ between Classic Studio and your active App Theme">Theme</button>
           <button id="eq-bypass-btn" type="button" class="studio-power-pill active" aria-pressed="true" title="Master DSP Hard Bypass"><span class="power-dot"></span><span id="eq-power-label">DSP ON</span></button>
           <button id="minimize-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Minimize Studio Console" title="Minimize / Expand Console">&minus;</button>
           <button id="close-studio-btn" type="button" class="pb-icon-btn studio-close-btn" aria-label="Close Studio Console" title="Close Console">&times;</button>
@@ -708,12 +742,6 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
       </button>
 
-      <div class="np-status-pill">
-        <span id="np-stage-mode-label" hidden></span>
-        <span id="np-status-dot" class="np-status-dot" hidden aria-hidden="true"></span>
-        <span id="np-eq-status-pill" class="np-eq-preset-chip">DIRECT</span>
-      </div>
-
       <div class="np-top-actions">
         <button id="np-open-dsp" type="button" class="pb-icon-btn" aria-label="Audio Studio DSP" title="Audio Studio (DSP &amp; EQ)">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
@@ -789,11 +817,19 @@
       </div>
 
       <div class="np-controls-row">
-        <button id="np-shuffle-btn" type="button" class="pb-icon-btn" title="Shuffle">&#128256;</button>
-        <button id="np-prev-btn" type="button" class="pb-icon-btn np-skip-btn" title="Previous">&#9198;</button>
-        <button id="np-play-btn" type="button" class="pb-circle-play np-main-play" title="Play / Pause">&#9654;</button>
-        <button id="np-next-btn" type="button" class="pb-icon-btn np-skip-btn" title="Next">&#9197;</button>
-        <button id="np-repeat-btn" type="button" class="pb-icon-btn" title="Repeat">&#128257;</button>
+        <button id="np-shuffle-btn" type="button" class="pb-icon-btn np-mode-btn" aria-label="Toggle Shuffle" aria-pressed="false" title="Shuffle">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+        </button>
+        <button id="np-prev-btn" type="button" class="pb-icon-btn np-skip-btn" aria-label="Previous" title="Previous">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+        </button>
+        <button id="np-play-btn" type="button" class="pb-circle-play np-main-play" aria-label="Play or Pause" title="Play / Pause">&#9654;</button>
+        <button id="np-next-btn" type="button" class="pb-icon-btn np-skip-btn" aria-label="Next" title="Next">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        </button>
+        <button id="np-repeat-btn" type="button" class="pb-icon-btn np-mode-btn toggle-on" aria-label="Repeat Mode" title="Repeat: all">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+        </button>
       </div>
 
       <div class="np-volume-row">

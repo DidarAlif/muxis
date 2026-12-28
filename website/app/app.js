@@ -229,9 +229,20 @@
   let currentTrack = null;
   let activeObjectUrl = null;
   let isShuffle = false;
-  let shuffleHistory = [];
-  let shuffleVisited = new Set();
+  let shuffleOrder = [];
+  let shuffleCursor = 0;
   let repeatMode = 'all'; // 'off' | 'all' | 'one'
+  let consecutiveStreamErrors = 0;
+  let userExplicitlyPaused = false;
+  let radioAutoplayEnabled = false;
+  let radioFetchInFlight = false;
+  let sessionRecentArtists = [];
+  const prefetchedTrackIds = new Set();
+  const preloadAudioPool = [new Audio(), new Audio()];
+  preloadAudioPool.forEach((a) => { a.preload = 'auto'; a.muted = true; });
+  let stallWatchdogTimer = null;
+  let lastAutoAdvanceAt = 0;
+  let studioBgMode = localStorage.getItem('muxis_pwa_eq_bg_mode') === 'theme' ? 'theme' : 'classic';
 
   let trendingTracks = [];
   let localTracks = [];
@@ -614,6 +625,9 @@
     if (name === 'search' && lastSearchResults.length) {
       renderStoredSearchResults();
     }
+    if (name === 'explore') {
+      renderExplorePersonalized();
+    }
   }
 
   function handleAppBackNavigation() {
@@ -649,7 +663,26 @@
     const studioSheet = document.getElementById('studio-sheet-backdrop');
     const cabinet = studioSheet?.querySelector('.studio-vintage-cabinet');
     const minBtn = document.getElementById('minimize-studio-btn');
+    const studioThemeBtn = document.getElementById('studio-theme-mode-btn');
+    const applyStudioBgMode = (mode) => {
+      studioBgMode = mode === 'theme' ? 'theme' : 'classic';
+      const isTheme = studioBgMode === 'theme';
+      cabinet?.classList.toggle('theme-matched', isTheme);
+      if (studioThemeBtn) {
+        studioThemeBtn.classList.toggle('active', isTheme);
+        studioThemeBtn.setAttribute('aria-pressed', String(isTheme));
+        studioThemeBtn.textContent = isTheme ? 'Studio' : 'Theme';
+      }
+    };
+    applyStudioBgMode(studioBgMode);
+    studioThemeBtn?.addEventListener('click', () => {
+      const next = studioBgMode === 'theme' ? 'classic' : 'theme';
+      localStorage.setItem('muxis_pwa_eq_bg_mode', next);
+      applyStudioBgMode(next);
+      showToast(next === 'theme' ? 'EQ matched to App Theme' : 'Classic Studio EQ restored');
+    });
     const openDsp = () => {
+      applyStudioBgMode(studioBgMode);
       cabinet?.classList.remove('minimized');
       if (minBtn) minBtn.innerHTML = '&minus;';
       studioSheet.classList.add('open');
@@ -822,6 +855,7 @@
         [rest[i], rest[j]] = [rest[j], rest[i]];
       }
       queue = [...head, ...rest];
+      if (isShuffle) rebuildShuffleOrder(0);
       renderNpQueue();
       window._syncNpLayoutMode();
       showToast('Queue shuffled');
@@ -1061,6 +1095,7 @@
     renderHomeSpotlightCarousel();
     renderHomeRecent();
     renderHomeSmartSpotlight();
+    renderExplorePersonalized();
     renderLibraryArea();
     loadRadioStations('', 'explore-list');
   }
@@ -1703,20 +1738,172 @@
   // =========================================================================
   // PLAYBACK ENGINE & SYNCED LYRICS
   // =========================================================================
+  const SVG_SHUFFLE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>';
+  const SVG_REPEAT = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>';
+  const SVG_REPEAT_ONE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/></svg>';
+
+  function rebuildShuffleOrder(anchorIdx = 0) {
+    shuffleOrder = [];
+    if (!queue.length) { shuffleCursor = 0; return; }
+    const anchor = Math.max(0, Math.min(queue.length - 1, anchorIdx));
+    const rest = [];
+    for (let i = 0; i < queue.length; i++) if (i !== anchor) rest.push(i);
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    shuffleOrder = [anchor, ...rest];
+    shuffleCursor = 0;
+  }
+
+  function recordSessionTaste(track) {
+    const artist = String(track?.artist || '').replace(/[,&/].*$/, '').trim();
+    if (!artist || /^muxis|unknown artist$/i.test(artist)) return;
+    sessionRecentArtists = [artist, ...sessionRecentArtists.filter((a) => a.toLowerCase() !== artist.toLowerCase())].slice(0, 6);
+  }
+
+  function resolveDirectStreamUrl(track) {
+    if (!track) return '';
+    if (track.url || track.streamUrl) return track.url || track.streamUrl;
+    const metaQ = `${track.title ? `&title=${encodeURIComponent(track.title)}` : ''}${track.artist ? `&artist=${encodeURIComponent(track.artist)}` : ''}`;
+    if (track.id && String(track.id).startsWith('yt-')) {
+      return `${WORKER_URL}/api/stream/yt/audio?videoId=${encodeURIComponent(String(track.id).replace(/^yt-/, ''))}${metaQ}`;
+    }
+    if (track.id && String(track.id).startsWith('sc-')) {
+      return `${WORKER_URL}/api/stream/soundcloud/stream?trackId=${encodeURIComponent(track.id)}${metaQ}`;
+    }
+    return '';
+  }
+
+  function getUpcomingQueueIndices(count = 2) {
+    if (!queue.length) return [];
+    const curIdx = currentTrack ? queue.findIndex((t) => t.id === currentTrack.id) : 0;
+    const out = [];
+    if (isShuffle && shuffleOrder.length === queue.length) {
+      for (let step = 1; step <= count; step++) {
+        const c = shuffleCursor + step;
+        if (c < shuffleOrder.length) out.push(shuffleOrder[c]);
+      }
+    } else {
+      for (let step = 1; step <= count; step++) {
+        const idx = curIdx + step;
+        if (idx >= 0 && idx < queue.length) out.push(idx);
+      }
+    }
+    return out;
+  }
+
+  function preloadUpcomingTracks() {
+    if (navigator.onLine === false) return;
+    const indices = getUpcomingQueueIndices(2);
+    indices.forEach((qIdx, slot) => {
+      const tr = queue[qIdx];
+      if (!tr || !tr.id || prefetchedTrackIds.has(tr.id) || isRadioTrack(tr) || findOfflineBlobTrack(tr)) return;
+      const warmUrl = resolveDirectStreamUrl(tr);
+      if (!warmUrl || !warmUrl.startsWith('http')) return;
+      prefetchedTrackIds.add(tr.id);
+      if (prefetchedTrackIds.size > 40) {
+        const first = prefetchedTrackIds.values().next().value;
+        prefetchedTrackIds.delete(first);
+      }
+      setTimeout(() => {
+        try {
+          const el = preloadAudioPool[slot % preloadAudioPool.length];
+          el.src = warmUrl;
+          el.load();
+        } catch (_) {}
+      }, 800 + slot * 900);
+    });
+  }
+
+  function clearStallWatchdog() {
+    if (stallWatchdogTimer) { clearTimeout(stallWatchdogTimer); stallWatchdogTimer = null; }
+  }
+
+  function armStallWatchdog() {
+    clearStallWatchdog();
+    if (userExplicitlyPaused || !currentTrack || isRadioTrack(currentTrack)) return;
+    stallWatchdogTimer = setTimeout(() => {
+      if (userExplicitlyPaused || !activeAudio || activeAudio.paused || activeAudio.readyState >= 3) return;
+      if (Date.now() - lastAutoAdvanceAt < 1800) return;
+      if (consecutiveStreamErrors < 3 && queue.length > 1) {
+        consecutiveStreamErrors++;
+        lastAutoAdvanceAt = Date.now();
+        showToast('Network slow — moving to next track...');
+        playNext(false);
+      }
+    }, 11000);
+  }
+
+  async function populateRadioRecommendations(seed) {
+    if (!seed || radioFetchInFlight) return;
+    radioFetchInFlight = true;
+    try {
+      const cleanArtist = String(seed.artist || '').replace(/[,&/].*$/, '').trim();
+      const queries = [];
+      if (cleanArtist && !/^muxis|unknown artist$/i.test(cleanArtist)) queries.push(`${cleanArtist} popular hits mix`);
+      if (seed.title) queries.push(`${seed.title} similar songs`);
+      if (sessionRecentArtists.length > 1) queries.push(`${sessionRecentArtists[1]} best songs`);
+
+      const existingIds = new Set(queue.map((t) => t.id));
+      const additions = [];
+      const isSc = String(seed.id || '').startsWith('sc-') || seed.source === 'soundcloud';
+      for (const q of queries) {
+        if (additions.length >= 14) break;
+        const ep = isSc
+          ? `${WORKER_URL}/api/stream/soundcloud/search?q=${encodeURIComponent(q)}`
+          : `${WORKER_URL}/api/stream/yt/search?q=${encodeURIComponent(q)}`;
+        try {
+          const r = await fetch(ep);
+          if (!r.ok) continue;
+          const items = ((await r.json()).tracks || []).filter(isPlayableStreamItem).map(mapStreamItem);
+          for (const t of items) {
+            if (!t.id || t.id === seed.id || existingIds.has(t.id)) continue;
+            existingIds.add(t.id);
+            additions.push(t);
+            if (additions.length >= 14) break;
+          }
+        } catch (_) {}
+      }
+      if (radioAutoplayEnabled && additions.length) {
+        queue = [...queue, ...additions];
+        if (isShuffle) {
+          const curIdx = currentTrack ? Math.max(0, queue.findIndex((t) => t.id === currentTrack.id)) : 0;
+          rebuildShuffleOrder(curIdx);
+        }
+        renderNpQueue();
+        preloadUpcomingTracks();
+      }
+    } finally {
+      radioFetchInFlight = false;
+    }
+  }
+
+  async function playTrackWithRadio(seed) {
+    radioAutoplayEnabled = true;
+    consecutiveStreamErrors = 0;
+    await playTrack(seed, [seed], true);
+    populateRadioRecommendations(seed);
+  }
+
   async function playTrack(track, trackQueue, recordShuffle = true) {
+    userExplicitlyPaused = false;
+    clearStallWatchdog();
     if (trackQueue && trackQueue.length) {
       queue = [...trackQueue];
-      shuffleHistory = [];
-      shuffleVisited.clear();
+      consecutiveStreamErrors = 0;
+      if (trackQueue.length > 1) radioAutoplayEnabled = false;
+      const startIdx = Math.max(0, queue.findIndex((t) => t.id === track?.id));
+      if (isShuffle) rebuildShuffleOrder(startIdx);
+      else { shuffleOrder = []; shuffleCursor = 0; }
+    } else if (isShuffle && recordShuffle && queue.length) {
+      const idx = Math.max(0, queue.findIndex((t) => t.id === track?.id));
+      const pos = shuffleOrder.indexOf(idx);
+      if (shuffleOrder.length !== queue.length || pos < 0) rebuildShuffleOrder(idx);
+      else shuffleCursor = pos;
     }
     currentTrack = track;
-    if (track?.id) {
-      if (recordShuffle && shuffleHistory[shuffleHistory.length - 1] !== track.id) {
-        shuffleHistory.push(track.id);
-        if (shuffleHistory.length > 250) shuffleHistory.shift();
-      }
-      shuffleVisited.add(track.id);
-    }
+    recordSessionTaste(track);
     localAudio.pause(); streamAudio.pause();
     if (activeObjectUrl) { URL.revokeObjectURL(activeObjectUrl); activeObjectUrl = null; }
 
@@ -1796,6 +1983,8 @@
     if (typeof window._syncNpLayoutMode === 'function') window._syncNpLayoutMode();
 
     const finishStarted = () => {
+      consecutiveStreamErrors = 0;
+      clearStallWatchdog();
       updatePlayButtons(true);
       updateMediaSession(track);
       recordHistory(track);
@@ -1803,6 +1992,11 @@
       fetchSyncedLyricsForTrack(track);
       renderNpQueue();
       kickVuMeters();
+      preloadUpcomingTracks();
+      if (radioAutoplayEnabled) {
+        const curIdx = queue.findIndex((t) => t.id === track.id);
+        if (curIdx >= 0 && queue.length - curIdx <= 3) populateRadioRecommendations(track);
+      }
     };
 
     try {
@@ -1844,6 +2038,13 @@
           }
         } catch (_) {}
       }
+      if (consecutiveStreamErrors < 3 && queue.length > 1 && !userExplicitlyPaused && Date.now() - lastAutoAdvanceAt > 1200) {
+        consecutiveStreamErrors++;
+        lastAutoAdvanceAt = Date.now();
+        showToast('Skipping unavailable stream...');
+        setTimeout(() => { if (!userExplicitlyPaused) playNext(false); }, 800);
+        return;
+      }
       showToast(track.id?.startsWith('yt-') ? 'Stream unavailable on this track; try another song or Search' : 'Tap play again to start audio');
     }
   }
@@ -1865,29 +2066,38 @@
       title: track.title, artist: track.artist || 'MUXIS', album: track.album || 'MUXIS Audio',
       artwork: [{ src: track.artwork || track.artworkUrl || 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }]
     });
-    navigator.mediaSession.setActionHandler('play', () => activeAudio.play());
-    navigator.mediaSession.setActionHandler('pause', () => activeAudio.pause());
-    navigator.mediaSession.setActionHandler('nexttrack', playNext);
+    navigator.mediaSession.setActionHandler('play', () => { userExplicitlyPaused = false; activeAudio.play().catch(() => {}); });
+    navigator.mediaSession.setActionHandler('pause', () => { userExplicitlyPaused = true; activeAudio.pause(); });
+    navigator.mediaSession.setActionHandler('nexttrack', () => playNext(true));
     navigator.mediaSession.setActionHandler('previoustrack', playPrev);
+    try {
+      navigator.mediaSession.setActionHandler('seekto', (d) => {
+        if (d.seekTime != null && Number.isFinite(d.seekTime)) activeAudio.currentTime = Math.max(0, d.seekTime);
+      });
+      navigator.mediaSession.setActionHandler('seekbackward', () => { activeAudio.currentTime = Math.max(0, activeAudio.currentTime - 10); });
+      navigator.mediaSession.setActionHandler('seekforward', () => { activeAudio.currentTime = Math.min(activeAudio.duration || Infinity, activeAudio.currentTime + 10); });
+    } catch (_) {}
   }
 
-  function playNext() {
+  function playNext(manual = true) {
     if (!queue.length) return;
-    if (repeatMode === 'one' && currentTrack) { activeAudio.currentTime = 0; activeAudio.play().catch(() => {}); return; }
+    if (repeatMode === 'one' && !manual && currentTrack) { activeAudio.currentTime = 0; activeAudio.play().catch(() => {}); return; }
     if (isShuffle && queue.length > 1) {
-      const curId = currentTrack?.id;
-      let pool = queue.filter((t) => t.id !== curId && !shuffleVisited.has(t.id));
-      if (!pool.length) {
-        shuffleVisited.clear();
-        if (curId) shuffleVisited.add(curId);
-        pool = queue.filter((t) => t.id !== curId);
+      const curIdx = currentTrack ? Math.max(0, queue.findIndex((t) => t.id === currentTrack.id)) : 0;
+      if (shuffleOrder.length !== queue.length) rebuildShuffleOrder(curIdx);
+      const nextCursor = shuffleCursor + 1;
+      if (nextCursor >= shuffleOrder.length) {
+        if (!manual && repeatMode === 'off') return;
+        rebuildShuffleOrder(curIdx);
+        shuffleCursor = shuffleOrder.length > 1 ? 1 : 0;
+      } else {
+        shuffleCursor = nextCursor;
       }
-      const next = pool[Math.floor(Math.random() * pool.length)] || queue[0];
-      playTrack(next);
+      playTrack(queue[shuffleOrder[shuffleCursor]] || queue[0], null, false);
       return;
     }
     const idx = currentTrack ? queue.findIndex((t) => t.id === currentTrack.id) : -1;
-    if (idx + 1 >= queue.length && repeatMode === 'off') return;
+    if (idx + 1 >= queue.length && repeatMode === 'off' && !manual) return;
     playTrack(queue[(idx + 1) % queue.length]);
   }
 
@@ -1897,14 +2107,12 @@
       activeAudio.currentTime = 0;
       return;
     }
-    if (isShuffle && shuffleHistory.length > 1) {
-      shuffleHistory.pop();
-      const prevId = shuffleHistory[shuffleHistory.length - 1];
-      const match = queue.find((t) => t.id === prevId);
-      if (match) {
-        playTrack(match, null, false);
-        return;
-      }
+    if (isShuffle && queue.length > 1) {
+      const curIdx = currentTrack ? Math.max(0, queue.findIndex((t) => t.id === currentTrack.id)) : 0;
+      if (shuffleOrder.length !== queue.length) rebuildShuffleOrder(curIdx);
+      shuffleCursor = shuffleCursor > 0 ? shuffleCursor - 1 : shuffleOrder.length - 1;
+      playTrack(queue[shuffleOrder[shuffleCursor]] || queue[0], null, false);
+      return;
     }
     const idx = currentTrack ? queue.findIndex((t) => t.id === currentTrack.id) : 0;
     playTrack(queue[(idx - 1 + queue.length) % queue.length]);
@@ -2117,24 +2325,57 @@
     document.getElementById('np-dl-btn').addEventListener('click', () => { if (currentTrack) downloadTrackToDevice(currentTrack); });
     document.getElementById('np-add-pl-btn').addEventListener('click', () => { if (currentTrack) openPlaylistPicker(currentTrack); });
 
-    document.getElementById('np-shuffle-btn').addEventListener('click', (e) => {
+    const syncTransportModeIcons = () => {
+      const shuf = document.getElementById('np-shuffle-btn');
+      const rep = document.getElementById('np-repeat-btn');
+      if (shuf) {
+        shuf.innerHTML = SVG_SHUFFLE;
+        shuf.classList.toggle('toggle-on', isShuffle);
+        shuf.setAttribute('aria-pressed', String(isShuffle));
+      }
+      if (rep) {
+        rep.innerHTML = repeatMode === 'one' ? SVG_REPEAT_ONE : SVG_REPEAT;
+        rep.classList.toggle('toggle-on', repeatMode !== 'off');
+        rep.title = `Repeat: ${repeatMode}`;
+      }
+    };
+    syncTransportModeIcons();
+    document.getElementById('np-shuffle-btn').addEventListener('click', () => {
       isShuffle = !isShuffle;
-      shuffleHistory = currentTrack?.id ? [currentTrack.id] : [];
-      shuffleVisited = new Set(shuffleHistory);
-      e.currentTarget.classList.toggle('toggle-on', isShuffle);
+      if (isShuffle && queue.length) {
+        const curIdx = currentTrack ? Math.max(0, queue.findIndex((t) => t.id === currentTrack.id)) : 0;
+        rebuildShuffleOrder(curIdx);
+        preloadUpcomingTracks();
+      } else {
+        shuffleOrder = [];
+        shuffleCursor = 0;
+      }
+      syncTransportModeIcons();
       showToast(isShuffle ? 'Shuffle On' : 'Shuffle Off');
     });
-    document.getElementById('np-repeat-btn').addEventListener('click', (e) => {
+    document.getElementById('np-repeat-btn').addEventListener('click', () => {
       repeatMode = repeatMode === 'all' ? 'one' : (repeatMode === 'one' ? 'off' : 'all');
-      e.currentTarget.classList.toggle('toggle-on', repeatMode !== 'off');
-      e.currentTarget.innerHTML = repeatMode === 'one' ? '&#128258;' : '&#128257;';
+      syncTransportModeIcons();
       showToast(`Repeat: ${repeatMode}`);
     });
 
     [localAudio, streamAudio].forEach((el) => {
-      el.addEventListener('play', () => { if (el === activeAudio) { updatePlayButtons(true); kickVuMeters(); } });
-      el.addEventListener('pause', () => { if (el === activeAudio) { updatePlayButtons(false); kickVuMeters(); } });
-      el.addEventListener('ended', () => { if (el === activeAudio) playNext(); });
+      el.addEventListener('play', () => { if (el === activeAudio) { userExplicitlyPaused = false; clearStallWatchdog(); updatePlayButtons(true); kickVuMeters(); } });
+      el.addEventListener('pause', () => { if (el === activeAudio) { clearStallWatchdog(); updatePlayButtons(false); kickVuMeters(); } });
+      el.addEventListener('ended', () => { if (el === activeAudio) playNext(false); });
+      el.addEventListener('waiting', () => { if (el === activeAudio) armStallWatchdog(); });
+      el.addEventListener('stalled', () => { if (el === activeAudio) armStallWatchdog(); });
+      el.addEventListener('playing', () => { if (el === activeAudio) { consecutiveStreamErrors = 0; clearStallWatchdog(); } });
+      el.addEventListener('error', () => {
+        if (el !== activeAudio || userExplicitlyPaused || !currentTrack) return;
+        clearStallWatchdog();
+        if (consecutiveStreamErrors < 3 && queue.length > 1 && Date.now() - lastAutoAdvanceAt > 1200) {
+          consecutiveStreamErrors++;
+          lastAutoAdvanceAt = Date.now();
+          showToast('Stream interrupted — playing next track...');
+          setTimeout(() => { if (!userExplicitlyPaused) playNext(false); }, 900);
+        }
+      });
       el.addEventListener('timeupdate', () => {
         if (el !== activeAudio) return;
         const pct = el.duration && Number.isFinite(el.duration) ? (el.currentTime / el.duration) * 100 : 0;
@@ -2156,8 +2397,24 @@
         }
         document.getElementById('np-cur-time').textContent = fmtTime(el.currentTime);
         document.getElementById('np-tot-time').textContent = fmtTime(el.duration);
+        if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && el.duration && Number.isFinite(el.duration)) {
+          try { navigator.mediaSession.setPositionState({ duration: el.duration, playbackRate: el.playbackRate || 1, position: Math.min(el.duration, el.currentTime) }); } catch (_) {}
+        }
         syncActiveLyricLine(el.currentTime);
       });
+    });
+
+    // Lock-screen & network reconnect keep-alive (never pauses unless user asked)
+    window.addEventListener('online', () => {
+      if (currentTrack && !userExplicitlyPaused && activeAudio && activeAudio.paused && activeAudio.src) {
+        activeAudio.play().catch(() => {});
+        preloadUpcomingTracks();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && currentTrack && !userExplicitlyPaused && activeAudio && activeAudio.paused && activeAudio.src) {
+        activeAudio.play().catch(() => {});
+      }
     });
 
     // Persistent Mini-Player Seekable Progress Bar + 09 Velocity Tilt Tooltip
@@ -3697,9 +3954,37 @@
     sheet.classList.add('open');
   }
 
+  function toPortableTrackUri(t) {
+    const raw = String(t?.track_uri || t?.id || '').trim();
+    if (/^(yt|sc|sp|isrc|cc|public):/i.test(raw)) return raw;
+    if (raw.startsWith('yt-')) return `yt:${raw.slice(3)}`;
+    if (raw.startsWith('sc-')) return `sc:${raw.slice(3)}`;
+    if (raw.startsWith('sp-')) return `sp:${raw.slice(3)}`;
+    if (t?.url && /^https?:\/\//i.test(t.url)) return t.url;
+    if (t?.streamUrl && /^https?:\/\//i.test(t.streamUrl)) return t.streamUrl;
+    return raw;
+  }
+
+  function hydrateCloudTrack(rf, fallbackBadge = 'SYNCED') {
+    const raw = String(rf?.track_uri || '').trim();
+    let id = raw;
+    let source = 'local';
+    if (/^yt[:-]/i.test(raw)) { id = `yt-${raw.replace(/^yt[:-]/i, '')}`; source = 'youtube'; }
+    else if (/^sc[:-]/i.test(raw)) { id = `sc-${raw.replace(/^sc[:-]/i, '')}`; source = 'soundcloud'; }
+    else if (/^sp[:-]/i.test(raw) || raw.startsWith('isrc:')) { id = raw.startsWith('isrc:') ? raw : `sp-${raw.replace(/^sp[:-]/i, '')}`; source = 'spotify'; }
+    else if (raw) { id = `cloud-${raw}`; }
+    return {
+      id, track_uri: raw, source,
+      title: rf.title || raw, artist: rf.artist || 'MUXIS', album: rf.album || '',
+      artwork: rf.artwork_url || rf.artwork || '',
+      url: raw.startsWith('http') ? raw : '',
+      badge: source === 'youtube' ? 'YT' : (source === 'spotify' ? 'SPOTIFY' : (source === 'soundcloud' ? 'SC' : fallbackBadge))
+    };
+  }
+
   function normalizeTrackDto(t) {
-    const uri = t.track_uri || t.url || t.streamUrl || t.id;
-    return { id: t.id, track_uri: uri, title: t.title, artist: t.artist || 'MUXIS', album: t.album || '', artwork: t.artwork || t.artworkUrl || '', url: t.url || t.streamUrl || '', badge: t.badge || t.audioFormat || 'TRACK' };
+    const uri = toPortableTrackUri(t);
+    return { id: t.id, track_uri: uri, source: t.source || '', title: t.title, artist: t.artist || 'MUXIS', album: t.album || '', artwork: t.artwork || t.artworkUrl || '', url: t.url || t.streamUrl || '', badge: t.badge || t.audioFormat || 'TRACK' };
   }
 
   function buildArtworkTile(artUrl, fallbackChar = '&#9835;') {
@@ -3805,7 +4090,10 @@
         });
         row.appendChild(rm);
       }
-      row.addEventListener('click', () => playTrack(t, list));
+      row.addEventListener('click', () => {
+        if (container.id === 'search-results-list' && !isRadioTrack(t)) playTrackWithRadio(t);
+        else playTrack(t, list);
+      });
       container.appendChild(row);
     });
   }
@@ -4036,7 +4324,7 @@
   }
 
   function toggleFavorite(track, originBtn = null) {
-    const uri = track.url || track.streamUrl || track.id;
+    const uri = toPortableTrackUri(track);
     const idx = favorites.findIndex((f) => f.id === track.id || f.track_uri === uri);
     let added = false;
     if (idx >= 0) {
@@ -4044,7 +4332,7 @@
       if (authToken) pushCloudSync({ mutations: [{ entityType: 'favorite', action: 'delete', data: { track_uri: uri } }] });
     } else {
       added = true;
-      favorites.unshift(Object.assign(normalizeTrackDto(track), { badge: 'FAV' }));
+      favorites.unshift(Object.assign(normalizeTrackDto(track), { track_uri: uri, badge: 'FAV' }));
       if (authToken) pushCloudSync({ favorites: [{ track_uri: uri, title: track.title, artist: track.artist || 'MUXIS', album: track.album || '' }] });
     }
     if (originBtn) {
@@ -4374,6 +4662,110 @@
     } catch {}
   }
 
+  function renderExplorePersonalized() {
+    const artWrap = document.getElementById('explore-artists-wrap');
+    const artEl = document.getElementById('explore-top-artists');
+    const plWrap = document.getElementById('explore-playlists-wrap');
+    const plEl = document.getElementById('explore-top-playlists');
+    const fyWrap = document.getElementById('explore-for-you-wrap');
+    const fyEl = document.getElementById('explore-for-you');
+    if (!artEl || !plEl || !fyEl) return;
+
+    const spRec = [...(platformLinks.spotify?.recommendedTracks || []), ...(platformLinks.spotify?.likedTracks || [])];
+    const ytRec = [...(platformLinks.youtube?.recommendedTracks || []), ...(platformLinks.youtube?.likedTracks || [])];
+    const forYou = [];
+    const seenFy = new Set();
+    const fallbackPool = trendingTracks.length ? trendingTracks : FEATURED_TRACKS;
+    const maxLen = Math.max(spRec.length, ytRec.length, fallbackPool.length);
+    for (let i = 0; i < maxLen && forYou.length < 16; i++) {
+      for (const src of [spRec, ytRec, fallbackPool]) {
+        const t = src[i];
+        if (t && t.id && !seenFy.has(t.id)) { seenFy.add(t.id); forYou.push(t); }
+      }
+    }
+    if (fyWrap) fyWrap.style.display = forYou.length ? 'block' : 'none';
+    fyEl.innerHTML = '';
+    forYou.slice(0, 12).forEach((tr) => {
+      const c = document.createElement('div'); c.className = 'muxis-sq-card liquid-card';
+      const st = document.createElement('strong'); st.textContent = tr.title;
+      const sm = document.createElement('small'); sm.textContent = tr.artist || '';
+      c.append(buildArtworkTile(tr.artwork || tr.artworkUrl), st, sm);
+      c.addEventListener('click', () => playTrackWithRadio(tr));
+      fyEl.appendChild(c);
+    });
+
+    const artistMap = new Map();
+    forYou.forEach((tr) => {
+      const name = String(tr.artist || '').replace(/[,&/].*$/, '').trim();
+      if (!name || /^muxis|unknown artist$/i.test(name)) return;
+      const cur = artistMap.get(name) || { name, count: 0, art: tr.artwork || tr.artworkUrl || '', src: tr.source || (String(tr.id || '').startsWith('sp-') ? 'spotify' : 'youtube') };
+      cur.count++;
+      if (!cur.art && (tr.artwork || tr.artworkUrl)) cur.art = tr.artwork || tr.artworkUrl;
+      artistMap.set(name, cur);
+    });
+    const top10Artists = [...artistMap.values()].sort((a, b) => b.count - a.count).slice(0, 10);
+    if (artWrap) artWrap.style.display = top10Artists.length ? 'block' : 'none';
+    artEl.innerHTML = '';
+    top10Artists.forEach((a, idx) => {
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'artist-tile';
+      const wrap = document.createElement('div'); wrap.className = 'artist-avatar-wrap';
+      if (a.art) {
+        const img = document.createElement('img'); img.src = a.art; img.alt = a.name;
+        img.onerror = () => { wrap.innerHTML = '<span>&#9835;</span>'; };
+        wrap.appendChild(img);
+      } else { wrap.innerHTML = '<span>&#9835;</span>'; }
+      const badge = document.createElement('span'); badge.className = 'artist-rank-badge'; badge.textContent = `#${idx + 1}`;
+      wrap.appendChild(badge);
+      const nm = document.createElement('strong'); nm.textContent = a.name;
+      const src = document.createElement('small'); src.textContent = a.src === 'spotify' ? 'SPOTIFY' : (a.src === 'soundcloud' ? 'SC' : 'YT MUSIC');
+      btn.append(wrap, nm, src);
+      btn.addEventListener('click', async () => {
+        showToast(`Starting ${a.name} radio...`);
+        try {
+          const r = await fetch(`${WORKER_URL}/api/stream/yt/search?q=${encodeURIComponent(`${a.name} top hits`)}`);
+          if (r.ok) {
+            const list = ((await r.json()).tracks || []).filter(isPlayableStreamItem).map(mapStreamItem);
+            if (list.length) playTrackWithRadio(list[0]);
+          }
+        } catch (_) {}
+      });
+      artEl.appendChild(btn);
+    });
+
+    const mergedPls = [];
+    const seenPl = new Set();
+    const spPls = platformLinks.spotify?.playlists || [];
+    const ytPls = platformLinks.youtube?.playlists || [];
+    const maxPl = Math.max(spPls.length, ytPls.length);
+    for (let i = 0; i < maxPl && mergedPls.length < 10; i++) {
+      for (const [arr, key, badge] of [[spPls, 'spotify', 'S'], [ytPls, 'youtube', 'YT']]) {
+        const pl = arr[i];
+        if (pl && !seenPl.has(String(pl.title || '').toLowerCase())) {
+          seenPl.add(String(pl.title || '').toLowerCase());
+          mergedPls.push({ pl, key, badge });
+        }
+      }
+    }
+    if (plWrap) plWrap.style.display = mergedPls.length ? 'block' : 'none';
+    plEl.innerHTML = '';
+    mergedPls.forEach(({ pl, key, badge }) => {
+      const c = document.createElement('div'); c.className = 'muxis-sq-card liquid-card';
+      const artUrl = pl.artworkUrl || pl.tracks?.[0]?.artworkUrl || pl.tracks?.[0]?.artwork || '';
+      const st = document.createElement('strong'); st.textContent = pl.title || 'Playlist';
+      const cnt = pl.trackCount || (pl.tracks || []).length;
+      const sm = document.createElement('small'); sm.textContent = cnt ? `${cnt} tracks` : badge;
+      c.append(buildArtworkTile(artUrl, badge), st, sm);
+      c.addEventListener('click', () => {
+        activePlatformKey = key;
+        activePlatformSubTab = 'playlists';
+        platformSearchResults = null;
+        switchTab('platform');
+        openAndHydrateHubPlaylist(pl);
+      });
+      plEl.appendChild(c);
+    });
+  }
+
   async function pullCloudSync() {
     if (!authToken) return;
     try {
@@ -4387,8 +4779,9 @@
       const d = await res.json();
       if (Array.isArray(d.favorites)) {
         d.favorites.forEach((rf) => {
-          if (!favorites.some((f) => f.track_uri === rf.track_uri)) {
-            favorites.push({ id: `cloud-${rf.track_uri}`, track_uri: rf.track_uri, title: rf.title, artist: rf.artist, url: rf.track_uri.startsWith('http') ? rf.track_uri : '', badge: 'SYNCED' });
+          const hydrated = hydrateCloudTrack(rf, 'SYNCED');
+          if (!favorites.some((f) => f.track_uri === rf.track_uri || f.id === hydrated.id)) {
+            favorites.push(hydrated);
           }
         });
         saveJson('muxis_pwa_favorites', favorites);
@@ -4398,10 +4791,7 @@
           if (!playlists.some((p) => p.title === rpl.title)) {
             playlists.push({
               title: rpl.title,
-              tracks: (rpl.tracks || []).map((t) => ({
-                id: `cloud-${t.track_uri}`, track_uri: t.track_uri, title: t.title, artist: t.artist,
-                album: t.album || '', url: t.track_uri.startsWith('http') ? t.track_uri : '', badge: 'SYNCED'
-              }))
+              tracks: (rpl.tracks || []).map((t) => hydrateCloudTrack(t, 'SYNCED'))
             });
           }
         });
@@ -4432,7 +4822,7 @@
           device: {
             name: /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone PWA' : 'Web PWA',
             platform: 'pwa',
-            client_version: '1.2.46',
+            client_version: '1.2.47',
             fingerprint_id: fpInfo?.visitorId || localStorage.getItem('muxis_fp_visitor_id') || localStorage.getItem('muxis_visitor_cid') || ''
           }
         }, payload))
